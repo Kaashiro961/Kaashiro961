@@ -9,9 +9,11 @@ import { ItemDetail } from "@/components/ItemDetail";
 import { DangerButton, Modal } from "@/components/common";
 import { Portrait } from "@/pages/Characters";
 import { ABILITIES } from "@/data/rules";
-import { uid, useDoc, useList, useMutate } from "@/lib/api";
+import { uid, useDoc, useMutate } from "@/lib/api";
 import { derive, fmt } from "@/lib/charcalc";
-import { buildCompendium } from "@/lib/compendium";
+import { useCompendium } from "@/lib/compendium";
+import { LevelUp, SpellSlots } from "@/components/SheetExtras";
+import { ArrowUpCircle, Moon } from "lucide-react";
 import { rollDice } from "@/lib/dice";
 import { useL } from "@/lib/i18n";
 
@@ -22,12 +24,12 @@ export default function CharacterSheet() {
   const { L, N } = useL();
   const nav = useNavigate();
   const { data: ch, isError } = useDoc("characters", id);
-  const { data: homebrew = [] } = useList(cid, "homebrew");
   const m = useMutate("characters", cid);
   const [detail, setDetail] = useState(null);
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState("");
-  const comp = useMemo(() => buildCompendium(homebrew), [homebrew]);
+  const comp = useCompendium(cid);
+  const [leveling, setLeveling] = useState(false);
   const byName = useMemo(() => Object.fromEntries([...comp.equipment, ...comp.magic].map((i) => [i.n[0], i])), [comp]);
   if (isError) return <p className="text-muted-foreground" data-testid="character-missing">{L("Character not found.", "Personaggio non trovato.")}</p>;
   if (!ch) return null;
@@ -49,15 +51,17 @@ export default function CharacterSheet() {
           <h1 className="text-3xl text-amber-50" data-testid="sheet-name">{ch.name}</h1>
           <p className="text-sm text-muted-foreground">{d.sp ? N(d.sp.n) : ""}{ch.lineage ? ` (${ch.lineage})` : ""} · {d.cls ? N(d.cls.n) : ""}{ch.subclass ? ` — ${ch.subclass}` : ""}{d.bg ? ` · ${N(d.bg.n)}` : ""}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {ch.level < 20 && d.cls && <Button size="sm" onClick={() => setLeveling(true)} data-testid="sheet-levelup"><ArrowUpCircle className="mr-1 h-4 w-4" />{L("Level up", "Sali di livello")}</Button>}
+          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {} } }); toast.success(L("Long rest: hit points and spell slots restored", "Riposo lungo: punti ferita e slot ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
           <Button asChild variant="secondary" size="sm" data-testid="sheet-edit"><Link to="edit"><Pencil className="mr-1 h-4 w-4" />{L("Edit", "Modifica")}</Link></Button>
           <DangerButton testid="sheet-delete" onConfirm={() => m.remove.mutateAsync(id).then(() => nav(`/c/${cid}/characters`))}>{L("Delete", "Elimina")}</DangerButton>
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="panel flex items-center justify-center gap-2 p-4"><Shield className="h-5 w-5 text-amber-400" /><div><div className="eyebrow">CA</div><div className="font-mono text-2xl" data-testid="sheet-ac">{d.ac}</div></div></div>
-        <div className="panel p-4 text-center sm:col-span-2">
+        <div className="panel col-span-2 p-4 text-center">
           <div className="eyebrow">{L("Hit points", "Punti ferita")}</div>
           <div className="mt-1 flex items-center justify-center gap-3">
             <Button size="icon" variant="outline" onClick={() => save({ hp_current: Math.max(0, hp - 1) })} data-testid="hp-minus"><Minus className="h-4 w-4" /></Button>
@@ -109,7 +113,7 @@ export default function CharacterSheet() {
         </Box>
         <div className="space-y-5">
           {d.spell && <Box title={`${L("Spells", "Incantesimi")} · CD ${d.spell.dc} · ${L("Attack", "Attacco")} ${fmt(d.spell.atk)}`}>
-            <div className="mb-3 flex flex-wrap gap-1.5">{d.spell.slots.pact ? <span className="chip chip-on">{L("Pact slots", "Slot del patto")}: {d.spell.slots.pact} × {L("level", "livello")} {d.spell.slots.level}</span> : d.spell.slots.list.map((n, i) => <span key={i} className="chip">{i + 1}° × {n}</span>)}</div>
+            <SpellSlots ch={ch} d={d} save={save} />
             <div className="flex flex-wrap gap-1.5">{[...ch.cantrips, ...ch.spells].map((s) => { const sp = lookup("spells", s); return <button key={s} className="chip normal-case hover:text-amber-300" onClick={() => setDetail(sp)} data-testid={`sheet-spell-${s}`}>{sp ? N(sp.n) : s}</button>; })}</div>
           </Box>}
           <Box title={L("Notes & story", "Note e storia")}>
@@ -120,6 +124,7 @@ export default function CharacterSheet() {
         </div>
       </div>
 
+      {leveling && <LevelUp ch={ch} open onClose={() => setLeveling(false)} onApply={(body) => m.update.mutateAsync(body).then(() => { setLeveling(false); toast.success(`${L("Level", "Livello")} ${body.level}!`); })} />}
       <Modal open={!!detail} onClose={() => setDetail(null)} title={L("Details", "Dettagli")}>{detail && <ItemDetail item={detail} />}</Modal>
       <Modal open={adding} onClose={() => setAdding(false)} title={L("Add to inventory", "Aggiungi all'inventario")} testid="inventory-dialog">
         <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search equipment and magic items…", "Cerca equipaggiamento e oggetti magici…")} data-testid="inventory-search" />

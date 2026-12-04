@@ -6,9 +6,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { DangerButton, Empty, Field, Modal } from "@/components/common";
+import { DangerButton, Empty, Field, Modal, UploadButton } from "@/components/common";
 import { LangSwitch } from "@/App";
-import { api } from "@/lib/api";
+import { api, fileUrl } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 export default function Campaigns() {
@@ -19,13 +19,13 @@ export default function Campaigns() {
   const done = () => { qc.invalidateQueries({ queryKey: ["campaigns"] }); setForm(null); };
   const save = useMutation({ mutationFn: (b) => (b.id ? api.put(`/campaigns/${b.id}`, b) : api.post("/campaigns", b)), onSuccess: done, onError: () => toast.error(L("Could not save", "Salvataggio non riuscito")) });
   const remove = useMutation({ mutationFn: (id) => api.del(`/campaigns/${id}`), onSuccess: done });
-  const blank = { name: "", setting: "", description: "" };
+  const blank = { name: "", setting: "", description: "", image: "" };
 
   return (
     <div className="mx-auto min-h-full max-w-6xl px-4 py-10 sm:px-8">
       <header className="mb-14 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2"><Swords className="h-5 w-5 text-amber-400" /></div>
+          <div className="medal"><Swords className="h-5 w-5" /></div>
           <span className="font-display text-xl tracking-wide text-amber-100" data-testid="app-name">Grimvault</span>
         </div>
         <LangSwitch />
@@ -48,6 +48,7 @@ export default function Campaigns() {
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {list.map((c, i) => (
           <div key={c.id} className="panel card-hover rise group flex flex-col p-6" style={{ animationDelay: `${i * 50}ms` }} data-testid={`campaign-card-${c.id}`}>
+            {c.image && <img src={fileUrl(c.image)} alt="" data-testid={`campaign-cover-${c.id}`} className="-mx-6 -mt-6 mb-5 h-36 w-[calc(100%+3rem)] max-w-none rounded-t-2xl object-cover" />}
             <div className="eyebrow">{c.setting || L("Campaign", "Campagna")}</div>
             <h2 className="mt-2 text-2xl text-amber-100">{c.name}</h2>
             <p className="mt-2 line-clamp-3 flex-1 text-sm text-muted-foreground">{c.description}</p>
@@ -68,6 +69,11 @@ export default function Campaigns() {
             <Field label={L("Name", "Nome")}><Input autoFocus required maxLength={200} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} data-testid="campaign-name-input" /></Field>
             <Field label={L("Setting", "Ambientazione")}><Input value={form.setting} onChange={(e) => setForm({ ...form, setting: e.target.value })} data-testid="campaign-setting-input" /></Field>
             <Field label={L("Description", "Descrizione")}><Textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} data-testid="campaign-description-input" /></Field>
+            <div className="flex flex-wrap items-center gap-3">
+              {form.image && <img src={fileUrl(form.image)} alt="" className="h-16 w-28 rounded-lg border object-cover" data-testid="campaign-cover-preview" />}
+              <UploadButton testid="campaign-cover-upload" onUploaded={(f) => setForm((p) => ({ ...p, image: f.url }))}>{L("Cover image", "Immagine di copertina")}</UploadButton>
+              {form.image && <Button type="button" size="sm" variant="ghost" onClick={() => setForm({ ...form, image: "" })} data-testid="campaign-cover-remove">{L("Remove", "Rimuovi")}</Button>}
+            </div>
             <div className="flex justify-end"><Button type="submit" disabled={save.isPending} data-testid="campaign-save-button">{L("Save", "Salva")}</Button></div>
           </form>
         )}

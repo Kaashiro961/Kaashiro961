@@ -1,3 +1,6 @@
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useList } from "@/lib/api";
 import { ARMOR, CONDITIONS, EQUIPMENT, FEATS, MAGIC_ITEMS, MONSTERS, SPELLS } from "@/data/catalog";
 import { ABIL, BACKGROUNDS, CLASS, CLASSES, SPECIES } from "@/data/rules";
 
@@ -7,21 +10,32 @@ export const SECTIONS = [
   ["species", "Species", "Specie"], ["classes", "Classes", "Classi"], ["backgrounds", "Backgrounds", "Background"],
 ];
 const R = (en, it, v) => [en, it, v];
-const it = (section, id, n, facet, sub, rows, desc, extra = {}) => ({ key: `${section}:${id}`, section, id, n, facet, sub, rows: rows.filter((r) => r[2] !== "" && r[2] != null), desc, ...extra });
+const it = (section, id, n, facet, sub, rows, desc, extra = {}) => ({ key: `${section}:${id}`, section, id, n, facet, sub, rows: rows.filter((r) => r[2] !== "" && r[2] != null && !(Array.isArray(r[2]) && (!r[2].length || (r[2][0] === "" && !r[2][1])))), desc, ...extra });
 
-const monster = (m, hb) => it("monsters", m.id, m.n, `CR ${m.cr}`, `${m.type} · CR ${m.cr}`,
-  [R("Armor Class", "Classe Armatura", m.ac), R("Hit Points", "Punti Ferita", m.hp), R("Speed", "Velocità", m.speed), R("Traits", "Tratti", m.traits), R("Actions", "Azioni", m.actions)],
-  m.desc || "", { abilities: m.abilities, hp: m.hp, ac: m.ac, homebrew: hb });
+const P = (en, itv) => [en || "", itv || en || ""];
+const monster = (m, hb, c) => it("monsters", m.id, c?.n || m.n || [m.id, m.id], `CR ${m.cr}`, `${m.type} · CR ${m.cr}`,
+  [R("Armor Class", "Classe Armatura", m.ac), R("Hit Points", "Punti Ferita", m.hp), R("Speed", "Velocità", P(m.speed, c?.speed)), R("Languages", "Linguaggi", m.languages),
+    R("Immunities", "Immunità", m.immune), R("Resistances", "Resistenze", m.resist), R("Traits", "Tratti", P(m.traits, c?.traits)), R("Actions", "Azioni", P(m.actions, c?.actions)),
+    R("Bonus actions", "Azioni bonus", m.bonus), R("Reactions", "Reazioni", m.reactions), R("Legendary actions", "Azioni leggendarie", m.legendary)],
+  m.desc || "", { abilities: m.abilities, hp: m.hp, ac: m.ac, init: m.init, homebrew: hb });
+const spell = (s, c) => it("spells", s.id, c?.n || s.n || [s.id, s.id], s.level === 0 ? "Cantrip" : `Lv ${s.level}`, `${s.level === 0 ? "Cantrip" : `Level ${s.level}`} · ${s.school}${s.ritual ? " · Ritual" : ""}`,
+  [R("Casting time", "Lancio", P(s.cast, c?.cast)), R("Range", "Gittata", P(s.range, c?.range)), R("Duration", "Durata", P(`${s.conc ? "Concentration, " : ""}${s.duration}`, c?.duration)),
+    R("Components", "Componenti", s.comp), R("Classes", "Classi", s.classes.filter((k) => CLASS[k]).map((k) => CLASS[k].n))],
+  P(s.desc, c?.desc), { level: s.level, classes: s.classes });
+const merge = (base, full, make) => {
+  if (!full) return base.map((b) => make(b));
+  const by = Object.fromEntries(base.map((b) => [b.id, b])), seen = new Set(full.map((e) => e.id));
+  return [...full.map((e) => make(e, by[e.id])), ...base.filter((b) => !seen.has(b.id)).map((b) => make(b))];
+};
 
-export function buildCompendium(homebrew = []) {
+export function buildCompendium(homebrew = [], srd = null) {
   const out = {
-    spells: SPELLS.map((s) => it("spells", s.id, s.n, s.level === 0 ? "Cantrip" : `Lv ${s.level}`, `${s.level === 0 ? "Cantrip" : `Level ${s.level}`} · ${s.school}`,
-      [R("Casting time", "Lancio", s.cast), R("Range", "Gittata", s.range), R("Duration", "Durata", s.duration), R("Classes", "Classi", s.classes.map((c) => CLASS[c].n))], s.desc)),
+    spells: merge(SPELLS, srd?.spells, spell),
     equipment: EQUIPMENT.map((e) => it("equipment", e.id, e.n, e.category.split(" ")[0], e.category,
       [R("Cost", "Costo", e.cost), R("Damage", "Danni", e.damage), R("Properties", "Proprietà", e.properties), R("Mastery", "Maestria", e.mastery),
         R("Armor Class", "Classe Armatura", e.kind === "armor" ? (e.category === "Shield" ? "+2" : `${e.ac}${e.cap < 0 ? " + Des" : e.cap > 0 ? " + Des (max 2)" : ""}`) : "")], e.desc || e.notes || "")),
     magic: MAGIC_ITEMS.map((m) => it("magic", m.id, m.n, m.rarity, `${m.category} · ${m.rarity}`, [R("Attunement", "Sintonia", m.attunement ? ["Required", "Richiesta"] : ["No", "No"])], m.desc)),
-    monsters: MONSTERS.map((m) => monster(m, false)),
+    monsters: merge(MONSTERS, srd?.monsters, (m, c) => monster(m, false, c)),
     feats: FEATS.map((f) => it("feats", f.id, f.n, f.category, f.category, [], f.desc)),
     conditions: CONDITIONS.map((c) => it("conditions", c.id, c.n, "", "Condition", [], c.desc)),
     species: SPECIES.map((s) => it("species", s.id, s.n, s.group, s.group,
@@ -40,5 +54,10 @@ export function buildCompendium(homebrew = []) {
     if (h.kind === "equipment") out.equipment.push(it("equipment", h.id, n, d.category || "Gear", d.category || "Gear", [R("Cost", "Costo", d.cost), R("Damage", "Danni", d.damage), R("Properties", "Proprietà", d.properties), R("Armor Class", "Classe Armatura", d.ac)], d.desc || "", { homebrew: true }));
   });
   return out;
+}
+export function useCompendium(cid) {
+  const { data: homebrew } = useList(cid, "homebrew");
+  const { data: srd } = useQuery({ queryKey: ["srd"], staleTime: Infinity, queryFn: () => fetch(`${process.env.PUBLIC_URL}/data/srd.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) });
+  return useMemo(() => buildCompendium(homebrew || [], srd || null), [homebrew, srd]);
 }
 export const armorByName = (name) => ARMOR.find((a) => a.id === name);

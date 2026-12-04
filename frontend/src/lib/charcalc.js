@@ -41,6 +41,7 @@ export function derive(ch) {
   let hp = cls ? cls.hd + mods.con + (lvl - 1) * (cls.hd / 2 + 1 + mods.con) : 0;
   if (ch.species === "Dwarf") hp += lvl;
   if (feats.includes("Tough")) hp += 2 * lvl;
+  hp += ch.extra?.hp_bonus || 0;
   hp = Math.max(hp, cls ? 1 : 0);
   const worn = (ch.inventory || []).filter((i) => i.equipped).map((i) => ARMOR.find((a) => a.id === i.name)).filter(Boolean);
   const body = worn.find((a) => a.category !== "Shield"), shield = worn.find((a) => a.category === "Shield");

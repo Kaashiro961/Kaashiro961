@@ -30,12 +30,12 @@ export function ItemDetail({ item }) {
           {item.rows.map(([en, itn, v]) => (
             <div key={en} className="grid grid-cols-3 gap-3 px-3 py-2 text-sm">
               <dt className="text-muted-foreground">{L(en, itn)}</dt>
-              <dd className="col-span-2">{val(v)}</dd>
+              <dd className="col-span-2 whitespace-pre-line">{val(v)}</dd>
             </div>
           ))}
         </dl>
       )}
-      {item.desc && <p className="whitespace-pre-line text-sm leading-relaxed text-slate-300">{item.desc}</p>}
+      {N(item.desc) && <p className="whitespace-pre-line text-sm leading-relaxed text-slate-300" data-testid="item-desc">{N(item.desc)}</p>}
     </div>
   );
 }

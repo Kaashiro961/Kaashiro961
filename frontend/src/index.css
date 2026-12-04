@@ -4,26 +4,26 @@
 
 @layer base {
     :root {
-        --background: 222 47% 6%;
-        --foreground: 210 20% 96%;
-        --card: 220 38% 10%;
-        --card-foreground: 210 20% 96%;
-        --popover: 220 38% 10%;
-        --popover-foreground: 210 20% 96%;
-        --primary: 38 92% 50%;
-        --primary-foreground: 222 47% 6%;
-        --secondary: 217 33% 17%;
-        --secondary-foreground: 210 20% 96%;
-        --muted: 217 33% 14%;
-        --muted-foreground: 215 16% 62%;
-        --accent: 217 33% 18%;
-        --accent-foreground: 38 92% 60%;
+        --background: 208 44% 9%;
+        --foreground: 205 30% 94%;
+        --card: 207 36% 15%;
+        --card-foreground: 205 30% 94%;
+        --popover: 207 40% 13%;
+        --popover-foreground: 205 30% 94%;
+        --primary: 42 88% 62%;
+        --primary-foreground: 210 55% 10%;
+        --secondary: 207 30% 23%;
+        --secondary-foreground: 205 30% 94%;
+        --muted: 207 30% 18%;
+        --muted-foreground: 207 18% 70%;
+        --accent: 207 30% 25%;
+        --accent-foreground: 42 88% 66%;
         --destructive: 0 72% 51%;
         --destructive-foreground: 210 20% 98%;
-        --border: 217 28% 18%;
-        --input: 217 28% 22%;
-        --ring: 38 92% 50%;
-        --radius: 0.5rem;
+        --border: 207 26% 29%;
+        --input: 207 26% 32%;
+        --ring: 42 88% 62%;
+        --radius: 0.9rem;
     }
     * { @apply border-border; }
     html, body, #root { height: 100%; }
@@ -32,10 +32,10 @@
         margin: 0;
         font-family: "Outfit", system-ui, sans-serif;
         -webkit-font-smoothing: antialiased;
-        background-image: radial-gradient(1200px 500px at 80% -10%, rgba(245, 158, 11, 0.07), transparent 60%);
+        background-image: radial-gradient(900px 480px at 0% 0%, rgba(45, 140, 150, 0.16), transparent 60%), radial-gradient(1000px 520px at 100% 0%, rgba(244, 198, 89, 0.09), transparent 60%), radial-gradient(900px 600px at 50% 110%, rgba(60, 100, 150, 0.16), transparent 60%);
         background-attachment: fixed;
     }
-    h1, h2, .font-display { font-family: "Cinzel", serif; letter-spacing: 0.01em; }
+    h1, h2, .font-display { font-family: "Fredoka", "Outfit", sans-serif; font-weight: 600; color: #f4c659 !important; text-shadow: 0 0 22px rgba(244, 198, 89, 0.18); }
     .font-mono { font-family: "JetBrains Mono", monospace; }
     ::selection { background: rgba(245, 158, 11, 0.35); }
     ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -43,11 +43,13 @@
 }
 
 @layer components {
-    .panel { @apply rounded-lg border bg-card/80 backdrop-blur; }
+    .panel { @apply rounded-2xl border backdrop-blur; background: linear-gradient(180deg, hsl(207 30% 23% / 0.92), hsl(208 42% 13% / 0.96)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 12px 32px rgba(0, 0, 0, 0.28); }
+    .medal { @apply flex h-12 w-12 shrink-0 items-center justify-center rounded-full; color: var(--m, #f4c659); border: 2px solid var(--m, #f4c659); background: radial-gradient(circle at 50% 35%, #183450, #0a1826); box-shadow: 0 0 0 3px #0c1b29, 0 0 0 4px color-mix(in srgb, var(--m, #f4c659) 40%, transparent), 0 0 18px color-mix(in srgb, var(--m, #f4c659) 25%, transparent); }
+    .count { @apply rounded-full px-2.5 py-0.5 text-xs font-semibold text-slate-200; background: rgba(255, 255, 255, 0.1); }
     .eyebrow { @apply text-[11px] uppercase tracking-[0.14em] text-muted-foreground; font-family: "JetBrains Mono", monospace; }
     .sel { @apply h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus:ring-1 focus:ring-ring; }
-    .chip { @apply inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] uppercase tracking-wide text-muted-foreground; font-family: "JetBrains Mono", monospace; }
-    .chip-on { @apply border-amber-500/60 bg-amber-500/10 text-amber-300; }
+    .chip { @apply inline-flex items-center gap-1 rounded-full border bg-white/5 px-2.5 py-0.5 text-[11px] uppercase tracking-wide text-muted-foreground; font-family: "JetBrains Mono", monospace; }
+    .chip-on { @apply border-amber-400/70 bg-amber-400/15 text-amber-200; }
     .card-hover { @apply transition-[border-color,transform,background-color] duration-200 hover:-translate-y-0.5 hover:border-amber-500/50 hover:bg-card; }
     .prose-gv h2 { @apply mb-2 mt-5 text-xl text-amber-100; }
     .prose-gv h3 { @apply mb-1 mt-4 text-base font-semibold text-slate-100; }

@@ -8,7 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Field, PageHead, UploadButton } from "@/components/common";
 import { Portrait } from "@/pages/Characters";
 import { ABIL, ABILITIES, ALIGNMENTS, BACKGROUND, BACKGROUNDS, CLASS, CLASSES, POINT_COST, SKILLS, SPECIE, SPECIES, SPECIES_GROUPS, STANDARD_ARRAY } from "@/data/rules";
-import { FEATS, SPELLS } from "@/data/catalog";
+import { FEATS } from "@/data/catalog";
+import { useCompendium } from "@/lib/compendium";
 import { useDoc, useMutate } from "@/lib/api";
 import { derive, featSlots, fmt, parseEquip } from "@/lib/charcalc";
 import { useL } from "@/lib/i18n";
@@ -58,6 +59,7 @@ export default function CharacterCreator() {
   const { L, N } = useL();
   const nav = useNavigate();
   const m = useMutate("characters", cid);
+  const comp = useCompendium(cid);
   const { data: existing } = useDoc("characters", id);
   const [ch, setCh] = useState(BLANK);
   const [step, setStep] = useState(0);
@@ -92,7 +94,7 @@ export default function CharacterCreator() {
     catch { toast.error(L("Could not save", "Salvataggio non riuscito")); }
   };
 
-  const spellList = cls?.caster ? SPELLS.filter((s) => s.classes.includes(cls.id) && s.level <= d.spell.maxLevel) : [];
+  const spellList = cls?.caster ? comp.spells.filter((s) => s.classes.includes(cls.id) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
   const body = [
     <div className="space-y-5" key="0">
       <div className="grid gap-4 sm:grid-cols-3">
@@ -165,7 +167,7 @@ export default function CharacterCreator() {
         <div key={key}>
           <div className="eyebrow mb-2">{label} · <span data-testid={`${key}-count`}>{ch[key].length}/{limit}</span></div>
           <div className="flex max-h-64 flex-wrap gap-1.5 overflow-y-auto rounded-md border p-3">
-            {spellList.filter((s) => (min === 0 ? s.level === 0 : s.level > 0)).map((s) => <button type="button" key={s.id} title={s.desc} onClick={() => toggle(key, s.id, limit)} data-testid={`spell-${s.id}`} className={`chip normal-case ${ch[key].includes(s.id) ? "chip-on" : ""}`}>{s.level > 0 && <b>{s.level}</b>}{N(s.n)}</button>)}
+            {spellList.filter((s) => (min === 0 ? s.level === 0 : s.level > 0)).map((s) => <button type="button" key={s.id} title={N(s.desc)} onClick={() => toggle(key, s.id, limit)} data-testid={`spell-${s.id}`} className={`chip normal-case ${ch[key].includes(s.id) ? "chip-on" : ""}`}>{s.level > 0 && <b>{s.level}</b>}{N(s.n)}</button>)}
           </div>
         </div>)) : <p className="text-sm text-muted-foreground" data-testid="no-spells">{cls ? L("This class does not cast spells.", "Questa classe non lancia incantesimi.") : L("Choose a class first.", "Scegli prima una classe.")}</p>}
     </div>,

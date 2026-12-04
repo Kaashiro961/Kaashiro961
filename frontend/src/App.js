@@ -22,7 +22,7 @@ import Homebrew from "@/pages/Homebrew";
 export function LangSwitch() {
   const { lang, setLang } = useL();
   return (
-    <div className="flex overflow-hidden rounded-md border text-xs font-mono" data-testid="lang-switch">
+    <div className="flex shrink-0 overflow-hidden rounded-full border text-xs font-mono" data-testid="lang-switch">
       {["it", "en"].map((l) => (
         <button key={l} onClick={() => setLang(l)} data-testid={`lang-${l}`}
           className={`px-2.5 py-1 uppercase transition-colors ${lang === l ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:text-foreground"}`}>{l}</button>
@@ -69,8 +69,8 @@ function CampaignLayout() {
         {!slim && (
           <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 sm:px-8">
             <button onClick={() => setSearch(true)} data-testid="open-search"
-              className="flex h-9 w-full max-w-md items-center gap-2 rounded-md border bg-background/60 px-3 text-sm text-muted-foreground transition-colors hover:border-amber-500/50">
-              <Search className="h-4 w-4" /><span className="flex-1 text-left">{L("Search everything…", "Cerca ovunque…")}</span><kbd className="font-mono text-[10px]">Ctrl K</kbd>
+              className="flex h-9 w-full min-w-0 max-w-md items-center gap-2 rounded-full border bg-background/60 px-3 text-sm text-muted-foreground transition-colors hover:border-amber-500/50">
+              <Search className="h-4 w-4" /><span className="flex-1 text-left">{L("Search everything…", "Cerca ovunque…")}</span><kbd className="hidden font-mono text-[10px] sm:block">Ctrl K</kbd>
             </button>
             <LangSwitch />
           </header>

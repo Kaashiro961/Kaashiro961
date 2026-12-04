@@ -4,7 +4,7 @@ import { ArrowLeft, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ItemDetail } from "@/components/ItemDetail";
 import { useList } from "@/lib/api";
-import { buildCompendium, SECTIONS } from "@/lib/compendium";
+import { useCompendium, SECTIONS } from "@/lib/compendium";
 import { ENTITY_TYPES } from "@/data/rules";
 import { useL } from "@/lib/i18n";
 
@@ -13,7 +13,7 @@ export function SearchPalette({ cid, open, setOpen }) {
   const nav = useNavigate();
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState(null);
-  const { data: homebrew = [] } = useList(cid, "homebrew");
+  const comp = useCompendium(cid);
   const { data: entities = [] } = useList(cid, "entities");
   const { data: characters = [] } = useList(cid, "characters");
   const { data: events = [] } = useList(cid, "events");
@@ -27,8 +27,7 @@ export function SearchPalette({ cid, open, setOpen }) {
   useEffect(() => { if (!open) { setQ(""); setPicked(null); } }, [open]);
 
   const index = useMemo(() => {
-    const comp = buildCompendium(homebrew);
-    const rules = SECTIONS.flatMap(([s, en, it]) => comp[s].map((item) => ({ key: item.key, label: N(item.n), alt: item.n[0], group: L(en, it), sub: item.sub, text: item.desc, item })));
+    const rules = SECTIONS.flatMap(([s, en, it]) => comp[s].map((item) => ({ key: item.key, label: N(item.n), alt: item.n[0], group: L(en, it), sub: item.sub, text: N(item.desc), item })));
     const typeName = Object.fromEntries(ENTITY_TYPES.map(([k, en, it]) => [k, L(en, it)]));
     const strip = (h) => (h || "").replace(/<[^>]+>/g, " ");
     return [
@@ -38,7 +37,7 @@ export function SearchPalette({ cid, open, setOpen }) {
       ...sessions.map((s) => ({ key: `s:${s.id}`, label: s.name, group: L("Tabletop", "Tavolo"), sub: "", text: "", to: `/c/${cid}/tabletop/${s.id}` })),
       ...rules,
     ];
-  }, [homebrew, entities, characters, events, sessions, cid, L, N]);
+  }, [comp, entities, characters, events, sessions, cid, L, N]);
 
   const results = useMemo(() => {
     const t = q.trim().toLowerCase();

@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 import { BookOpen, Dices, History, Library, MapPin, Sparkles, Users } from "lucide-react";
 import { PageHead } from "@/components/common";
-import { useDoc, useList } from "@/lib/api";
+import { fileUrl, useDoc, useList } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 export default function Overview() {
@@ -24,12 +24,13 @@ export default function Overview() {
   ];
   return (
     <div className="mx-auto max-w-6xl">
+      {camp?.image && <img src={fileUrl(camp.image)} alt="" data-testid="overview-cover" className="mb-8 h-44 w-full rounded-2xl border object-cover sm:h-56" />}
       <PageHead eyebrow={camp?.setting || L("Campaign", "Campagna")} title={camp?.name || "…"} sub={camp?.description} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map(([to, Icon, label, count, desc], i) => (
           <Link key={to} to={to} data-testid={`overview-card-${to}`} className="panel card-hover rise p-6" style={{ animationDelay: `${i * 40}ms` }}>
             <div className="flex items-start justify-between">
-              <Icon className="h-6 w-6 text-amber-400" />
+              <span className="medal" style={{ "--m": ["#f4c659", "#f87171", "#34d399", "#60a5fa", "#2dd4bf", "#c084fc", "#fbbf24"][i] }}><Icon className="h-5 w-5" /></span>
               {count !== null && <span className="font-mono text-2xl text-amber-100" data-testid={`overview-count-${to}`}>{count}</span>}
             </div>
             <h3 className="mt-5 text-lg font-semibold">{label}</h3>
