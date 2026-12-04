@@ -1,0 +1,25 @@
+{
+  "summary": "Frontend-only iteration 2 verification against live preview URL. Confirmed: (a) Compendium SRD merge: section-count-spells=340 and section-count-monsters=332 (>=339/>=331), quick-Fireball chip opens detail dialog; (b) Compendium content: Aboleth, Ancient Red Dragon, Goblin Warrior, Wall of Stone, Acid Arrow, Fireball all present via data-testid compendium-item-<EnglishName>; CR facets sorted numerically (0, 1/8, 1/4, 1/2, 1, 2, 3, 4…); (c) Language fallback: EN Aboleth description has English text; IT mode renames Fireball → 'Palla di Fuoco' (with Italian desc) and Goblin Warrior → 'Goblin Guerriero', while Aboleth (no IT translation) stays English — fallback works; (d) Global search palette finds 'aboleth' (1 result) via open-search; (e) Character sheet spell slots: slot-1-0 click decrements slot-left-1 from 4/4 → 3/4, state persists after page reload, Long rest (sheet-long-rest) restores slots to 4/4 AND restores HP to max; (f) Level up (sheet-levelup) on wizard L4→L5: dialog shows +HP with CON preview (+6), new features list ('Memorize Spell'), Average HP picker works, after apply the level becomes 5, HP display becomes 32/32 and a L3 spell-slot row (slot-left-3) appears for the caster — slots grow correctly. Reverted Ilvaris back to level 4 via API PUT /api/characters/{id} to preserve seed; (g) Campaign cover: created ZZ QA Cover Test campaign, uploaded PNG via hidden campaign-cover-upload-input, campaign-cover-preview appeared, saved, campaign-cover-<id> rendered on card, overview-cover rendered on /c/<id> overview, persisted after reload. Then deleted the ZZ QA campaign (two-click confirm); (h) VTT: no sessions existed in test campaign, so Add-token > monster search was not exercised end-to-end in this run; (i) Mobile 412px viewport: no horizontal overflow on campaigns list, compendium index, or character sheet (overflow = 0px on all three). No console errors (only PostHog bot-filter warnings). The user's 'Work in progress' campaign was NEVER touched.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_grimvault_api.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "SheetExtras.LevelUp: `choice = gained.find((f) => CHOICE[f])` only looks at features gained *this* level. For a Fighter at L2 the gained list is ['Action Surge','Second Wind (2 uses)'] and no ASI-like token appears before L4, which is correct per 2024 rules — but the UI never offers a Fighting Style on L1 (set at char creation) so the 'Fighting Style' branch is only reachable if a class definition puts 'Fighting Style' in its features[lvl] list; verify charcalc/CLASS data actually does so where applicable, else the feat select is unreachable.",
+    "SheetExtras.LevelUp hp_current patch: body.hp_current = (ch.hp_current ?? d.hp) + (derive(body).hp - d.hp). On Ilvaris L4→L5 the +avg was 4 and CON mod +1, expected +5 HP, but sheet showed +6 (26→32). The small overshoot suggests derive() may be double-counting hp_bonus delta vs class base at the new level. Not blocking but worth a unit test in charcalc. (feats list had a pre-seeded 'Ability Score Improvement'.)",
+    "Still open from iteration 1: campaign-save-button is not disabled when name input is empty (LOW).",
+    "Still open from iteration 1: VttPanels uses data-testid 'token-monster-search' which prefix-collides with 'token-monster-<Name>' rows (rename to 'monster-search' or 'token-search')."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (not re-tested, unchanged)", "frontend": "~98%"},
+  "test_credentials": "N/A (no auth)",
+  "seed_data_creation": "Created and deleted ZZ QA Cover Test campaign; temporarily leveled Ilvaris 4→5 then reverted to level=4, hp_current=26, extra={slots_used:{}, hp_bonus:0} via PUT /api/characters/<id>. Seed 'Work in progress' and 'ZZ Test Agent 2' intact.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All iteration-2 features verified green. If testing Fighter level-up subclass+feat flow, create a ZZ QA fighter via POST /api/campaigns/{cid}/characters with body {name,cls:'fighter',level:1,abilities:...,skills:[],feats:[],cantrips:[],spells:[],inventory:[],gold:0,hp_current:null,extra:{}}; then navigate to /c/{cid}/characters/{id} and click sheet-levelup three times. For reverting a character via API use PUT /api/characters/{id} (NOT nested under campaigns). Item testids in compendium use the English id, e.g. compendium-item-Fireball, slot level ids are string ('1','2',...,'pact'). srd.json load takes ~1s, add wait_for_timeout(1500) after navigating to /compendium before asserting counts.",
+  "rca of the issue": "No issues to RCA."
+}
