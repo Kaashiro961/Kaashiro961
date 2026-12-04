@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LangSwitch } from "@/App";
 import { DiceStyle } from "@/components/DiceStyle";
+import { replayRoll } from "@/lib/dice3d";
 import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches } from "@/components/vtt/VttPanels";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
@@ -96,6 +97,12 @@ export default function TabletopSession() {
     else setBanner(`${name}: ${area ? L("the master places the area", "il master piazza l'area") : L("no area to place", "nessuna area da piazzare")}`);
     setParams({}, { replace: true });
   }, [params, s, camp, comp, master, lang, L, setParams]);
+  const shownRolls = useRef(null);
+  useEffect(() => {
+    if (!s) return;
+    if (!shownRolls.current) { shownRolls.current = new Set(s.chat.map((c) => c.id)); return; }
+    s.chat.forEach((c) => { if (!shownRolls.current.has(c.id)) { shownRolls.current.add(c.id); if (c.roll) replayRoll(c.roll); } });
+  }, [s]);
   useEffect(() => () => { if (timer.current) flush(); qc.invalidateQueries({ queryKey: ["sessions", "list"] }); }, [flush, qc]);
 
   if (isError) return <p className="p-8 text-muted-foreground" data-testid="session-missing">{L("Scene not found.", "Scena non trovata.")}</p>;

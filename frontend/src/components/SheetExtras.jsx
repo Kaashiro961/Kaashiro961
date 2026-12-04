@@ -9,6 +9,7 @@ import { ABILITIES } from "@/data/rules";
 import { FEATS } from "@/data/catalog";
 import { derive, spellLimits } from "@/lib/charcalc";
 import { useL } from "@/lib/i18n";
+import { FORBIDDEN, SCHOOL_IT } from "@/data/investigator";
 
 export function SpellSlots({ ch, d, save }) {
   const { L } = useL();
@@ -119,15 +120,25 @@ export function CastSpell({ cid, ch, d, spell, save }) {
   const [sid, setSid] = useState("");
   const slotKey = slot || options[0]?.[0], scene = sid || sessions[0]?.id;
   const blocked = spell.level > 0 && !slotKey;
+  const inv = ch.extra?.ruleset === "investigator", ban = inv && FORBIDDEN[spell.school], permit = !!ch.extra?.magic_permit;
+  const alerts = inv ? [
+    ban === "world" && L("Necromancy is forbidden everywhere: casting it is a crime.", "La Necromanzia è proibita in tutto il mondo: lanciarla è un crimine."),
+    ban === "city" && `${L("Forbidden school in town", "Scuola proibita in città")}: ${SCHOOL_IT[spell.school]}.`,
+    !permit && L("No magic permit: casting any spell is illegal.", "Senza porto di magia: lanciare qualsiasi incantesimo è illegale."),
+    permit && !ban && L("Remember: you still need a just cause.", "Ricorda: serve comunque una giusta causa."),
+  ].filter(Boolean) : [];
+  const illegal = inv && (ban || !permit);
   const cast = async () => {
+    if (illegal) toast.warning(L("Illegal casting", "Lancio illegale"), { description: alerts.filter((a) => !a.startsWith("Ricorda") && !a.startsWith("Remember")).join(" ") });
     if (slotKey) save({ extra: { ...ch.extra, slots_used: { ...used, [slotKey]: (used[slotKey] || 0) + 1 } } });
     if (!scene) return toast.success(`${ch.name}: ${N(spell.n)}`);
-    await api.post(`/sessions/${scene}/chat`, { text: `${ch.name} ${L("casts", "lancia")} ${N(spell.n)}${slotKey && slotKey !== "pact" ? ` (${L("level", "livello")} ${slotKey})` : ""}` }).catch(() => {});
+    await api.post(`/sessions/${scene}/chat`, { text: `${ch.name} ${L("casts", "lancia")} ${N(spell.n)}${slotKey && slotKey !== "pact" ? ` (${L("level", "livello")} ${slotKey})` : ""}${illegal ? ` ⚠ ${[ban && `${L("forbidden school", "scuola proibita")}: ${SCHOOL_IT[spell.school]}`, !permit && L("no magic permit", "senza porto di magia")].filter(Boolean).join(", ")}` : ""}` }).catch(() => {});
     nav(`/c/${cid}/tabletop/${scene}?cast=${encodeURIComponent(spell.id)}`);
   };
   return (
     <div className="mt-4 space-y-3 rounded-xl border border-amber-400/40 bg-amber-400/5 p-3" data-testid="cast-box">
       <div className="eyebrow text-amber-300">{L("Cast at the table", "Lancia al tavolo")}</div>
+      {alerts.length > 0 && <ul className={`space-y-1 rounded-md border p-2 text-xs ${illegal ? "border-red-500/50 bg-red-500/10 text-red-200" : "text-muted-foreground"}`} data-testid="cast-law">{alerts.map((a) => <li key={a}>{illegal ? "⚠ " : ""}{a}</li>)}</ul>}
       <div className="grid gap-2 sm:grid-cols-2">
         {spell.level > 0 && <select className="sel" value={slotKey || ""} onChange={(e) => setSlot(e.target.value)} data-testid="cast-slot">{!options.length && <option value="">{L("No slots left", "Nessuno slot disponibile")}</option>}{options.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>}
         <select className="sel" value={scene || ""} onChange={(e) => setSid(e.target.value)} data-testid="cast-scene">{!sessions.length && <option value="">{L("No scene available", "Nessuna scena disponibile")}</option>}{sessions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>

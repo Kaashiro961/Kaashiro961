@@ -183,7 +183,7 @@ Deck of Many Things|Mazzo delle Meraviglie|Wondrous|Legendary|no|Ogni carta pesc
 `).map(([en, it, category, rarity, att, desc]) => ({ id: en, n: [en, it], category, rarity, attunement: att === "yes", desc }));
 
 // en|it|category|cost|damage|properties|mastery
-const WEAPONS = rows(`
+export const WEAPONS = rows(`
 Club|Randello|Simple Melee|1 sp|1d4 contundenti|Light|Slow
 Dagger|Pugnale|Simple Melee|2 gp|1d4 perforanti|Finesse, Light, Thrown|Nick
 Greatclub|Randello Pesante|Simple Melee|2 sp|1d8 contundenti|Two-Handed|Push
@@ -221,6 +221,11 @@ Heavy Crossbow|Balestra Pesante|Martial Ranged|50 gp|1d10 perforanti|Ammunition,
 Longbow|Arco Lungo|Martial Ranged|50 gp|1d8 perforanti|Ammunition, Heavy, Two-Handed|Slow
 Musket|Moschetto|Martial Ranged|500 gp|1d12 perforanti|Ammunition, Loading, Two-Handed|Slow
 Pistol|Pistola|Martial Ranged|250 gp|1d10 perforanti|Ammunition, Loading|Vex
+Derringer|Derringer|Martial Ranged|—|1d6 perforanti|Firearm, Light, Loading, Range 9/27 m|Vex
+Revolver Apache|Revolver Apache|Martial Ranged|—|1d8 perforanti|Firearm, Light, Range 12/36 m|Nick
+Revolver d'Ordinanza|Revolver d'Ordinanza|Martial Ranged|—|1d10 perforanti|Firearm, Range 18/54 m|Vex
+Sciabola Moderna|Sciabola Moderna|Martial Melee|—|1d8 taglienti|Finesse|Sap
+Antico Bastone|Antico Bastone|Simple Melee|—|1d6 contundenti|Versatile (1d8)|Topple
 `).map(([en, it, category, cost, damage, properties, mastery]) => ({ id: en, n: [en, it], kind: "weapon", category, cost, damage, properties, mastery }));
 
 // en|it|category|cost|base AC|dex cap (-1 none)|notes

@@ -507,7 +507,13 @@ async def post_chat(sid: str, body: ChatIn, user: User):
     doc, ctx = await load("sessions", sid, user)
     roll = None
     if body.roll:
-        roll = {"detail": str(body.roll.get("detail", ""))[:200], "total": int(body.roll.get("total", 0)), "crit": bool(body.roll.get("crit")), "fumble": bool(body.roll.get("fumble"))}
+        roll = {"detail": str(body.roll.get("detail", ""))[:200], "total": int(body.roll.get("total", 0)), "crit": bool(body.roll.get("crit")), "fumble": bool(body.roll.get("fumble")), "rid": str(body.roll.get("rid", ""))[:16]}
+        try:
+            style = body.roll.get("style") or {}
+            roll["dice"] = [[int(d[0]), int(d[1])] for d in (body.roll.get("dice") or [])[:30]]
+            roll["style"] = {"theme": str(style.get("theme", ""))[:20], "color": str(style.get("color", ""))[:9]}
+        except (TypeError, ValueError, IndexError, AttributeError):
+            roll["dice"] = []
     if not roll and not body.text.strip():
         raise HTTPException(422, "Empty message")
     ts = time.time() * 1000

@@ -117,7 +117,7 @@ export function WorldTimeline() {
           <Field label={L("Description", "Descrizione")}><Textarea rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} data-testid="event-description-input" /></Field>
           <Field label={L("Linked entry", "Voce collegata")}><EntitySelect value={draft.entity_id} onChange={(v) => setDraft({ ...draft, entity_id: v })} entities={entities} testid="event-entity-select" /></Field>
           <div className="flex justify-between">
-            {draft.id ? <div className="flex gap-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-amber-500" checked={!!draft.hidden} onChange={(e) => setDraft({ ...draft, hidden: e.target.checked })} data-testid="event-hidden" />{L("Hidden", "Nascosto")}</label><DangerButton testid="event-delete" onConfirm={() => { m.remove.mutate(draft.id); setDraft(null); }}>{L("Delete", "Elimina")}</DangerButton></div> : <span />}
+            <div className="flex gap-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-amber-500" checked={!!draft.hidden} onChange={(e) => setDraft({ ...draft, hidden: e.target.checked })} data-testid="event-hidden" />{L("Hidden from players", "Nascosto ai giocatori")}</label>{draft.id && <DangerButton testid="event-delete" onConfirm={() => { m.remove.mutate(draft.id); setDraft(null); }}>{L("Delete", "Elimina")}</DangerButton>}</div>
             <Button type="submit" data-testid="event-save-button">{L("Save", "Salva")}</Button>
           </div>
         </form>}

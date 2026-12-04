@@ -74,7 +74,7 @@ export function EntityForm({ initial, others, onSave, busy }) {
             <Button type="button" size="icon" variant="ghost" onClick={() => set({ links: e.links.filter((_, j) => j !== i) })}><X className="h-4 w-4" /></Button>
           </div>))}
       </div>
-      <div className="flex justify-end"><Button type="submit" disabled={busy} data-testid="entity-save-button">{L("Save", "Salva")}</Button></div>
+      <div className="flex items-center justify-between gap-3"><label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-amber-500" checked={!!e.hidden} onChange={(ev) => set({ hidden: ev.target.checked })} data-testid="entity-hidden" />{L("Hidden from players", "Nascosta ai giocatori")}</label><Button type="submit" disabled={busy} data-testid="entity-save-button">{L("Save", "Salva")}</Button></div>
     </form>
   );
 }

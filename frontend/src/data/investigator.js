@@ -67,7 +67,7 @@ export const ARMOR_AS = {
 export function invEquip(cls, pick, pack) {
   const list = [INV_KIT, ...(pack ? [cls.gear.fixed, ...(cls.gear.pick ? [cls.gear.pick[pick] || cls.gear.pick[0]] : [])] : [])].join(", ");
   return list.split(",").map((raw) => {
-    const m = raw.trim().match(/^(\d+)\s+(.*)$/), name = m ? m[2] : raw.trim();
+    const m = raw.trim().match(/^(\d+)\s+(.*)$/), it = m ? m[2] : raw.trim(), name = { Pugnale: "Dagger", "Focus Arcano": "Arcane Focus" }[it] || it;
     return { id: uid(), name, qty: m ? Number(m[1]) : 1, equipped: !!ARMOR_AS[name], ref: "", ...(ARMOR_AS[name] ? { as: ARMOR_AS[name] } : {}) };
   });
 }
@@ -92,6 +92,7 @@ const BG_NOTE = {
   scribe: "Esperto di documenti, archivi e corrispondenza, preciso e istruito.", soldier: "Veterano o recluta, formato dalla disciplina militare e dal combattimento.",
   wayfarer: "Anima errante, abituata alla strada, all'imprevisto e alla sopravvivenza.",
 };
+export const SCHOOL_IT = { Evocation: "Invocazione", Illusion: "Illusione", Enchantment: "Ammaliamento", Transmutation: "Trasmutazione", Necromancy: "Necromanzia" };
 export const FORBIDDEN = { Evocation: "city", Illusion: "city", Enchantment: "city", Transmutation: "city", Necromancy: "world" };
 export const MAGIC_LAW = [
   "Scuole proibite in città: Invocazione, Illusione, Ammaliamento e Trasmutamento (ammesse solo nelle strutture d'insegnamento e alle forze dell'ordine).",

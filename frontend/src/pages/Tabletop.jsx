@@ -16,8 +16,9 @@ export default function Tabletop() {
   const { data: list = [], isLoading } = useList(cid, "sessions");
   const m = useMutate("sessions", cid);
   const [name, setName] = useState(null);
+  const [hidden, setHidden] = useState(false);
   const { gm } = useCamp(cid);
-  const add = gm && <Button onClick={() => setName("")} data-testid="new-session-button"><Plus className="mr-1 h-4 w-4" />{L("New scene", "Nuova scena")}</Button>;
+  const add = gm && <Button onClick={() => { setName(""); setHidden(false); }} data-testid="new-session-button"><Plus className="mr-1 h-4 w-4" />{L("New scene", "Nuova scena")}</Button>;
   return (
     <div className="mx-auto max-w-6xl">
       <PageHead eyebrow={L("Virtual tabletop", "Tavolo virtuale")} title={L("Scenes", "Scene")} sub={L("One screen for the whole table: share it and play.", "Un solo schermo per tutto il tavolo: condividilo e gioca.")}>{list.length > 0 && add}</PageHead>
@@ -31,8 +32,9 @@ export default function Tabletop() {
           </div>))}
       </div>
       <Modal open={name !== null} onClose={() => setName(null)} title={L("New scene", "Nuova scena")} testid="session-dialog">
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (name.trim()) m.create.mutateAsync({ name: name.trim(), map: DEFAULT_MAP }).then((s) => nav(s.id)); }}>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (name.trim()) m.create.mutateAsync({ name: name.trim(), map: DEFAULT_MAP, hidden }).then((s) => nav(s.id)); }}>
           <Field label={L("Name", "Nome")}><Input autoFocus required value={name || ""} onChange={(e) => setName(e.target.value)} data-testid="session-name-input" /></Field>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-amber-500" checked={hidden} onChange={(e) => setHidden(e.target.checked)} data-testid="session-hidden" />{L("Hidden from players until I reveal it", "Nascosta ai giocatori finché non la rivelo")}</label>
           <div className="flex justify-end"><Button type="submit" data-testid="session-save-button">{L("Create", "Crea")}</Button></div>
         </form>
       </Modal>

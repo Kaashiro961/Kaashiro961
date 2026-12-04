@@ -15,6 +15,9 @@ import { useCompendium } from "@/lib/compendium";
 import { CastSpell, LevelUp, ShortRest, SpellSlots } from "@/components/SheetExtras";
 import { ArrowUpCircle, Coffee, Moon } from "lucide-react";
 import { roll3d } from "@/lib/dice3d";
+import { WEAPONS } from "@/data/catalog";
+import { FORBIDDEN } from "@/data/investigator";
+import { Switch } from "@/components/ui/switch";
 import { useL } from "@/lib/i18n";
 
 const Box = ({ title, children, right }) => <section className="panel p-5"><div className="mb-3 flex items-center justify-between"><h3 className="eyebrow text-amber-400/90">{title}</h3>{right}</div>{children}</section>;
@@ -41,6 +44,13 @@ export default function CharacterSheet() {
   const save = (patch) => canEdit && m.update.mutate({ ...ch, ...patch });
   const hp = ch.hp_current ?? d.hp;
   const roll = async (label, bonus) => { const r = await roll3d(`1d20${fmt(bonus)}`); toast(`${label}: ${r.total}`, { description: r.detail }); };
+  const inv = ch.extra?.ruleset === "investigator";
+  const rollDmg = async (label, expr) => { const r = await roll3d(expr); toast(`${label}: ${r.total}`, { description: r.detail }); };
+  const attacks = ch.inventory.map((i) => WEAPONS.find((w) => w.id === i.name)).filter((w, i, a) => w && a.indexOf(w) === i).map((w) => {
+    const ranged = w.category.includes("Ranged"), fin = /Finesse/.test(w.properties);
+    const am = ranged ? d.mods.dex : fin ? Math.max(d.mods.str, d.mods.dex) : d.mods.str;
+    return { w, hit: am + d.pb, dmg: `${w.damage.split(" ")[0]}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "" };
+  });
   const lookup = (section, name) => comp[section].find((i) => i.id === name);
   const setInv = (inventory) => save({ inventory });
   const t = q.trim().toLowerCase();
@@ -107,6 +117,14 @@ export default function CharacterSheet() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
+        {attacks.length > 0 && <div className="lg:col-span-2"><Box title={L("Attacks", "Attacchi")}>
+          <ul className="grid gap-2 sm:grid-cols-2" data-testid="attack-list">{attacks.map(({ w, hit, dmg, type }) => (
+            <li key={w.id} className="flex flex-wrap items-center gap-2 rounded-md border bg-background/50 px-3 py-2 text-sm" data-testid={`attack-${w.id}`}>
+              <div className="min-w-0 flex-1"><div>{N(w.n)}</div><div className="text-xs text-muted-foreground">{w.properties}</div></div>
+              <button className="chip chip-on" onClick={() => roll(`${N(w.n)} · ${L("attack", "attacco")}`, hit)} data-testid={`attack-hit-${w.id}`}>{L("Hit", "Colpire")} {fmt(hit)}</button>
+              <button className="chip normal-case hover:text-amber-300" onClick={() => rollDmg(`${N(w.n)} · ${L("damage", "danni")}`, dmg)} data-testid={`attack-dmg-${w.id}`}>{dmg} {type}</button>
+            </li>))}</ul>
+        </Box></div>}
         <Box title={L("Inventory", "Inventario")} right={<Button size="sm" variant="secondary" onClick={() => setAdding(true)} data-testid="inventory-add"><Plus className="mr-1 h-4 w-4" />{L("Add", "Aggiungi")}</Button>}>
           <div className="mb-3 flex items-center gap-2 text-sm"><span className="eyebrow">{L("Gold", "Monete d'oro")}</span><Input type="number" className="h-8 w-28" defaultValue={ch.gold} onBlur={(e) => Number(e.target.value) !== ch.gold && save({ gold: Number(e.target.value) || 0 })} data-testid="gold-input" /></div>
           <ul className="divide-y" data-testid="inventory-list">{ch.inventory.map((i) => { const ref = byName[i.name]; return (
@@ -120,8 +138,12 @@ export default function CharacterSheet() {
         </Box>
         <div className="space-y-5">
           {d.spell && <Box title={`${L("Spells", "Incantesimi")} · CD ${d.spell.dc} · ${L("Attack", "Attacco")} ${fmt(d.spell.atk)}`}>
+            {inv && <label className="mb-3 flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm" data-testid="magic-permit-row">
+              <span>{L("Magic permit", "Porto di magia")} <span className={`chip ml-2 ${ch.extra?.magic_permit ? "chip-on" : ""}`} data-testid="magic-permit-state">{ch.extra?.magic_permit ? L("Licensed", "In regola") : L("None", "Assente")}</span></span>
+              <Switch checked={!!ch.extra?.magic_permit} disabled={!canEdit} onCheckedChange={(on) => save({ extra: { ...ch.extra, magic_permit: on } })} data-testid="magic-permit-switch" />
+            </label>}
             <SpellSlots ch={ch} d={d} save={save} />
-            <div className="flex flex-wrap gap-1.5">{[...ch.cantrips, ...ch.spells].map((s) => { const sp = lookup("spells", s); return <button key={s} className="chip normal-case hover:text-amber-300" onClick={() => setDetail(sp)} data-testid={`sheet-spell-${s}`}>{sp ? N(sp.n) : s}</button>; })}</div>
+            <div className="flex flex-wrap gap-1.5">{[...ch.cantrips, ...ch.spells].map((s) => { const sp = lookup("spells", s); return <button key={s} className="chip normal-case hover:text-amber-300" onClick={() => setDetail(sp)} data-testid={`sheet-spell-${s}`}>{sp ? N(sp.n) : s}{inv && FORBIDDEN[sp?.school] && <span className="text-red-400" title={L("Forbidden school", "Scuola proibita")}>{FORBIDDEN[sp.school] === "world" ? "☠" : "⚠"}</span>}</button>; })}</div>
           </Box>}
           <Box title={L("Notes & story", "Note e storia")}>
             {[["concept", L("Concept", "Concetto")], ["motivation", L("Motivation", "Motivazione")], ["likes", L("Likes", "Gli piace")], ["dislikes", L("Dislikes", "Non gli piace")], ["family", L("Family", "Famiglia")], ["risk", L("Would risk their life for", "Rischierebbe la vita per")]].map(([k, l]) => ch.extra?.[k] && <p key={k} className="mb-2 text-sm text-slate-300" data-testid={`sheet-${k}`}><b className="text-amber-200/90">{l}:</b> {ch.extra[k]}</p>)}
