@@ -95,6 +95,7 @@ class CampaignIn(BaseModel):
     setting: str = Field(default="", max_length=200)
     image: str = Field(default="", max_length=500)
     player_sections: list[str] | None = None
+    ruleset: Literal["dnd2024", "investigator"] | None = None
 
 
 class Scoped(BaseDocument):
@@ -240,7 +241,7 @@ def campaign_out(camp: dict, ctx: dict) -> dict:
     members = [{"user_id": m["user_id"], "name": m.get("name", ""), **({"email": m.get("email", "")} if gm else {})} for m in camp.get("members", [])]
     out = {"id": str(camp["_id"]), "name": camp["name"], "description": camp.get("description", ""), "setting": camp.get("setting", ""), "image": camp.get("image", ""),
            "created_at": camp.get("created_at", ""), "role": ctx["role"], "player_sections": ctx["sections"] if not gm else camp.get("player_sections", ["characters", "tabletop"]),
-           "owner_id": camp.get("owner_id", ""), "owner_name": camp.get("owner_name", ""), "members": members}
+           "owner_id": camp.get("owner_id", ""), "owner_name": camp.get("owner_name", ""), "members": members, "ruleset": camp.get("ruleset", "dnd2024")}
     if gm:
         out["invite_code"] = camp.get("invite_code", "")
     return out
@@ -271,7 +272,7 @@ async def list_campaigns(user: User):
 async def create_campaign(body: CampaignIn, user: User):
     doc = {"name": body.name, "description": body.description, "setting": body.setting, "image": body.image, "created_at": now_iso(),
            "owner_id": user["user_id"], "owner_email": user["email"], "owner_name": user["name"], "members": [],
-           "invite_code": secrets.token_urlsafe(16), "player_sections": ["characters", "tabletop"]}
+           "invite_code": secrets.token_urlsafe(16), "player_sections": ["characters", "tabletop"], "ruleset": body.ruleset or "dnd2024"}
     res = await db.campaigns.insert_one(doc)
     doc["_id"] = res.inserted_id
     return campaign_out(doc, ctx_of(doc, user))
@@ -293,6 +294,10 @@ async def update_campaign(cid: str, body: CampaignIn, user: User):
     patch = {"name": body.name, "description": body.description, "setting": body.setting, "image": body.image}
     if body.player_sections is not None:
         patch["player_sections"] = [s for s in SECTIONS if s in body.player_sections]
+    if body.ruleset and body.ruleset != ctx["camp"].get("ruleset", "dnd2024"):
+        if await db.characters.count_documents({"campaign_id": ctx["cid"], **LIVE}):
+            raise HTTPException(409, "Characters already exist in this campaign")
+        patch["ruleset"] = body.ruleset
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": patch})
     return campaign_out({**ctx["camp"], **patch}, ctx)
 

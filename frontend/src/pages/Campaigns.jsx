@@ -11,6 +11,7 @@ import { DangerButton, Empty, Field, Modal, UploadButton } from "@/components/co
 import { LangSwitch } from "@/App";
 import { api, fileUrl } from "@/lib/api";
 import { useL } from "@/lib/i18n";
+import { RULESETS } from "@/data/investigator";
 
 export default function Campaigns() {
   const { L } = useL();
@@ -18,9 +19,9 @@ export default function Campaigns() {
   const [form, setForm] = useState(null);
   const { data: list = [], isLoading } = useQuery({ queryKey: ["campaigns", "all"], queryFn: () => api.get("/campaigns") });
   const done = () => { qc.invalidateQueries({ queryKey: ["campaigns"] }); setForm(null); };
-  const save = useMutation({ mutationFn: (b) => (b.id ? api.put(`/campaigns/${b.id}`, b) : api.post("/campaigns", b)), onSuccess: done, onError: () => toast.error(L("Could not save", "Salvataggio non riuscito")) });
+  const save = useMutation({ mutationFn: (b) => (b.id ? api.put(`/campaigns/${b.id}`, b) : api.post("/campaigns", b)), onSuccess: done, onError: (e) => toast.error(e?.response?.status === 409 ? L("The rules can only change while the campaign has no characters", "Le regole si possono cambiare solo finché la campagna non ha personaggi") : L("Could not save", "Salvataggio non riuscito")) });
   const remove = useMutation({ mutationFn: (id) => api.del(`/campaigns/${id}`), onSuccess: done });
-  const blank = { name: "", setting: "", description: "", image: "" };
+  const blank = { name: "", setting: "", description: "", image: "", ruleset: "dnd2024" };
 
   const pending = localStorage.getItem("gv-invite");
   if (pending) return <Navigate to={`/join/${pending}`} replace />;
@@ -72,6 +73,13 @@ export default function Campaigns() {
             <Field label={L("Name", "Nome")}><Input autoFocus required maxLength={200} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} data-testid="campaign-name-input" /></Field>
             <Field label={L("Setting", "Ambientazione")}><Input value={form.setting} onChange={(e) => setForm({ ...form, setting: e.target.value })} data-testid="campaign-setting-input" /></Field>
             <Field label={L("Description", "Descrizione")}><Textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} data-testid="campaign-description-input" /></Field>
+            <Field label={L("Character creation", "Creazione dei personaggi")}>
+              <div className="grid gap-2 sm:grid-cols-2" data-testid="campaign-ruleset">{RULESETS.map(([k, n, d]) => (
+                <button type="button" key={k} onClick={() => setForm({ ...form, ruleset: k })} data-testid={`ruleset-${k}`} className={`rounded-md border p-3 text-left text-sm transition-colors ${(form.ruleset || "dnd2024") === k ? "border-amber-500/70 bg-amber-500/10 text-amber-200" : "hover:border-amber-500/40"}`}>
+                  <div className="font-medium">{L(...n)}</div><div className="mt-1 text-xs text-muted-foreground">{L(...d)}</div>
+                </button>))}</div>
+              <p className="mt-1 text-xs text-muted-foreground">{L("You can change it later, as long as the campaign has no characters.", "Puoi cambiarla anche dopo, finché la campagna non ha personaggi.")}</p>
+            </Field>
             <div className="flex flex-wrap items-center gap-3">
               {form.image && <img src={fileUrl(form.image)} alt="" className="h-16 w-28 rounded-lg border object-cover" data-testid="campaign-cover-preview" />}
               <UploadButton testid="campaign-cover-upload" onUploaded={(f) => setForm((p) => ({ ...p, image: f.url }))}>{L("Cover image", "Immagine di copertina")}</UploadButton>

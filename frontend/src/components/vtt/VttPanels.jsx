@@ -8,7 +8,7 @@ import { CONDITIONS } from "@/data/catalog";
 import { fileUrl, uid, useList } from "@/lib/api";
 import { derive, mod } from "@/lib/charcalc";
 import { useCompendium } from "@/lib/compendium";
-import { rollDice } from "@/lib/dice";
+import { roll3d } from "@/lib/dice3d";
 import { useL } from "@/lib/i18n";
 
 const PALETTE = ["#f59e0b", "#ef4444", "#10b981", "#38bdf8", "#a78bfa", "#f472b6", "#e2e8f0"];
@@ -124,7 +124,7 @@ export function DicePanel({ update }) {
   const [expr, setExpr] = useState("1d20");
   const [mode, setMode] = useState("normal");
   const [last, setLast] = useState(null);
-  const roll = (e) => { const r = rollDice(e, mode); if (!r) return toast.error(L("Invalid dice formula", "Formula dei dadi non valida")); setLast(r); pushChat(update, makeMsg("DM", "", r)); };
+  const roll = async (e) => { const r = await roll3d(e, mode); if (!r) return toast.error(L("Invalid dice formula", "Formula dei dadi non valida")); setLast(r); pushChat(update, makeMsg("DM", "", r)); };
   return (
     <div className="space-y-4" data-testid="dice-panel">
       <div className="flex gap-1">{[["normal", L("Normal", "Normale")], ["adv", L("Advantage", "Vantaggio")], ["dis", L("Disadvantage", "Svantaggio")]].map(([k, l]) => <button key={k} onClick={() => setMode(k)} data-testid={`dice-mode-${k}`} className={`chip flex-1 justify-center normal-case ${mode === k ? "chip-on" : ""}`}>{l}</button>)}</div>
@@ -143,11 +143,11 @@ export function DicePanel({ update }) {
 export function ChatPanel({ s, update }) {
   const { L } = useL();
   const [text, setText] = useState("");
-  const send = (e) => {
+  const send = async (e) => {
     e.preventDefault();
     const t = text.trim(); if (!t) return;
     const m = t.match(/^\/(?:r|roll)\s+(.+)$/i);
-    if (m) { const r = rollDice(m[1]); if (!r) return toast.error(L("Invalid dice formula", "Formula dei dadi non valida")); pushChat(update, makeMsg("DM", "", r)); }
+    if (m) { const r = await roll3d(m[1]); if (!r) return toast.error(L("Invalid dice formula", "Formula dei dadi non valida")); pushChat(update, makeMsg("DM", "", r)); }
     else pushChat(update, makeMsg("DM", t));
     setText("");
   };

@@ -21,7 +21,7 @@ const monster = (m, hb, c) => it("monsters", m.id, c?.n || m.n || [m.id, m.id], 
 const spell = (s, c) => it("spells", s.id, c?.n || s.n || [s.id, s.id], s.level === 0 ? "Cantrip" : `Lv ${s.level}`, `${s.level === 0 ? "Cantrip" : `Level ${s.level}`} · ${s.school}${s.ritual ? " · Ritual" : ""}`,
   [R("Casting time", "Lancio", P(s.cast, c?.cast)), R("Range", "Gittata", P(s.range, c?.range)), R("Duration", "Durata", P(`${s.conc ? "Concentration, " : ""}${s.duration}`, c?.duration)),
     R("Components", "Componenti", s.comp), R("Classes", "Classi", s.classes.filter((k) => CLASS[k]).map((k) => CLASS[k].n))],
-  P(s.desc, c?.desc), { level: s.level, classes: s.classes });
+  P(s.desc, c?.desc), { level: s.level, classes: s.classes, school: s.school });
 const merge = (base, full, make) => {
   if (!full) return base.map((b) => make(b));
   const by = Object.fromEntries(base.map((b) => [b.id, b])), seen = new Set(full.map((e) => e.id));

@@ -1,4 +1,5 @@
-import { ABILITIES, BACKGROUND, CLASS, FULL_SLOTS, PACT_SLOTS, PREPARED, SKILLS, SPECIE } from "@/data/rules";
+import { ABILITIES, CLASS, FULL_SLOTS, PACT_SLOTS, PREPARED } from "@/data/rules";
+import { rulesOf } from "@/data/investigator";
 import { ARMOR, EQUIPMENT } from "@/data/catalog";
 import { uid } from "@/lib/api";
 
@@ -33,7 +34,8 @@ export function featSlots(ch) {
 }
 
 export function derive(ch) {
-  const cls = CLASS[ch.cls], sp = SPECIE[ch.species], bg = BACKGROUND[ch.background];
+  const R = rulesOf(ch.extra?.ruleset);
+  const cls = R.CLASS[ch.cls], sp = R.SPECIE[ch.species], bg = R.BACKGROUND[ch.background];
   const lvl = ch.level || 1, pb = profBonus(lvl);
   const scores = {}, mods = {};
   ABILITIES.forEach(([k]) => { scores[k] = Math.min(20, (ch.abilities?.[k] ?? 10) + (ch.bg_bonus?.[k] ?? 0)); mods[k] = mod(scores[k]); });
@@ -43,7 +45,7 @@ export function derive(ch) {
   if (feats.includes("Tough")) hp += 2 * lvl;
   hp += ch.extra?.hp_bonus || 0;
   hp = Math.max(hp, cls ? 1 : 0);
-  const worn = (ch.inventory || []).filter((i) => i.equipped).map((i) => ARMOR.find((a) => a.id === i.name)).filter(Boolean);
+  const worn = (ch.inventory || []).filter((i) => i.equipped).map((i) => ARMOR.find((a) => a.id === (i.as || i.name))).filter(Boolean);
   const body = worn.find((a) => a.category !== "Shield"), shield = worn.find((a) => a.category === "Shield");
   let ac = 10 + mods.dex;
   if (body) ac = body.ac + (body.cap < 0 ? mods.dex : Math.min(mods.dex, body.cap));
@@ -51,7 +53,7 @@ export function derive(ch) {
   else if (ch.cls === "monk" && !shield) ac = 10 + mods.dex + mods.wis;
   if (shield) ac += 2;
   const skillSet = new Set([...(ch.skills || []), ...(bg ? bg.skills : [])]);
-  const skills = SKILLS.map(([k, en, it, ab]) => ({ k, n: [en, it], ab, prof: skillSet.has(k), bonus: mods[ab] + (skillSet.has(k) ? pb : 0) }));
+  const skills = R.skills.map(([k, en, it, ab]) => ({ k, n: [en, it], ab, prof: skillSet.has(k), bonus: mods[ab] + (skillSet.has(k) ? pb : 0) }));
   const saves = ABILITIES.map(([k]) => ({ k, prof: !!cls?.saves.includes(k), bonus: mods[k] + (cls?.saves.includes(k) ? pb : 0) }));
   const features = [];
   if (cls) for (let l = 1; l <= lvl; l++) (cls.features[l] || []).forEach((f) => features.push({ level: l, name: f }));

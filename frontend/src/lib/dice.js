@@ -1,4 +1,4 @@
-export function rollDice(expr, mode = "normal") {
+export function rollDice(expr, mode = "normal", rnd = (sides) => 1 + Math.floor(Math.random() * sides)) {
   const clean = String(expr).replace(/\s+/g, "").toLowerCase();
   if (!/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/.test(clean)) return null;
   const terms = clean.match(/[+-]?(\d*d\d+|\d+)/g);
@@ -13,9 +13,9 @@ export function rollDice(expr, mode = "normal") {
       if (!n || sides < 2 || sides > 1000) return null;
       const rolls = [];
       for (let i = 0; i < n; i++) {
-        let r = 1 + Math.floor(Math.random() * sides), shown = String(r);
+        let r = rnd(sides), shown = String(r);
         if (sides === 20 && n === 1 && mode !== "normal" && !usedMode) {
-          const r2 = 1 + Math.floor(Math.random() * sides);
+          const r2 = rnd(sides);
           shown = `${r}|${r2}`;
           r = mode === "adv" ? Math.max(r, r2) : Math.min(r, r2);
           usedMode = true;

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { api, fileUrl, useCamp, useList } from "@/lib/api";
 import { useL } from "@/lib/i18n";
+import { RULESETS } from "@/data/investigator";
 
 function SharePanel({ camp }) {
   const { L } = useL();
@@ -49,6 +50,7 @@ export default function Overview() {
   const { cid } = useParams();
   const { L } = useL();
   const { camp, gm, can } = useCamp(cid);
+  const qc = useQueryClient();
   const counts = {
     characters: useList(cid, "characters").data?.length ?? 0, sessions: useList(cid, "sessions").data?.length ?? 0,
     entities: useList(cid, "entities").data?.length ?? 0, maps: useList(cid, "maps").data?.length ?? 0,
@@ -67,6 +69,14 @@ export default function Overview() {
     <div className="mx-auto max-w-6xl">
       {camp?.image && <img src={fileUrl(camp.image)} alt="" data-testid="overview-cover" className="mb-8 h-44 w-full rounded-2xl border object-cover sm:h-56" />}
       <PageHead eyebrow={camp?.setting || L("Campaign", "Campagna")} title={camp?.name || "…"} sub={camp?.description} />
+      {camp && <div className="mb-6 flex flex-wrap items-center gap-3 text-sm" data-testid="ruleset-row">
+        <span className="eyebrow">{L("Character creation", "Creazione dei personaggi")}</span>
+        {gm ? <select className="sel h-8 w-64" value={camp.ruleset} disabled={counts.characters > 0} data-testid="ruleset-select"
+          onChange={(e) => api.put(`/campaigns/${camp.id}`, { ...camp, ruleset: e.target.value }).then(() => qc.invalidateQueries({ queryKey: ["campaigns"] }), () => toast.error(L("There are already characters in this campaign", "Ci sono già personaggi in questa campagna")))}>
+          {RULESETS.map(([k, n]) => <option key={k} value={k}>{L(...n)}</option>)}</select>
+          : <span className="chip chip-on" data-testid="ruleset-name">{L(...RULESETS.find((r) => r[0] === camp.ruleset)[1])}</span>}
+        {gm && counts.characters > 0 && <span className="text-xs text-muted-foreground">{L("Locked: the campaign already has characters.", "Bloccata: la campagna ha già dei personaggi.")}</span>}
+      </div>}
       {gm && camp && <SharePanel camp={camp} />}
       {camp && !gm && <p className="mb-6 text-sm text-muted-foreground" data-testid="player-banner">{L("You are a player in this campaign. Master:", "Sei un giocatore in questa campagna. Master:")} {camp.owner_name}</p>}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

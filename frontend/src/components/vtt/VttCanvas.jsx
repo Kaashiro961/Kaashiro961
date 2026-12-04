@@ -82,6 +82,7 @@ export function VttCanvas({ s, update, tool, opts, gm, selected, setSelected, ca
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel} onDoubleClick={ping}
         onMouseDown={(e) => e.button === 1 && e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
         <defs>
+          <pattern id="vtt-fog-gm" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="#05070b" fillOpacity="0.6" /><rect width="3" height="12" fill="#f59e0b" fillOpacity="0.22" /></pattern>
           <pattern id="vtt-grid" width={g} height={g} patternUnits="userSpaceOnUse"><path d={`M${g} 0H0V${g}`} fill="none" stroke={s.map.gridColor} strokeOpacity="0.45" strokeWidth="1" /></pattern>
         </defs>
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
@@ -111,7 +112,7 @@ export function VttCanvas({ s, update, tool, opts, gm, selected, setSelected, ca
                 <text x={size / 2} y={size + 13} textAnchor="middle" fontSize="12" fill="#f8fafc" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke">{t.name.length > 14 ? `${t.name.slice(0, 13)}…` : t.name}</text>
               </g>);
           })}
-          {s.fog_enabled && s.fog.map((c) => { const [cx, cy] = c.split(",").map(Number); return <rect key={c} x={cx * g} y={cy * g} width={g} height={g} fill="#05070b" fillOpacity={gm ? 0.55 : 1} pointerEvents="none" data-testid={`vtt-fog-${c}`} />; })}
+          {s.fog_enabled && s.fog.length > 0 && <path d={s.fog.map((c) => { const [cx, cy] = c.split(",").map(Number); return `M${cx * g} ${cy * g}h${g}v${g}h${-g}z`; }).join("")} fill={gm ? "url(#vtt-fog-gm)" : "#05070b"} stroke={gm ? "none" : "#05070b"} strokeWidth={4} strokeLinejoin="round" pointerEvents="none" data-testid="vtt-fog" data-cells={s.fog.length} />}
           {drag?.kind === "measure" && <g pointerEvents="none"><line x1={drag.x1} y1={drag.y1} x2={drag.x2} y2={drag.y2} stroke="#fbbf24" strokeWidth={3 / view.k} strokeDasharray="8 6" />
             <text x={drag.x2 + 10} y={drag.y2 - 10} fontSize={16 / view.k} fill="#fde68a" stroke="#0b0f15" strokeWidth={4 / view.k} paintOrder="stroke" data-testid="vtt-measure">{(dist * 1.5).toFixed(1)} m · {dist * 5} ft</text></g>}
           {pings.map((p) => <g key={p.id} pointerEvents="none" data-testid="vtt-ping"><circle cx={p.x} cy={p.y} r={6} fill="#f59e0b" /><circle className="ping-ring" cx={p.x} cy={p.y} fill="none" stroke="#f59e0b" strokeWidth="3" /></g>)}

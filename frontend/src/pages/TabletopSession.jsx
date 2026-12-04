@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LangSwitch } from "@/App";
+import { DiceStyle } from "@/components/DiceStyle";
 import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches } from "@/components/vtt/VttPanels";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
@@ -116,7 +117,7 @@ export default function TabletopSession() {
             <Input type="number" min={1} max={40} className="h-8 w-16" value={opts.size} onChange={(e) => setOpts({ ...opts, size: Math.max(1, Number(e.target.value) || 1) })} data-testid="area-size" title={L("Size in squares", "Dimensione in quadretti")} /><Swatches value={opts.color} onChange={(color) => setOpts({ ...opts, color })} /></>}
           {tool === "fog" && !s.fog_enabled && <Button size="sm" onClick={() => update({ fog_enabled: true })} data-testid="fog-enable-inline">{L("Turn fog on", "Attiva la nebbia")}</Button>}
           {master && <Button size="sm" variant={gm ? "secondary" : "default"} onClick={() => setGm(!gm)} data-testid="vtt-view-toggle"><Eye className="mr-1 h-4 w-4" />{gm ? L("DM view", "Vista DM") : L("Player view", "Vista giocatori")}</Button>}
-          <LangSwitch />
+          <DiceStyle /><LangSwitch />
         </div>
       </header>
       <div className="flex min-h-0 flex-1">

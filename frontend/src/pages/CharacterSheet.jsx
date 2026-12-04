@@ -14,7 +14,7 @@ import { derive, fmt } from "@/lib/charcalc";
 import { useCompendium } from "@/lib/compendium";
 import { CastSpell, LevelUp, ShortRest, SpellSlots } from "@/components/SheetExtras";
 import { ArrowUpCircle, Coffee, Moon } from "lucide-react";
-import { rollDice } from "@/lib/dice";
+import { roll3d } from "@/lib/dice3d";
 import { useL } from "@/lib/i18n";
 
 const Box = ({ title, children, right }) => <section className="panel p-5"><div className="mb-3 flex items-center justify-between"><h3 className="eyebrow text-amber-400/90">{title}</h3>{right}</div>{children}</section>;
@@ -40,7 +40,7 @@ export default function CharacterSheet() {
   const people = camp ? [{ user_id: camp.owner_id, name: `${camp.owner_name || "Master"} (master)` }, ...camp.members] : [];
   const save = (patch) => canEdit && m.update.mutate({ ...ch, ...patch });
   const hp = ch.hp_current ?? d.hp;
-  const roll = (label, bonus) => { const r = rollDice(`1d20${fmt(bonus)}`); toast(`${label}: ${r.total}`, { description: r.detail }); };
+  const roll = async (label, bonus) => { const r = await roll3d(`1d20${fmt(bonus)}`); toast(`${label}: ${r.total}`, { description: r.detail }); };
   const lookup = (section, name) => comp[section].find((i) => i.id === name);
   const setInv = (inventory) => save({ inventory });
   const t = q.trim().toLowerCase();
@@ -53,7 +53,7 @@ export default function CharacterSheet() {
         <div className="min-w-0 flex-1">
           <div className="eyebrow text-amber-500/80">{L("Level", "Livello")} {ch.level}{ch.alignment ? ` · ${ch.alignment}` : ""}</div>
           <h1 className="text-3xl text-amber-50" data-testid="sheet-name">{ch.name}</h1>
-          <p className="text-sm text-muted-foreground">{d.sp ? N(d.sp.n) : ""}{ch.lineage ? ` (${ch.lineage})` : ""} · {d.cls ? N(d.cls.n) : ""}{ch.subclass ? ` — ${ch.subclass}` : ""}{d.bg ? ` · ${N(d.bg.n)}` : ""}</p>
+          <p className="text-sm text-muted-foreground">{d.sp ? N(d.sp.n) : ""}{ch.lineage ? ` (${ch.lineage})` : ""} · {d.cls ? N(d.cls.n) : ""}{d.cls?.role ? ` (${N(d.cls.role)})` : ""}{ch.subclass ? ` — ${ch.subclass}` : ""}{d.bg ? ` · ${N(d.bg.n)}` : ""}</p>
         </div>
         {!canEdit && <span className="chip" data-testid="sheet-readonly">{L("Read only", "Sola lettura")}</span>}
         {canEdit && <div className="flex flex-wrap gap-2">
@@ -124,6 +124,7 @@ export default function CharacterSheet() {
             <div className="flex flex-wrap gap-1.5">{[...ch.cantrips, ...ch.spells].map((s) => { const sp = lookup("spells", s); return <button key={s} className="chip normal-case hover:text-amber-300" onClick={() => setDetail(sp)} data-testid={`sheet-spell-${s}`}>{sp ? N(sp.n) : s}</button>; })}</div>
           </Box>}
           <Box title={L("Notes & story", "Note e storia")}>
+            {[["concept", L("Concept", "Concetto")], ["motivation", L("Motivation", "Motivazione")], ["likes", L("Likes", "Gli piace")], ["dislikes", L("Dislikes", "Non gli piace")], ["family", L("Family", "Famiglia")], ["risk", L("Would risk their life for", "Rischierebbe la vita per")]].map(([k, l]) => ch.extra?.[k] && <p key={k} className="mb-2 text-sm text-slate-300" data-testid={`sheet-${k}`}><b className="text-amber-200/90">{l}:</b> {ch.extra[k]}</p>)}
             {ch.appearance && <p className="mb-2 text-sm text-slate-300">{ch.appearance}</p>}
             {ch.backstory && <p className="mb-3 whitespace-pre-line text-sm text-slate-300">{ch.backstory}</p>}
             <Textarea rows={4} defaultValue={ch.notes} placeholder={L("Session notes…", "Appunti di sessione…")} onBlur={(e) => e.target.value !== ch.notes && save({ notes: e.target.value })} data-testid="sheet-notes" />

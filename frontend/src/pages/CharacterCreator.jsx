@@ -7,10 +7,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, PageHead, UploadButton } from "@/components/common";
 import { Portrait } from "@/pages/Characters";
-import { ABIL, ABILITIES, ALIGNMENTS, BACKGROUND, BACKGROUNDS, CLASS, CLASSES, POINT_COST, SKILLS, SPECIE, SPECIES, SPECIES_GROUPS, STANDARD_ARRAY } from "@/data/rules";
+import { ABIL, ABILITIES, ALIGNMENTS, POINT_COST, STANDARD_ARRAY } from "@/data/rules";
+import { FORBIDDEN, INV_KIT, MAGIC_LAW, invEquip, rulesOf } from "@/data/investigator";
 import { FEATS } from "@/data/catalog";
 import { useCompendium } from "@/lib/compendium";
-import { useDoc, useMutate } from "@/lib/api";
+import { useCamp, useDoc, useMutate } from "@/lib/api";
 import { derive, featSlots, fmt, parseEquip } from "@/lib/charcalc";
 import { useL } from "@/lib/i18n";
 
@@ -19,7 +20,6 @@ const BLANK = {
   abilities: { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }, bg_bonus: {}, skills: [], feats: [], cantrips: [], spells: [],
   inventory: [], gold: 0, portrait: "", notes: "", appearance: "", backstory: "", extra: { method: "standard", equipCls: "pack", equipBg: "pack" },
 };
-const SKILL = Object.fromEntries(SKILLS.map(([k, en, it]) => [k, [en, it]]));
 const Pick = ({ on, children, ...p }) => <button type="button" {...p} className={`rounded-md border px-3 py-2 text-left text-sm transition-colors disabled:opacity-40 ${on ? "border-amber-500/70 bg-amber-500/10 text-amber-200" : "hover:border-amber-500/40"}`}>{children}</button>;
 
 function Preview({ ch }) {
@@ -64,13 +64,21 @@ export default function CharacterCreator() {
   const [ch, setCh] = useState(BLANK);
   const [step, setStep] = useState(0);
   const [group, setGroup] = useState("Common");
-  useEffect(() => { if (existing) { setCh({ ...BLANK, ...existing, extra: { ...BLANK.extra, ...existing.extra } }); setGroup(SPECIE[existing.species]?.group || "Common"); } }, [existing]);
+  const { camp } = useCamp(cid);
+  const rs = existing?.extra?.ruleset || camp?.ruleset || "dnd2024", inv = rs === "investigator";
+  const R = rulesOf(rs);
+  const SKILL = useMemo(() => Object.fromEntries(R.skills.map(([k, en, it, , tip]) => [k, [en, it, tip]])), [R]);
+  useEffect(() => { if (existing) { setCh({ ...BLANK, ...existing, extra: { ...BLANK.extra, ...existing.extra } }); setGroup(rulesOf().SPECIE[existing.species]?.group || "Common"); } }, [existing]);
   const set = (patch) => setCh((p) => ({ ...p, ...patch }));
   const setExtra = (patch) => setCh((p) => ({ ...p, extra: { ...p.extra, ...patch } }));
   const toggle = (key, v, limit) => setCh((p) => { const has = p[key].includes(v); if (!has && p[key].length >= limit) return p; return { ...p, [key]: has ? p[key].filter((x) => x !== v) : [...p[key], v] }; });
-  const d = useMemo(() => derive(ch), [ch]);
-  const cls = CLASS[ch.cls], bg = BACKGROUND[ch.background], sp = SPECIE[ch.species];
-  const steps = [L("Basics", "Base"), L("Class", "Classe"), L("Abilities", "Caratteristiche"), L("Background & gear", "Background ed equip."), L("Spells & feats", "Incantesimi e talenti"), L("Review", "Riepilogo")];
+  const chR = useMemo(() => ({ ...ch, extra: { ...ch.extra, ruleset: rs } }), [ch, rs]);
+  const d = useMemo(() => derive(chR), [chR]);
+  const cls = R.CLASS[ch.cls], bg = R.BACKGROUND[ch.background], sp = R.SPECIE[ch.species];
+  const order = inv ? ["c", 0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5];
+  const label = { c: L("Concept", "Concetto"), 0: inv ? L("Looks & species", "Aspetto e specie") : L("Basics", "Base"), 1: L("Class", "Classe"), 2: L("Abilities", "Caratteristiche"), 3: L("Background & gear", "Background ed equip."), 4: L("Spells & feats", "Incantesimi e talenti"), 5: inv ? L("Story", "Storia") : L("Review", "Riepilogo") };
+  const steps = order.map((k) => label[k]);
+  const goto = (k) => setStep(order.indexOf(k));
   const points = 27 - ABILITIES.reduce((s, [k]) => s + (POINT_COST[ch.abilities[k]] ?? 99), 0);
   const nFeats = featSlots(ch);
 
@@ -81,10 +89,15 @@ export default function CharacterCreator() {
   const plus2 = Object.keys(ch.bg_bonus).find((k) => ch.bg_bonus[k] === 2), plus1 = Object.keys(ch.bg_bonus).find((k) => ch.bg_bonus[k] === 1);
 
   const finish = async () => {
-    if (!ch.name.trim()) { setStep(0); return toast.error(L("Give your character a name", "Dai un nome al personaggio")); }
-    if (!cls) { setStep(1); return toast.error(L("Choose a class", "Scegli una classe")); }
-    const body = { ...ch, name: ch.name.trim() };
-    if (!id) {
+    if (!ch.name.trim()) { goto(inv ? "c" : 0); return toast.error(L("Give your character a name", "Dai un nome al personaggio")); }
+    if (!cls) { goto(1); return toast.error(L("Choose a class", "Scegli una classe")); }
+    const body = { ...chR, name: ch.name.trim() };
+    if (!id && inv) {
+      const packA = ch.extra.equipCls === "pack";
+      body.inventory = invEquip(cls, ch.extra.equipPick || 0, packA);
+      body.gold = packA ? cls.gear.gold : cls.gear.alt;
+      body.hp_current = derive(body).hp;
+    } else if (!id) {
       const pack = ch.extra.equipCls === "pack", bpack = ch.extra.equipBg === "pack";
       body.inventory = [...(pack ? parseEquip(cls.equip) : []), ...(bg && bpack ? parseEquip(bg.equip) : [])];
       body.gold = (pack ? cls.gold : cls.altGold) + (bg ? (bpack ? bg.gold : 50) : 0);
@@ -98,29 +111,35 @@ export default function CharacterCreator() {
   const body = [
     <div className="space-y-5" key="0">
       <div className="grid gap-4 sm:grid-cols-3">
-        <Field label={L("Name", "Nome")} className="sm:col-span-1"><Input value={ch.name} maxLength={200} onChange={(e) => set({ name: e.target.value })} data-testid="char-name-input" /></Field>
+        {!inv && <Field label={L("Name", "Nome")} className="sm:col-span-1"><Input value={ch.name} maxLength={200} onChange={(e) => set({ name: e.target.value })} data-testid="char-name-input" /></Field>}
         <Field label={L("Level", "Livello")}><Input type="number" min={1} max={20} value={ch.level} onChange={(e) => set({ level: Math.max(1, Math.min(20, Number(e.target.value) || 1)) })} data-testid="char-level-input" /></Field>
         <Field label={L("Alignment", "Allineamento")}><select className="sel" value={ch.alignment} onChange={(e) => set({ alignment: e.target.value })} data-testid="char-alignment-select"><option value="">—</option>{ALIGNMENTS.map((a) => <option key={a}>{a}</option>)}</select></Field>
       </div>
       <div>
         <div className="eyebrow mb-2">{L("Species", "Specie")}</div>
-        <div className="mb-3 flex flex-wrap gap-1.5">{SPECIES_GROUPS.map((g) => <button type="button" key={g} onClick={() => setGroup(g)} data-testid={`species-group-${g}`} className={`chip ${group === g ? "chip-on" : ""}`}>{g}</button>)}</div>
-        <div className="grid gap-2 sm:grid-cols-3">{SPECIES.filter((s) => s.group === group).map((s) => <Pick key={s.id} on={ch.species === s.id} onClick={() => set({ species: s.id, lineage: "" })} data-testid={`species-${s.id}`}>{N(s.n)}</Pick>)}</div>
-        {sp && <p className="mt-3 text-sm text-muted-foreground" data-testid="species-desc">{sp.desc}</p>}
+        <div className="mb-3 flex flex-wrap gap-1.5">{R.groups.map((g) => <button type="button" key={g} onClick={() => setGroup(g)} data-testid={`species-group-${g}`} className={`chip ${group === g ? "chip-on" : ""}`}>{g}</button>)}</div>
+        <div className="grid gap-2 sm:grid-cols-3">{R.species.filter((s) => inv || s.group === group).map((s) => <Pick key={s.id} on={ch.species === s.id} onClick={() => set({ species: s.id, lineage: "" })} data-testid={`species-${s.id}`}>{N(s.n)}</Pick>)}</div>
+        {sp && <p className="mt-3 text-sm text-muted-foreground" data-testid="species-desc">{sp.note && <span className="mb-1 block text-slate-200">{sp.note}</span>}{sp.desc}</p>}
         {sp?.lin.length > 0 && <Field label={L("Lineage / ancestry", "Lignaggio / ascendenza")} className="mt-3 max-w-xs"><select className="sel" value={ch.lineage} onChange={(e) => set({ lineage: e.target.value })} data-testid="char-lineage-select"><option value="">—</option>{sp.lin.map((l) => <option key={l}>{l}</option>)}</select></Field>}
       </div>
+      {inv && <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={L("4. What do they look like?", "4. Che aspetto ha?")}><Textarea rows={3} value={ch.appearance} onChange={(e) => set({ appearance: e.target.value })} data-testid="char-appearance-input" /></Field>
+        <Field label={L("…and their family?", "…e la sua famiglia?")}><Textarea rows={3} value={ch.extra.family || ""} onChange={(e) => setExtra({ family: e.target.value })} data-testid="char-family-input" /></Field>
+      </div>}
     </div>,
     <div className="space-y-5" key="1">
-      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{CLASSES.map((c) => (
+      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{R.classes.map((c) => (
         <Pick key={c.id} on={ch.cls === c.id} onClick={() => set({ cls: c.id, subclass: "", skills: [], cantrips: [], spells: [] })} data-testid={`class-${c.id}`}>
-          <div className="font-medium">{N(c.n)}</div><div className="eyebrow mt-0.5">d{c.hd} · {c.prim.map((a) => N(ABIL[a]).slice(0, 3)).join("/")}</div>
+          <div className="font-medium">{N(c.n)}</div>{c.role && <div className="text-xs text-amber-300/90">{N(c.role)}</div>}<div className="eyebrow mt-0.5">d{c.hd} · {c.prim.map((a) => N(ABIL[a]).slice(0, 3)).join("/")}</div>
         </Pick>))}</div>
       {cls && <>
+        {cls.roleDesc && <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-100" data-testid="class-role"><b>{N(cls.role)}.</b> {cls.roleDesc}</p>}
         <p className="text-sm text-muted-foreground">{cls.train}</p>
         {ch.level >= 3 && <Field label={L("Subclass", "Sottoclasse")} className="max-w-sm"><select className="sel" value={ch.subclass} onChange={(e) => set({ subclass: e.target.value })} data-testid="char-subclass-select"><option value="">—</option>{cls.subs.map((s) => <option key={s}>{s}</option>)}</select></Field>}
         <div>
           <div className="eyebrow mb-2">{L("Skill proficiencies", "Competenze nelle abilità")} · <span data-testid="skills-count">{ch.skills.length}/{cls.nSkills}</span></div>
-          <div className="flex flex-wrap gap-2">{cls.skills.map((k) => <Pick key={k} on={ch.skills.includes(k)} disabled={bg?.skills.includes(k)} onClick={() => toggle("skills", k, cls.nSkills)} data-testid={`skill-${k}`}>{N(SKILL[k])}</Pick>)}</div>
+          <div className="flex flex-wrap gap-2">{cls.skills.map((k) => <Pick key={k} on={ch.skills.includes(k)} disabled={bg?.skills.includes(k)} onClick={() => toggle("skills", k, cls.nSkills)} title={SKILL[k][2]} data-testid={`skill-${k}`}>{N(SKILL[k])}</Pick>)}</div>
+          {inv && ch.skills.length > 0 && <ul className="mt-3 space-y-1 text-xs text-muted-foreground">{ch.skills.map((k) => <li key={k}><b className="text-slate-300">{N(SKILL[k])}:</b> {SKILL[k][2]}</li>)}</ul>}
         </div>
       </>}
     </div>,
@@ -137,8 +156,9 @@ export default function CharacterCreator() {
       <p className="text-xs text-muted-foreground">{L("Background bonuses are added in the next step. For ability increases from higher levels, use Manual.", "I bonus del background si aggiungono al passo successivo. Per gli aumenti dei livelli alti usa Manuale.")}</p>
     </div>,
     <div className="space-y-5" key="3">
-      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{BACKGROUNDS.map((b) => <Pick key={b.id} on={ch.background === b.id} onClick={() => set({ background: b.id, bg_bonus: { [b.abil[0]]: 2, [b.abil[1]]: 1 }, skills: ch.skills.filter((s) => !b.skills.includes(s)) })} data-testid={`background-${b.id}`}>{N(b.n)}</Pick>)}</div>
+      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{R.backgrounds.map((b) => <Pick key={b.id} on={ch.background === b.id} onClick={() => set({ background: b.id, bg_bonus: { [b.abil[0]]: 2, [b.abil[1]]: 1 }, skills: ch.skills.filter((s) => !b.skills.includes(s)) })} data-testid={`background-${b.id}`}>{N(b.n)}</Pick>)}</div>
       {bg && <div className="space-y-4 rounded-md border bg-background/50 p-4">
+        {bg.note && <p className="text-sm text-slate-200" data-testid="background-note">{bg.note}</p>}
         <p className="text-sm text-muted-foreground"><b className="text-slate-200">{L("Feat", "Talento")}:</b> {bg.feat} · <b className="text-slate-200">{L("Skills", "Abilità")}:</b> {bg.skills.map((s) => N(SKILL[s])).join(", ")} · <b className="text-slate-200">{L("Tool", "Strumento")}:</b> {bg.tool}</p>
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex gap-2"><Pick on={bonusMode === "21"} onClick={() => set({ bg_bonus: { [bg.abil[0]]: 2, [bg.abil[1]]: 1 } })} data-testid="bonus-mode-21">+2 / +1</Pick><Pick on={bonusMode === "111"} onClick={() => set({ bg_bonus: Object.fromEntries(bg.abil.map((a) => [a, 1])) })} data-testid="bonus-mode-111">+1 / +1 / +1</Pick></div>
@@ -148,7 +168,14 @@ export default function CharacterCreator() {
           </>}
         </div>
       </div>}
-      {!id && cls && <div className="grid gap-4 sm:grid-cols-2" data-testid="equipment-choice">
+      {!id && cls && inv && <div className="space-y-2" data-testid="equipment-choice">
+        <div className="eyebrow">{L("Starting equipment", "Equipaggiamento iniziale")} · {N(cls.n)}</div>
+        <p className="text-xs text-muted-foreground">{L("Every class starts with the Investigator kit", "Ogni classe inizia con il kit da Investigatore")}: {INV_KIT}.</p>
+        <Pick on={ch.extra.equipCls === "pack"} onClick={() => setExtra({ equipCls: "pack" })} data-testid="equipCls-pack"><b>A</b> · {cls.gear.pick ? `${cls.gear.pick.join(L(" or ", " o "))}, ` : ""}{cls.gear.fixed} + {cls.gear.gold} gp</Pick>
+        {cls.gear.pick && ch.extra.equipCls === "pack" && <div className="flex flex-wrap gap-2 pl-4">{cls.gear.pick.map((p, i) => <Pick key={p} on={(ch.extra.equipPick || 0) === i} onClick={() => setExtra({ equipPick: i })} data-testid={`equip-pick-${i}`}>{p}</Pick>)}</div>}
+        <Pick on={ch.extra.equipCls === "gold"} onClick={() => setExtra({ equipCls: "gold" })} data-testid="equipCls-gold"><b>B</b> · {cls.gear.alt} gp</Pick>
+      </div>}
+      {!id && cls && !inv && <div className="grid gap-4 sm:grid-cols-2" data-testid="equipment-choice">
         {[["equipCls", N(cls.n), cls.equip, cls.gold, cls.altGold], ...(bg ? [["equipBg", N(bg.n), bg.equip, bg.gold, 50]] : [])].map(([key, title, equip, gold, alt]) => (
           <div key={key} className="space-y-2">
             <div className="eyebrow">{L("Starting equipment", "Equipaggiamento iniziale")} · {title}</div>
@@ -158,6 +185,11 @@ export default function CharacterCreator() {
       </div>}
     </div>,
     <div className="space-y-6" key="4">
+      {inv && <div className="rounded-md border border-red-500/30 bg-red-500/5 p-4 text-sm" data-testid="magic-law">
+        <div className="eyebrow mb-2 text-red-300">{L("Laws on magic", "Le leggi sulla magia")}</div>
+        <ul className="list-disc space-y-1 pl-5 text-slate-300">{MAGIC_LAW.map((t) => <li key={t}>{t}</li>)}</ul>
+        <p className="mt-2 text-xs text-muted-foreground">{L("Spells marked ⚠ are illegal in town, ☠ everywhere.", "Gli incantesimi con ⚠ sono illegali in città, con ☠ ovunque.")}</p>
+      </div>}
       <div>
         <div className="eyebrow mb-2">{L("Extra feats", "Talenti aggiuntivi")} · <span data-testid="feats-count">{ch.feats.length}/{nFeats}</span></div>
         <p className="mb-2 text-xs text-muted-foreground">{bg ? `${L("From background", "Dal background")}: ${bg.feat}. ` : ""}{L("Slots come from Human (origin feat), Fighting Style, level 4+ improvements and the level 19 Epic Boon.", "Gli slot arrivano da Umano (talento d'origine), Stile di Combattimento, aumenti dal 4° livello e Dono Epico al 19°.")}</p>
@@ -167,7 +199,7 @@ export default function CharacterCreator() {
         <div key={key}>
           <div className="eyebrow mb-2">{label} · <span data-testid={`${key}-count`}>{ch[key].length}/{limit}</span></div>
           <div className="flex max-h-64 flex-wrap gap-1.5 overflow-y-auto rounded-md border p-3">
-            {spellList.filter((s) => (min === 0 ? s.level === 0 : s.level > 0)).map((s) => <button type="button" key={s.id} title={N(s.desc)} onClick={() => toggle(key, s.id, limit)} data-testid={`spell-${s.id}`} className={`chip normal-case ${ch[key].includes(s.id) ? "chip-on" : ""}`}>{s.level > 0 && <b>{s.level}</b>}{N(s.n)}</button>)}
+            {spellList.filter((s) => (min === 0 ? s.level === 0 : s.level > 0)).map((s) => <button type="button" key={s.id} title={N(s.desc)} onClick={() => toggle(key, s.id, limit)} data-testid={`spell-${s.id}`} className={`chip normal-case ${ch[key].includes(s.id) ? "chip-on" : ""}`}>{s.level > 0 && <b>{s.level}</b>}{N(s.n)}{inv && FORBIDDEN[s.school] && <span className="text-red-400">{FORBIDDEN[s.school] === "world" ? "☠" : "⚠"}</span>}</button>)}
           </div>
         </div>)) : <p className="text-sm text-muted-foreground" data-testid="no-spells">{cls ? L("This class does not cast spells.", "Questa classe non lancia incantesimi.") : L("Choose a class first.", "Scegli prima una classe.")}</p>}
     </div>,
@@ -176,27 +208,48 @@ export default function CharacterCreator() {
         <Portrait src={ch.portrait} name={ch.name} className="h-24 w-24" />
         <UploadButton onUploaded={(f) => set({ portrait: f.url })} testid="portrait-upload">{L("Upload portrait", "Carica ritratto")}</UploadButton>
       </div>
-      <Field label={L("Appearance", "Aspetto")}><Textarea rows={2} value={ch.appearance} onChange={(e) => set({ appearance: e.target.value })} data-testid="char-appearance-input" /></Field>
-      <Field label={L("Backstory", "Storia")}><Textarea rows={4} value={ch.backstory} onChange={(e) => set({ backstory: e.target.value })} data-testid="char-backstory-input" /></Field>
+      {!inv && <Field label={L("Appearance", "Aspetto")}><Textarea rows={2} value={ch.appearance} onChange={(e) => set({ appearance: e.target.value })} data-testid="char-appearance-input" /></Field>}
+      {inv && <div className="rounded-md border bg-background/50 p-4 text-sm text-muted-foreground" data-testid="story-guide">
+        <p className="mb-2 text-slate-200">{L("7. Now widen what you answered so far:", "7. Ora amplia quello che hai già risposto:")}</p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>{L("Who is their family and what role do they play where they live?", "Chi è la sua famiglia e che ruolo ha nel luogo dove abita?")}</li>
+          <li>{L("The most meaningful anecdotes of their youth.", "Gli aneddoti più importanti e significativi della sua gioventù.")}</li>
+          <li>{L("Why found a new guild that solves cases with friends, rather than joining the police or an existing adventurers' guild?", "Perché vuole creare con i suoi amici una nuova gilda che risolve casi, invece di unirsi alla polizia o a una gilda di avventurieri già esistente?")}</li>
+        </ul>
+      </div>}
+      <Field label={L("Backstory", "Storia")}><Textarea rows={inv ? 9 : 4} value={ch.backstory} onChange={(e) => set({ backstory: e.target.value })} data-testid="char-backstory-input" /></Field>
+      {inv && <Field label={L("Tip: what would they risk their life for?", "Tip: per cosa rischierebbe la vita?")}><Textarea rows={2} value={ch.extra.risk || ""} onChange={(e) => setExtra({ risk: e.target.value })} data-testid="char-risk-input" /></Field>}
     </div>,
   ];
+  const ask = (key, label, hint, testid) => <Field label={label}><Textarea rows={2} placeholder={hint} value={ch.extra[key] || ""} onChange={(e) => setExtra({ [key]: e.target.value })} data-testid={testid} /></Field>;
+  const pages = { ...body, c: (
+    <div className="space-y-4" key="c">
+      <p className="text-sm text-muted-foreground">{L("Start from an idea, not from numbers. Class and background come later.", "Parti da un'idea, non dai numeri. Classe e background arrivano dopo.")}</p>
+      <Field label={L("Name", "Nome")} className="max-w-sm"><Input value={ch.name} maxLength={200} onChange={(e) => set({ name: e.target.value })} data-testid="char-name-input" /></Field>
+      {ask("concept", L("1. The concept", "1. Il concetto"), L("I want a character who has a soft spot for saving people…", "Voglio creare un personaggio che ha un debole nel salvare le persone…"), "char-concept-input")}
+      {ask("motivation", L("2. Why?", "2. La motivazione: perché?"), L("Because once they were saved too, and want to give it back.", "Perché in passato è stato salvato anche lui e vuole riproporlo agli altri."), "char-motivation-input")}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {ask("likes", L("3. What they like", "3. Cosa gli piace"), "", "char-likes-input")}
+        {ask("dislikes", L("…and what they don't", "…e cosa no"), "", "char-dislikes-input")}
+      </div>
+    </div>) };
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHead eyebrow={L("Character creator", "Creazione del personaggio")} title={id ? L("Edit character", "Modifica personaggio") : L("New character", "Nuovo personaggio")} />
+      <PageHead eyebrow={L("Character creator", "Creazione del personaggio")} title={id ? L("Edit character", "Modifica personaggio") : L("New character", "Nuovo personaggio")} sub={inv ? L("Investigator's Handbook", "Manuale dell'Investigatore") : undefined} />
       <div className="mb-6 flex flex-wrap gap-2" data-testid="creator-steps">
         {steps.map((s, i) => <button key={s} onClick={() => setStep(i)} data-testid={`step-${i}`} className={`flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm transition-colors ${i === step ? "border-amber-500/70 bg-amber-500/10 text-amber-200" : "text-muted-foreground hover:text-foreground"}`}><span className="font-mono text-xs">{i < step ? <Check className="h-3 w-3" /> : i + 1}</span>{s}</button>)}
       </div>
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="panel p-6">
-          {body[step]}
+          {pages[order[step]]}
           <div className="mt-8 flex justify-between border-t pt-4">
             <Button variant="outline" disabled={step === 0} onClick={() => setStep(step - 1)} data-testid="creator-prev">{L("Back", "Indietro")}</Button>
             {step < steps.length - 1 ? <Button onClick={() => setStep(step + 1)} data-testid="creator-next">{L("Next", "Avanti")}</Button>
               : <Button onClick={finish} disabled={m.create.isPending || m.update.isPending} data-testid="creator-finish">{id ? L("Save changes", "Salva modifiche") : L("Create character", "Crea personaggio")}</Button>}
           </div>
         </div>
-        <Preview ch={ch} />
+        <Preview ch={chR} />
       </div>
     </div>
   );
