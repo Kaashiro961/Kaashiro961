@@ -36,3 +36,17 @@ Persistent D&D 2024 web app, rebuilt from scratch (Dec 2026): campaign-first str
 ## Backlog (updated)
 - P1: Italian translation of the remaining SRD spells/monsters; full SRD magic items; short rest (pact slots, hit dice).
 - Low: disable campaign save when name empty; rename `token-monster-search` test id.
+
+## Implemented (2026-12-04, iteration 3)
+- Login: Emergent-managed Clerk, Google only. Roles are per campaign: creator = master, invite-link joiners = players. Legacy ownerless campaigns are claimed by OWNER_EMAIL on first sign-in; campaigns follow their owner's verified email across preview/live.
+- Sharing: invite link (rotate, remove players), per-section switches (`player_sections`), per-item `hidden` on entities/maps/events/sessions/homebrew. Server-side enforcement in `access()/visible()/present()/load()/can_write()`; matrix test `backend/tests/authz_matrix.py`.
+- Players: create/edit only their own characters; live tabletop by polling (sanitized scene), move own character token and chat/dice through the session `inbox`, which the master's client merges; handout shown to players via `shown_handout`.
+- Cast spell from sheet (slot spent, chat message, area preset on the scene), short rest (hit dice, pact slots), 256 magic items from SRD 5.2, world entry picture box and article images at caret.
+- File URLs now carry an unguessable key (`/api/files/<id>?k=`); uploads require sign-in.
+
+## Not yet verified end to end in the browser
+Player dragging own token and master seeing it, handout shown to players, per-item hidden toggles from the UI, owner select on the sheet, signed-out invite redirect, article image at caret. (API side of all of these is covered by the matrix test.)
+
+## Backlog (updated)
+- P1: Italian translation of SRD content; hide-at-creation checkbox for new timeline events; players' preview memberships do not carry over to the published app (they rejoin by link).
+- Low: disable campaign save when name empty; rename `token-monster-search` test id.

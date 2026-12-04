@@ -7,16 +7,37 @@ import requests
 from dotenv import load_dotenv
 
 load_dotenv("/app/frontend/.env")
+load_dotenv("/app/backend/.env")
 BASE_URL = os.environ["REACT_APP_BACKEND_URL"].rstrip("/")
 API = f"{BASE_URL}/api"
 
 PROTECTED_CAMPAIGN_NAMES = {"Work in progress"}
 
 
+def _get_master_token():
+    """Mint a Clerk dev JWT for zz_master using the same approach as authz_matrix."""
+    sk = os.environ["CLERK_SECRET_KEY"]
+    headers = {"Authorization": "Bearer " + sk, "Content-Type": "application/json", "User-Agent": "emergent-test"}
+    email = "zz_master+clerk_test@example.com"
+    r = requests.get(f"https://api.clerk.com/v1/users?email_address={requests.utils.quote(email)}", headers=headers, timeout=30)
+    arr = r.json()
+    if arr:
+        uid = arr[0]["id"]
+    else:
+        uid = requests.post("https://api.clerk.com/v1/users", headers=headers, json={"email_address": [email], "first_name": "Master", "password": "Test-pass-12345!", "skip_password_checks": True}, timeout=30).json()["id"]
+    sid = requests.post("https://api.clerk.com/v1/sessions", headers=headers, json={"user_id": uid}, timeout=30).json()["id"]
+    return requests.post(f"https://api.clerk.com/v1/sessions/{sid}/tokens", headers=headers, json={"expires_in_seconds": 3000}, timeout=30).json()["jwt"]
+
+
 @pytest.fixture(scope="session")
-def api_client():
+def master_token():
+    return _get_master_token()
+
+
+@pytest.fixture(scope="session")
+def api_client(master_token):
     s = requests.Session()
-    s.headers.update({"Content-Type": "application/json"})
+    s.headers.update({"Content-Type": "application/json", "Authorization": f"Bearer {master_token}"})
     return s
 
 
@@ -26,9 +47,10 @@ def created_campaign_ids():
 
 
 @pytest.fixture(scope="session", autouse=True)
-def cleanup(created_campaign_ids):
+def cleanup(created_campaign_ids, master_token):
     yield
     s = requests.Session()
+    s.headers.update({"Authorization": f"Bearer {master_token}"})
     for cid in created_campaign_ids:
         try:
             # Safety: fetch & verify name starts with ZZ before deleting
@@ -203,22 +225,23 @@ class TestScopedCRUD:
 
 # ---------- File uploads ----------
 class TestFiles:
-    def test_reject_non_image_non_audio(self, api_client):
+    def test_reject_non_image_non_audio(self, api_client, master_token):
         files = {"file": ("test.txt", io.BytesIO(b"hello"), "text/plain")}
-        r = requests.post(f"{API}/files", files=files)
+        r = requests.post(f"{API}/files", files=files, headers={"Authorization": f"Bearer {master_token}"})
         assert r.status_code == 415
 
-    def test_accept_image_and_download(self, api_client):
+    def test_accept_image_and_download(self, api_client, master_token):
         # 1x1 PNG
         png = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c636000020000000500010d0a2db40000000049454e44ae426082")
         files = {"file": ("a.png", io.BytesIO(png), "image/png")}
-        r = requests.post(f"{API}/files", files=files)
+        r = requests.post(f"{API}/files", files=files, headers={"Authorization": f"Bearer {master_token}"})
         if r.status_code == 502:
             pytest.skip("Object storage not reachable from env")
         assert r.status_code == 200, r.text
         fid = r.json()["id"]
+        url = r.json().get("url", f"/api/files/{fid}")
         assert r.json()["content_type"] == "image/png"
-        d = requests.get(f"{API}/files/{fid}")
+        d = requests.get(f"{BASE_URL}{url}")
         assert d.status_code == 200
         assert d.headers.get("content-type", "").startswith("image/png")
         assert d.content == png
