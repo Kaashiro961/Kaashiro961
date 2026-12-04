@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ItemDetail } from "@/components/ItemDetail";
-import { DangerButton, Empty, Field, Modal, PageHead } from "@/components/common";
-import { useList, useMutate } from "@/lib/api";
+import { DangerButton, Empty, Field, Modal, PageHead, VisToggle } from "@/components/common";
+import { useCamp, useList, useMutate } from "@/lib/api";
 import { buildCompendium } from "@/lib/compendium";
 import { useL } from "@/lib/i18n";
 
@@ -79,15 +79,16 @@ export default function Homebrew() {
   const m = useMutate("homebrew", cid);
   const [draft, setDraft] = useState(null);
   const [view, setView] = useState(null);
+  const { gm } = useCamp(cid);
   const comp = useMemo(() => buildCompendium(list), [list]);
   const find = (h) => [...comp.monsters, ...comp.magic, ...comp.equipment].find((i) => i.id === h.id);
   const save = (d) => {
     const { name, ...data } = d;
-    const body = { kind: draft.kind, name: String(name).trim(), data };
+    const body = { kind: draft.kind, name: String(name).trim(), data, hidden: !!draft.hidden };
     (draft.id ? m.update.mutateAsync({ ...body, id: draft.id }) : m.create.mutateAsync(body))
       .then(() => { setDraft(null); toast.success(L("Saved", "Salvato")); }).catch(() => toast.error(L("Could not save", "Salvataggio non riuscito")));
   };
-  const newButtons = Object.entries(KINDS).map(([k, v]) => (
+  const newButtons = gm && Object.entries(KINDS).map(([k, v]) => (
     <Button key={k} variant={k === "monster" ? "default" : "secondary"} onClick={() => setDraft({ kind: k, values: defaults(k) })} data-testid={`hb-new-${k}`}><Plus className="mr-1 h-4 w-4" />{N(v.n)}</Button>
   ));
   return (
@@ -104,10 +105,11 @@ export default function Homebrew() {
                 <div key={h.id} className="panel p-4" data-testid={`hb-card-${h.id}`}>
                   <button className="text-left font-medium hover:text-amber-300" onClick={() => setView(find(h))} data-testid={`hb-view-${h.id}`}>{h.name}</button>
                   <div className="eyebrow mt-1">{find(h)?.sub}</div>
-                  <div className="mt-3 flex gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => setDraft({ kind: k, id: h.id, values: { ...defaults(k), ...h.data, name: h.name } })} data-testid={`hb-edit-${h.id}`}><Pencil className="h-4 w-4" /></Button>
+                  {gm && <div className="mt-3 flex flex-wrap gap-2">
+                    <VisToggle name="homebrew" cid={cid} doc={h} />
+                    <Button size="sm" variant="ghost" onClick={() => setDraft({ kind: k, id: h.id, hidden: h.hidden, values: { ...defaults(k), ...h.data, name: h.name } })} data-testid={`hb-edit-${h.id}`}><Pencil className="h-4 w-4" /></Button>
                     <DangerButton onConfirm={() => m.remove.mutate(h.id)} testid={`hb-delete-${h.id}`}>{L("Delete", "Elimina")}</DangerButton>
-                  </div>
+                  </div>}
                 </div>
               ))}
             </div>

@@ -11,7 +11,7 @@ function AreaShape({ a, g }) {
   return <rect x={0} y={-g / 2} width={L} height={g} {...common} />;
 }
 
-export function VttCanvas({ s, update, tool, opts, gm, selected, setSelected }) {
+export function VttCanvas({ s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced }) {
   const svg = useRef(null);
   const [view, setView] = useState({ x: 24, y: 24, k: 1 });
   const [drag, setDrag] = useState(null);
@@ -36,12 +36,12 @@ export function VttCanvas({ s, update, tool, opts, gm, selected, setSelected }) 
     if (tool === "draw") return setDrag({ kind: "draw", pts: [[x, y]] });
     if (tool === "fog") { const hide = !fogSet.has(cellOf(x, y)); paintFog(x, y, hide); return setDrag({ kind: "fog", hide }); }
     if (tool === "area") {
-      const a = { id: uid(), shape: opts.shape, size: opts.size, color: opts.color, rot: 0, x: Math.round(x / g) * g, y: Math.round(y / g) * g };
-      update((p) => ({ areas: [...p.areas, a] })); setSelected({ kind: "area", id: a.id });
+      const a = { id: uid(), shape: opts.shape, size: opts.size, color: opts.color, label: opts.label || "", rot: 0, x: Math.round(x / g) * g, y: Math.round(y / g) * g };
+      update((p) => ({ areas: [...p.areas, a] })); setSelected({ kind: "area", id: a.id }); onPlaced?.();
     }
   };
   const grab = (e, kind, item) => {
-    if (tool !== "select" || e.button !== 0) return;
+    if (tool !== "select" || e.button !== 0 || (canDrag && !canDrag(kind, item))) return;
     e.stopPropagation();
     svg.current.setPointerCapture(e.pointerId);
     const [x, y] = pt(e);
@@ -96,7 +96,7 @@ export function VttCanvas({ s, update, tool, opts, gm, selected, setSelected }) 
           {drag?.kind === "draw" && <polyline points={drag.pts.map((q) => q.join(",")).join(" ")} fill="none" stroke={opts.color} strokeWidth={opts.width} strokeLinecap="round" />}
           {s.areas.map((a) => { const [x, y] = at("area", a); return (
             <g key={a.id} transform={`translate(${x},${y}) rotate(${a.rot || 0})`} onPointerDown={(e) => grab(e, "area", a)} data-testid={`vtt-area-${a.id}`} style={{ cursor: tool === "select" ? "move" : undefined }} strokeDasharray={isSel("area", a.id) ? "6 4" : undefined}>
-              <AreaShape a={a} g={g} /></g>); })}
+              <AreaShape a={a} g={g} />{a.label && <text x={6} y={-8} transform={`rotate(${-(a.rot || 0)})`} fontSize="14" fontWeight="600" fill="#fde68a" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke" pointerEvents="none">{a.label}</text>}</g>); })}
           {s.tokens.map((t) => {
             const [x, y] = at("token", t), size = (t.size || 1) * g, r = size / 2 - 3;
             if (!gm && (t.hidden || (s.fog_enabled && fogSet.has(cellOf(x + 1, y + 1))))) return null;

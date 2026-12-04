@@ -4,6 +4,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 const BASE = process.env.REACT_APP_BACKEND_URL;
 const http = axios.create({ baseURL: `${BASE}/api` });
 
+http.interceptors.request.use(async (cfg) => {
+  const token = await window.Clerk?.session?.getToken();
+  if (token) cfg.headers.Authorization = `Bearer ${token}`;
+  return cfg;
+});
+
 export const api = {
   get: (p) => http.get(p).then((r) => r.data),
   post: (p, b) => http.post(p, b).then((r) => r.data),
@@ -19,6 +25,12 @@ export function useList(cid, name) {
 }
 export function useDoc(name, id) {
   return useQuery({ queryKey: [name, "doc", id], queryFn: () => api.get(`/${name}/${id}`), enabled: !!id, retry: false });
+}
+export function useCamp(cid) {
+  const { data: camp, isError } = useDoc("campaigns", cid);
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
+  const gm = camp?.role === "master";
+  return { camp, me, gm, isError, can: (section) => gm || !!camp?.player_sections?.includes(section) };
 }
 export function useMutate(name, cid) {
   const qc = useQueryClient();

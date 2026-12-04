@@ -4,10 +4,10 @@ import DOMPurify from "dompurify";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { DangerButton, Modal } from "@/components/common";
+import { DangerButton, Modal, VisToggle } from "@/components/common";
 import { EntityForm } from "@/components/world";
 import { ENTITY_TYPES } from "@/data/rules";
-import { fileUrl, useList, useMutate } from "@/lib/api";
+import { fileUrl, useCamp, useList, useMutate } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 export default function EntityPage() {
@@ -18,6 +18,7 @@ export default function EntityPage() {
   const { data: events = [] } = useList(cid, "events");
   const m = useMutate("entities", cid);
   const [editing, setEditing] = useState(false);
+  const { gm } = useCamp(cid);
   const e = list.find((x) => x.id === eid);
   if (isLoading) return null;
   if (!e) return <p className="text-muted-foreground" data-testid="entity-missing">{L("Entry not found.", "Voce non trovata.")}</p>;
@@ -31,7 +32,6 @@ export default function EntityPage() {
   return (
     <div className="mx-auto max-w-6xl" data-testid="entity-page">
       <Link to={`/c/${cid}/world`} className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-amber-400"><ArrowLeft className="h-4 w-4" />{L("Codex", "Codex")}</Link>
-      {e.image && <img src={fileUrl(e.image)} alt="" className="mb-6 h-56 w-full rounded-lg border object-cover" />}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="eyebrow text-amber-500/80">{typeName[e.type] || e.type}</div>
@@ -39,17 +39,19 @@ export default function EntityPage() {
           {e.summary && <p className="mt-2 max-w-2xl text-muted-foreground">{e.summary}</p>}
           <div className="mt-3 flex flex-wrap gap-1">{e.tags.map((t) => <span key={t} className="chip">{t}</span>)}</div>
         </div>
-        <div className="flex gap-2">
+        {gm && <div className="flex flex-wrap gap-2">
+          <VisToggle name="entities" cid={cid} doc={e} />
           <Button variant="secondary" size="sm" onClick={() => setEditing(true)} data-testid="entity-edit"><Pencil className="mr-1 h-4 w-4" />{L("Edit", "Modifica")}</Button>
           <DangerButton testid="entity-delete" onConfirm={() => m.remove.mutateAsync(eid).then(() => nav(`/c/${cid}/world`))}>{L("Delete", "Elimina")}</DangerButton>
-        </div>
+        </div>}
       </div>
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
         <article className="panel p-6">
           {e.content ? <div className="prose-gv" data-testid="entity-content" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(e.content) }} />
-            : <p className="text-sm text-muted-foreground">{L("No article yet. Press Edit to write one.", "Ancora nessun articolo. Premi Modifica per scriverlo.")}</p>}
+            : <p className="text-sm text-muted-foreground">{L("No article yet.", "Ancora nessun articolo.")}</p>}
         </article>
         <aside className="space-y-5">
+          {e.image && <a href={fileUrl(e.image)} target="_blank" rel="noreferrer"><img src={fileUrl(e.image)} alt={e.name} data-testid="entity-image" className="panel max-h-[28rem] w-full object-contain" /></a>}
           <section className="panel p-4"><h3 className="eyebrow mb-3 text-amber-400/90">{L("Relationships", "Relazioni")}</h3>
             <div className="space-y-2" data-testid="entity-relations">
               {out.map((l, i) => <Rel key={`o${i}`} to={byId[l.target_id]} label={l.label} arrow="→" />)}

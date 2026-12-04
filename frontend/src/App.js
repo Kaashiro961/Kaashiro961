@@ -1,10 +1,15 @@
 import { useState } from "react";
 import "@/App.css";
-import { BrowserRouter, Link, NavLink, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Show, SignIn, SignUp, UserButton } from "@clerk/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
+import { Button } from "@/components/ui/button";
 import { BookOpen, ChevronLeft, Compass, Dices, History, Library, MapPin, Network, Search, Sparkles, Users } from "lucide-react";
 import { Toaster } from "@/components/ui/sonner";
 import { LangProvider, useL } from "@/lib/i18n";
-import { useDoc } from "@/lib/api";
+import { api, fileUrl, useCamp } from "@/lib/api";
 import { SearchPalette } from "@/components/SearchPalette";
 import Campaigns from "@/pages/Campaigns";
 import Overview from "@/pages/Overview";
@@ -36,13 +41,13 @@ function CampaignLayout() {
   const { L } = useL();
   const loc = useLocation();
   const [search, setSearch] = useState(false);
-  const { data: camp, isError } = useDoc("campaigns", cid);
+  const { camp, isError, can } = useCamp(cid);
   const slim = /\/tabletop\/.+/.test(loc.pathname);
   const nav = [
     ["", Compass, L("Overview", "Panoramica")], ["characters", Users, L("Characters", "Personaggi")], ["tabletop", Dices, L("Tabletop", "Tavolo virtuale")],
     ["world", BookOpen, L("World codex", "Codex del mondo")], ["maps", MapPin, L("Maps", "Mappe")], ["timeline", History, L("Timeline", "Cronologia")],
     ["graph", Network, L("Relationships", "Relazioni")], ["compendium", Library, L("Compendium", "Compendio")], ["homebrew", Sparkles, "Homebrew"],
-  ];
+  ].filter(([to]) => ({ world: can("world"), graph: can("world"), maps: can("maps"), timeline: can("timeline"), tabletop: can("tabletop"), homebrew: can("homebrew") })[to] ?? true);
   if (isError) return (
     <div className="flex h-full flex-col items-center justify-center gap-4" data-testid="campaign-missing">
       <p className="text-muted-foreground">{L("This campaign does not exist.", "Questa campagna non esiste.")}</p>
@@ -72,7 +77,7 @@ function CampaignLayout() {
               className="flex h-9 w-full min-w-0 max-w-md items-center gap-2 rounded-full border bg-background/60 px-3 text-sm text-muted-foreground transition-colors hover:border-amber-500/50">
               <Search className="h-4 w-4" /><span className="flex-1 text-left">{L("Search everything…", "Cerca ovunque…")}</span><kbd className="hidden font-mono text-[10px] sm:block">Ctrl K</kbd>
             </button>
-            <LangSwitch />
+            <div className="flex items-center gap-3"><LangSwitch /><UserButton /></div>
           </header>
         )}
         <main className={`min-h-0 flex-1 ${slim ? "" : "overflow-y-auto px-4 py-8 sm:px-8"}`}><Outlet context={{ openSearch: () => setSearch(true) }} /></main>
@@ -82,13 +87,78 @@ function CampaignLayout() {
   );
 }
 
+function Protected({ children }) {
+  const qc = useQueryClient();
+  return (
+    <>
+      <Show when="signed-in">{children}</Show>
+      <Show when="signed-out"><SignedOut onMount={() => qc.clear()} /></Show>
+    </>
+  );
+}
+function SignedOut({ onMount }) {
+  useEffect(() => { onMount(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <Navigate to="/sign-in" replace />;
+}
+
+function AuthPage({ children }) {
+  const { L } = useL();
+  return (
+    <div className="flex min-h-full flex-col items-center justify-center gap-6 px-4 py-10" data-testid="auth-page">
+      <div className="text-center">
+        <div className="font-display text-4xl">Grimvault</div>
+        <p className="mt-2 text-sm text-muted-foreground">{L("Sign in to open your campaigns or join a friend's.", "Accedi per aprire le tue campagne o unirti a quella di un amico.")}</p>
+      </div>
+      {children}
+      <LangSwitch />
+    </div>
+  );
+}
+
+function Join() {
+  const { code } = useParams();
+  const { L } = useL();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  useEffect(() => { localStorage.removeItem("gv-invite"); }, []);
+  const { data, isError } = useQuery({ queryKey: ["invite", code], queryFn: () => api.get(`/invites/${code}`), retry: false });
+  const join = () => api.post(`/invites/${code}/join`).then((r) => { qc.invalidateQueries({ queryKey: ["campaigns"] }); nav(`/c/${r.id}`); });
+  return (
+    <div className="flex min-h-full items-center justify-center p-4">
+      <div className="panel w-full max-w-md space-y-4 p-8 text-center" data-testid="join-page">
+        {isError && <><p className="text-muted-foreground" data-testid="join-invalid">{L("This invite link is no longer valid. Ask the master for a new one.", "Questo link di invito non è più valido. Chiedine uno nuovo al master.")}</p><Button asChild variant="secondary"><Link to="/">{L("My campaigns", "Le mie campagne")}</Link></Button></>}
+        {data && <>
+          {data.image && <img src={fileUrl(data.image)} alt="" className="h-36 w-full rounded-xl border object-cover" />}
+          <div className="eyebrow">{L("You are invited to", "Sei invitato a")}</div>
+          <h1 className="text-3xl" data-testid="join-campaign-name">{data.name}</h1>
+          {data.owner_name && <p className="text-sm text-muted-foreground">Master: {data.owner_name}</p>}
+          <Button onClick={join} data-testid="join-button">{data.joined ? L("Open campaign", "Apri la campagna") : L("Join as player", "Unisciti come giocatore")}</Button>
+        </>}
+      </div>
+    </div>
+  );
+}
+function JoinGate() {
+  const { code } = useParams();
+  return (
+    <>
+      <Show when="signed-in"><Join /></Show>
+      <Show when="signed-out"><SignedOut onMount={() => localStorage.setItem("gv-invite", code)} /></Show>
+    </>
+  );
+}
+
 export default function App() {
   return (
     <LangProvider>
       <BrowserRouter>
+        <ClerkAuthProvider>
         <Routes>
-          <Route path="/" element={<Campaigns />} />
-          <Route path="/c/:cid" element={<CampaignLayout />}>
+          <Route path="/sign-in/*" element={<AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
+          <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
+          <Route path="/join/:code" element={<JoinGate />} />
+          <Route path="/" element={<Protected><Campaigns /></Protected>} />
+          <Route path="/c/:cid" element={<Protected><CampaignLayout /></Protected>}>
             <Route index element={<Overview />} />
             <Route path="characters" element={<Characters />} />
             <Route path="characters/new" element={<CharacterCreator />} />
@@ -106,6 +176,7 @@ export default function App() {
             <Route path="homebrew" element={<Homebrew />} />
           </Route>
         </Routes>
+        </ClerkAuthProvider>
       </BrowserRouter>
       <Toaster theme="dark" position="bottom-right" />
     </LangProvider>

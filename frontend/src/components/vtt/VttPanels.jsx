@@ -27,7 +27,7 @@ export function AddTokenDialog({ cid, open, onClose, s, update }) {
   const [custom, setCustom] = useState({ name: "", color: PALETTE[0], hp: 10, ac: 10 });
   const add = (t) => {
     const n = s.tokens.length, g = s.map.grid, same = s.tokens.filter((x) => x.ref === t.ref && t.ref).length;
-    update((p) => ({ tokens: [...p.tokens, { id: uid(), x: g * (1 + (n % 8)), y: g * (1 + Math.floor(n / 8)), size: 1, color: PALETTE[n % PALETTE.length], image: "", hidden: false, conditions: [], initBonus: 0, ...t, name: same ? `${t.name} ${same + 1}` : t.name }] }));
+    update((p) => ({ tokens: [...p.tokens, { id: uid(), x: g * (1 + (n % 8)), owner_name: "", y: g * (1 + Math.floor(n / 8)), size: 1, color: PALETTE[n % PALETTE.length], image: "", hidden: false, conditions: [], initBonus: 0, ...t, name: same ? `${t.name} ${same + 1}` : t.name }] }));
     toast.success(t.name);
   };
   const t = q.trim().toLowerCase();
@@ -98,7 +98,7 @@ export function SelectionPanel({ s, update, selected, setSelected }) {
   );
 }
 
-export function InitiativePanel({ s, update }) {
+export function InitiativePanel({ s, update, readOnly }) {
   const { L } = useL();
   const order = [...s.initiative].sort((a, b) => b.init - a.init);
   const rollAll = () => update((p) => ({ initiative: [...p.initiative, ...p.tokens.filter((t) => !p.initiative.some((i) => i.tokenId === t.id)).map((t) => ({ id: uid(), tokenId: t.id, name: t.name, init: 1 + Math.floor(Math.random() * 20) + (t.initBonus || 0) }))] }));
@@ -106,15 +106,15 @@ export function InitiativePanel({ s, update }) {
   return (
     <div className="space-y-3" data-testid="initiative-panel">
       <div className="flex items-center justify-between"><span className="font-mono text-sm">{L("Round", "Round")} <b className="text-amber-300" data-testid="round-number">{s.round}</b></span>
-        <div className="flex gap-1"><Button size="sm" variant="secondary" onClick={rollAll} data-testid="initiative-roll">{L("Roll all", "Tira per tutti")}</Button><Button size="sm" onClick={next} data-testid="initiative-next"><ChevronRight className="h-4 w-4" /></Button></div></div>
+        {!readOnly && <div className="flex gap-1"><Button size="sm" variant="secondary" onClick={rollAll} data-testid="initiative-roll">{L("Roll all", "Tira per tutti")}</Button><Button size="sm" onClick={next} data-testid="initiative-next"><ChevronRight className="h-4 w-4" /></Button></div>}</div>
       {!order.length && <p className="text-sm text-muted-foreground">{L("Add tokens, then roll initiative.", "Aggiungi i segnalini, poi tira l'iniziativa.")}</p>}
       <ol className="space-y-1" data-testid="initiative-list">{order.map((i, idx) => (
         <li key={i.id} data-testid={`initiative-${idx}`} className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm ${idx === s.turn ? "border-amber-500/70 bg-amber-500/10" : ""}`}>
-          <Input type="number" className="h-7 w-14 font-mono" value={i.init} onChange={(e) => update((p) => ({ initiative: p.initiative.map((x) => (x.id === i.id ? { ...x, init: Number(e.target.value) || 0 } : x)) }))} />
+          <Input type="number" readOnly={readOnly} className="h-7 w-14 font-mono" value={i.init} onChange={(e) => update((p) => ({ initiative: p.initiative.map((x) => (x.id === i.id ? { ...x, init: Number(e.target.value) || 0 } : x)) }))} />
           <span className="flex-1 truncate">{s.tokens.find((t) => t.id === i.tokenId)?.name || i.name}</span>
-          <button onClick={() => update((p) => ({ initiative: p.initiative.filter((x) => x.id !== i.id) }))} aria-label="remove"><X className="h-4 w-4 text-muted-foreground" /></button>
+          {!readOnly && <button onClick={() => update((p) => ({ initiative: p.initiative.filter((x) => x.id !== i.id) }))} aria-label="remove"><X className="h-4 w-4 text-muted-foreground" /></button>}
         </li>))}</ol>
-      {order.length > 0 && <Button size="sm" variant="ghost" onClick={() => update({ initiative: [], turn: 0, round: 1 })} data-testid="initiative-clear">{L("End combat", "Fine combattimento")}</Button>}
+      {order.length > 0 && !readOnly && <Button size="sm" variant="ghost" onClick={() => update({ initiative: [], turn: 0, round: 1 })} data-testid="initiative-clear">{L("End combat", "Fine combattimento")}</Button>}
     </div>
   );
 }

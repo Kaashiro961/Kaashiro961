@@ -5,9 +5,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { DangerButton, Empty, Field, Modal, PageHead, UploadButton } from "@/components/common";
+import { DangerButton, Empty, Field, Modal, PageHead, UploadButton, VisToggle } from "@/components/common";
 import { ENTITY_TYPES } from "@/data/rules";
-import { fileUrl, uid, useList, useMutate } from "@/lib/api";
+import { fileUrl, uid, useCamp, useList, useMutate } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 const EntitySelect = ({ value, onChange, entities, testid }) => (
@@ -22,6 +22,7 @@ export function WorldMaps() {
   const { data: maps = [], isLoading } = useList(cid, "maps");
   const { data: entities = [] } = useList(cid, "entities");
   const m = useMutate("maps", cid);
+  const { gm } = useCamp(cid);
   const [sel, setSel] = useState(null);
   const [draft, setDraft] = useState(null);
   const [placing, setPlacing] = useState(false);
@@ -31,7 +32,7 @@ export function WorldMaps() {
     const pins = map.pins.some((p) => p.id === pin.id) ? map.pins.map((p) => (p.id === pin.id ? pin : p)) : [...map.pins, pin];
     m.update.mutate({ ...map, pins }); setPin(null);
   };
-  const add = <Button onClick={() => setDraft({ name: "", image: "" })} data-testid="new-map-button"><Plus className="mr-1 h-4 w-4" />{L("New map", "Nuova mappa")}</Button>;
+  const add = gm && <Button onClick={() => setDraft({ name: "", image: "" })} data-testid="new-map-button"><Plus className="mr-1 h-4 w-4" />{L("New map", "Nuova mappa")}</Button>;
   return (
     <div className="mx-auto max-w-6xl">
       <PageHead eyebrow={L("Worldbuilding", "Worldbuilding")} title={L("Maps", "Mappe")} sub={L("Upload a map and drop pins linked to your codex.", "Carica una mappa e posiziona segnaposti collegati al codex.")}>{maps.length > 0 && add}</PageHead>
@@ -39,10 +40,11 @@ export function WorldMaps() {
       {map && <>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           {maps.map((x) => <button key={x.id} onClick={() => setSel(x.id)} data-testid={`map-tab-${x.id}`} className={`chip normal-case ${x.id === map.id ? "chip-on" : ""}`}>{x.name}</button>)}
-          <div className="ml-auto flex gap-2">
+          {gm && <div className="ml-auto flex flex-wrap gap-2">
+            <VisToggle name="maps" cid={cid} doc={map} />
             <Button size="sm" variant={placing ? "default" : "secondary"} onClick={() => setPlacing(!placing)} data-testid="place-pin-toggle"><MapPin className="mr-1 h-4 w-4" />{placing ? L("Click on the map…", "Clicca sulla mappa…") : L("Add pin", "Aggiungi segnaposto")}</Button>
             <DangerButton testid="delete-map" onConfirm={() => m.remove.mutate(map.id)}>{L("Delete map", "Elimina mappa")}</DangerButton>
-          </div>
+          </div>}
         </div>
         <div className="panel relative overflow-hidden" data-testid="world-map">
           <img src={fileUrl(map.image)} alt={map.name} className={`block w-full select-none ${placing ? "cursor-crosshair" : ""}`} draggable={false} data-testid="world-map-image"
@@ -62,7 +64,8 @@ export function WorldMaps() {
         </div>}
       </Modal>
       <Modal open={!!pin} onClose={() => setPin(null)} title={L("Pin", "Segnaposto")} testid="pin-dialog">
-        {pin && <div className="space-y-4">
+        {pin && !gm && <div className="space-y-3"><h3 className="text-xl">{pin.label || L("Pin", "Segnaposto")}</h3>{pin.entity_id && <Link className="text-sm text-amber-400 underline" to={`/c/${cid}/world/${pin.entity_id}`}>{L("Open entry", "Apri la voce")}</Link>}</div>}
+        {pin && gm && <div className="space-y-4">
           <Field label={L("Label", "Etichetta")}><Input autoFocus value={pin.label} onChange={(e) => setPin({ ...pin, label: e.target.value })} data-testid="pin-label-input" /></Field>
           <Field label={L("Linked entry", "Voce collegata")}><EntitySelect value={pin.entity_id} onChange={(v) => setPin({ ...pin, entity_id: v })} entities={entities} testid="pin-entity-select" /></Field>
           {pin.entity_id && <Link className="text-sm text-amber-400 underline" to={`/c/${cid}/world/${pin.entity_id}`} data-testid="pin-open-entity">{L("Open entry", "Apri la voce")}</Link>}
@@ -82,11 +85,12 @@ export function WorldTimeline() {
   const { data: events = [], isLoading } = useList(cid, "events");
   const { data: entities = [] } = useList(cid, "entities");
   const m = useMutate("events", cid);
+  const { gm } = useCamp(cid);
   const [draft, setDraft] = useState(null);
   const sorted = [...events].sort((a, b) => a.year - b.year);
   const byId = Object.fromEntries(entities.map((e) => [e.id, e]));
   const save = () => (draft.id ? m.update.mutateAsync(draft) : m.create.mutateAsync(draft)).then(() => setDraft(null)).catch(() => toast.error(L("Could not save", "Salvataggio non riuscito")));
-  const add = <Button onClick={() => setDraft({ name: "", year: 0, era: "", description: "", entity_id: "" })} data-testid="new-event-button"><Plus className="mr-1 h-4 w-4" />{L("New event", "Nuovo evento")}</Button>;
+  const add = gm && <Button onClick={() => setDraft({ name: "", year: 0, era: "", description: "", entity_id: "" })} data-testid="new-event-button"><Plus className="mr-1 h-4 w-4" />{L("New event", "Nuovo evento")}</Button>;
   return (
     <div className="mx-auto max-w-4xl">
       <PageHead eyebrow={L("Worldbuilding", "Worldbuilding")} title={L("Timeline", "Cronologia")} sub={L("The history of your world in order.", "La storia del tuo mondo, in ordine.")}>{events.length > 0 && add}</PageHead>
@@ -95,8 +99,8 @@ export function WorldTimeline() {
         {sorted.map((ev) => (
           <li key={ev.id} className="rise relative" data-testid={`event-${ev.id}`}>
             <span className="absolute -left-[39px] top-2 h-3.5 w-3.5 rounded-full border-2 border-amber-500 bg-background" />
-            <button onClick={() => setDraft(ev)} className="panel card-hover block w-full p-4 text-left" data-testid={`event-open-${ev.id}`}>
-              <div className="eyebrow text-amber-500/80">{ev.year}{ev.era ? ` · ${ev.era}` : ""}</div>
+            <button onClick={() => gm && setDraft(ev)} className="panel card-hover block w-full p-4 text-left" data-testid={`event-open-${ev.id}`}>
+              <div className="eyebrow text-amber-500/80">{ev.year}{ev.era ? ` · ${ev.era}` : ""}{ev.hidden && <span className="chip ml-2">{L("Hidden", "Nascosto")}</span>}</div>
               <h3 className="mt-1 font-display text-lg text-amber-100">{ev.name}</h3>
               {ev.description && <p className="mt-1 text-sm text-muted-foreground">{ev.description}</p>}
               {byId[ev.entity_id] && <span className="chip mt-2 normal-case">{byId[ev.entity_id].name}</span>}
@@ -113,7 +117,7 @@ export function WorldTimeline() {
           <Field label={L("Description", "Descrizione")}><Textarea rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} data-testid="event-description-input" /></Field>
           <Field label={L("Linked entry", "Voce collegata")}><EntitySelect value={draft.entity_id} onChange={(v) => setDraft({ ...draft, entity_id: v })} entities={entities} testid="event-entity-select" /></Field>
           <div className="flex justify-between">
-            {draft.id ? <DangerButton testid="event-delete" onConfirm={() => { m.remove.mutate(draft.id); setDraft(null); }}>{L("Delete", "Elimina")}</DangerButton> : <span />}
+            {draft.id ? <div className="flex gap-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-amber-500" checked={!!draft.hidden} onChange={(e) => setDraft({ ...draft, hidden: e.target.checked })} data-testid="event-hidden" />{L("Hidden", "Nascosto")}</label><DangerButton testid="event-delete" onConfirm={() => { m.remove.mutate(draft.id); setDraft(null); }}>{L("Delete", "Elimina")}</DangerButton></div> : <span />}
             <Button type="submit" data-testid="event-save-button">{L("Save", "Salva")}</Button>
           </div>
         </form>}

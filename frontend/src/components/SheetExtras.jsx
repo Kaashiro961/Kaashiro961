@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { Input } from "@/components/ui/input";
+import { api, useList } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Field, Modal } from "@/components/common";
 import { ABILITIES } from "@/data/rules";
@@ -75,5 +78,61 @@ export function LevelUp({ ch, open, onClose, onApply }) {
         <div className="flex justify-end"><Button onClick={apply} disabled={needSub && !subclass} data-testid="levelup-apply">{L("Confirm level", "Conferma livello")} {lvl}</Button></div>
       </div>
     </Modal>
+  );
+}
+
+export function ShortRest({ ch, d, open, onClose, save }) {
+  const { L } = useL();
+  const left = Math.max(0, ch.level - (ch.extra?.hd_used || 0));
+  const [n, setN] = useState(Math.min(1, left));
+  const hp = ch.hp_current ?? d.hp;
+  const rest = () => {
+    let heal = 0;
+    for (let i = 0; i < n; i++) heal += Math.max(1, 1 + Math.floor(Math.random() * d.cls.hd) + d.mods.con);
+    const used = { ...(ch.extra?.slots_used || {}) };
+    if (d.spell?.slots.pact) used.pact = 0;
+    save({ hp_current: Math.min(d.hp, hp + heal), extra: { ...ch.extra, hd_used: (ch.extra?.hd_used || 0) + n, slots_used: used } });
+    toast.success(`${L("Short rest", "Riposo breve")}: +${Math.min(heal, d.hp - hp)} ${L("HP", "PF")}${d.spell?.slots.pact ? L(", pact slots restored", ", slot del patto ripristinati") : ""}`);
+    onClose();
+  };
+  return (
+    <Modal open={open} onClose={onClose} title={L("Short rest", "Riposo breve")} testid="shortrest-dialog">
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">{L("Hit dice available", "Dadi vita disponibili")}: <b className="text-amber-200" data-testid="shortrest-left">{left}</b> / {ch.level} (d{d.cls.hd}{d.mods.con >= 0 ? "+" : ""}{d.mods.con} {L("each", "ciascuno")}) · {L("HP", "PF")} {hp}/{d.hp}</p>
+        <Field label={L("Hit dice to spend", "Dadi vita da spendere")}><Input type="number" min={0} max={left} value={n} onChange={(e) => setN(Math.max(0, Math.min(left, Number(e.target.value) || 0)))} data-testid="shortrest-dice" /></Field>
+        {d.spell?.slots.pact && <p className="text-sm text-muted-foreground">{L("Your pact slots come back.", "Gli slot del patto tornano disponibili.")}</p>}
+        <div className="flex justify-end"><Button onClick={rest} data-testid="shortrest-apply">{L("Rest", "Riposa")}</Button></div>
+      </div>
+    </Modal>
+  );
+}
+
+export function CastSpell({ cid, ch, d, spell, save }) {
+  const { L, N } = useL();
+  const nav = useNavigate();
+  const { data: sessions = [] } = useList(cid, "sessions");
+  const used = ch.extra?.slots_used || {};
+  const options = spell.level === 0 ? [] : d.spell.slots.pact
+    ? (d.spell.slots.level >= spell.level && (used.pact || 0) < d.spell.slots.pact ? [["pact", `${L("Pact slot, level", "Slot del patto, livello")} ${d.spell.slots.level}`]] : [])
+    : d.spell.slots.list.map((n, i) => [String(i + 1), `${L("Level", "Livello")} ${i + 1} (${n - Math.min(used[i + 1] || 0, n)}/${n})`, n - (used[i + 1] || 0)]).filter(([k, , free]) => Number(k) >= spell.level && free > 0);
+  const [slot, setSlot] = useState("");
+  const [sid, setSid] = useState("");
+  const slotKey = slot || options[0]?.[0], scene = sid || sessions[0]?.id;
+  const blocked = spell.level > 0 && !slotKey;
+  const cast = async () => {
+    if (slotKey) save({ extra: { ...ch.extra, slots_used: { ...used, [slotKey]: (used[slotKey] || 0) + 1 } } });
+    if (!scene) return toast.success(`${ch.name}: ${N(spell.n)}`);
+    await api.post(`/sessions/${scene}/chat`, { text: `${ch.name} ${L("casts", "lancia")} ${N(spell.n)}${slotKey && slotKey !== "pact" ? ` (${L("level", "livello")} ${slotKey})` : ""}` }).catch(() => {});
+    nav(`/c/${cid}/tabletop/${scene}?cast=${encodeURIComponent(spell.id)}`);
+  };
+  return (
+    <div className="mt-4 space-y-3 rounded-xl border border-amber-400/40 bg-amber-400/5 p-3" data-testid="cast-box">
+      <div className="eyebrow text-amber-300">{L("Cast at the table", "Lancia al tavolo")}</div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {spell.level > 0 && <select className="sel" value={slotKey || ""} onChange={(e) => setSlot(e.target.value)} data-testid="cast-slot">{!options.length && <option value="">{L("No slots left", "Nessuno slot disponibile")}</option>}{options.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>}
+        <select className="sel" value={scene || ""} onChange={(e) => setSid(e.target.value)} data-testid="cast-scene">{!sessions.length && <option value="">{L("No scene available", "Nessuna scena disponibile")}</option>}{sessions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+      </div>
+      <Button size="sm" disabled={blocked} onClick={cast} data-testid="cast-button">{scene ? L("Cast and open the scene", "Lancia e apri la scena") : L("Cast", "Lancia")}</Button>
+    </div>
   );
 }

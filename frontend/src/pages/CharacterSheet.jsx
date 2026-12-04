@@ -9,11 +9,11 @@ import { ItemDetail } from "@/components/ItemDetail";
 import { DangerButton, Modal } from "@/components/common";
 import { Portrait } from "@/pages/Characters";
 import { ABILITIES } from "@/data/rules";
-import { uid, useDoc, useMutate } from "@/lib/api";
+import { uid, useCamp, useDoc, useMutate } from "@/lib/api";
 import { derive, fmt } from "@/lib/charcalc";
 import { useCompendium } from "@/lib/compendium";
-import { LevelUp, SpellSlots } from "@/components/SheetExtras";
-import { ArrowUpCircle, Moon } from "lucide-react";
+import { CastSpell, LevelUp, ShortRest, SpellSlots } from "@/components/SheetExtras";
+import { ArrowUpCircle, Coffee, Moon } from "lucide-react";
 import { rollDice } from "@/lib/dice";
 import { useL } from "@/lib/i18n";
 
@@ -30,11 +30,15 @@ export default function CharacterSheet() {
   const [q, setQ] = useState("");
   const comp = useCompendium(cid);
   const [leveling, setLeveling] = useState(false);
+  const [resting, setResting] = useState(false);
+  const { camp, me, gm } = useCamp(cid);
   const byName = useMemo(() => Object.fromEntries([...comp.equipment, ...comp.magic].map((i) => [i.n[0], i])), [comp]);
   if (isError) return <p className="text-muted-foreground" data-testid="character-missing">{L("Character not found.", "Personaggio non trovato.")}</p>;
   if (!ch) return null;
   const d = derive(ch);
-  const save = (patch) => m.update.mutate({ ...ch, ...patch });
+  const canEdit = gm || (!!me && ch.owner_id === me.user_id);
+  const people = camp ? [{ user_id: camp.owner_id, name: `${camp.owner_name || "Master"} (master)` }, ...camp.members] : [];
+  const save = (patch) => canEdit && m.update.mutate({ ...ch, ...patch });
   const hp = ch.hp_current ?? d.hp;
   const roll = (label, bonus) => { const r = rollDice(`1d20${fmt(bonus)}`); toast(`${label}: ${r.total}`, { description: r.detail }); };
   const lookup = (section, name) => comp[section].find((i) => i.id === name);
@@ -51,12 +55,15 @@ export default function CharacterSheet() {
           <h1 className="text-3xl text-amber-50" data-testid="sheet-name">{ch.name}</h1>
           <p className="text-sm text-muted-foreground">{d.sp ? N(d.sp.n) : ""}{ch.lineage ? ` (${ch.lineage})` : ""} · {d.cls ? N(d.cls.n) : ""}{ch.subclass ? ` — ${ch.subclass}` : ""}{d.bg ? ` · ${N(d.bg.n)}` : ""}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        {!canEdit && <span className="chip" data-testid="sheet-readonly">{L("Read only", "Sola lettura")}</span>}
+        {canEdit && <div className="flex flex-wrap gap-2">
+          {gm && people.length > 1 && <select className="sel h-8 w-44" value={ch.owner_id} onChange={(e) => save({ owner_id: e.target.value })} data-testid="sheet-owner" title={L("Player who controls this character", "Giocatore che controlla il personaggio")}>{people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name}</option>)}</select>}
           {ch.level < 20 && d.cls && <Button size="sm" onClick={() => setLeveling(true)} data-testid="sheet-levelup"><ArrowUpCircle className="mr-1 h-4 w-4" />{L("Level up", "Sali di livello")}</Button>}
-          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {} } }); toast.success(L("Long rest: hit points and spell slots restored", "Riposo lungo: punti ferita e slot ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
+          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0 } }); toast.success(L("Long rest: hit points and spell slots restored", "Riposo lungo: punti ferita e slot ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
+          {d.cls && <Button size="sm" variant="secondary" onClick={() => setResting(true)} data-testid="sheet-short-rest"><Coffee className="mr-1 h-4 w-4" />{L("Short rest", "Riposo breve")}</Button>}
           <Button asChild variant="secondary" size="sm" data-testid="sheet-edit"><Link to="edit"><Pencil className="mr-1 h-4 w-4" />{L("Edit", "Modifica")}</Link></Button>
           <DangerButton testid="sheet-delete" onConfirm={() => m.remove.mutateAsync(id).then(() => nav(`/c/${cid}/characters`))}>{L("Delete", "Elimina")}</DangerButton>
-        </div>
+        </div>}
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -125,7 +132,8 @@ export default function CharacterSheet() {
       </div>
 
       {leveling && <LevelUp ch={ch} open onClose={() => setLeveling(false)} onApply={(body) => m.update.mutateAsync(body).then(() => { setLeveling(false); toast.success(`${L("Level", "Livello")} ${body.level}!`); })} />}
-      <Modal open={!!detail} onClose={() => setDetail(null)} title={L("Details", "Dettagli")}>{detail && <ItemDetail item={detail} />}</Modal>
+      <Modal open={!!detail} onClose={() => setDetail(null)} title={L("Details", "Dettagli")}>{detail && <ItemDetail item={detail} />}{detail?.section === "spells" && canEdit && d.spell && <CastSpell key={detail.id} cid={cid} ch={ch} d={d} spell={detail} save={save} />}</Modal>
+      {resting && <ShortRest ch={ch} d={d} open onClose={() => setResting(false)} save={save} />}
       <Modal open={adding} onClose={() => setAdding(false)} title={L("Add to inventory", "Aggiungi all'inventario")} testid="inventory-dialog">
         <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search equipment and magic items…", "Cerca equipaggiamento e oggetti magici…")} data-testid="inventory-search" />
         <div className="max-h-80 space-y-1 overflow-y-auto">{addable.map((i) => (

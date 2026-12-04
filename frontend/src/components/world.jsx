@@ -12,7 +12,14 @@ export function RichEditor({ value, onChange }) {
   const ref = useRef(null);
   const { L } = useL();
   useEffect(() => { ref.current.innerHTML = value || ""; }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const cmd = (c, arg) => { ref.current.focus(); document.execCommand(c, false, arg); onChange(ref.current.innerHTML); };
+  const saved = useRef(null);
+  const keep = () => { const sel = window.getSelection(); if (sel.rangeCount && ref.current.contains(sel.anchorNode)) saved.current = sel.getRangeAt(0); };
+  const cmd = (c, arg) => {
+    ref.current.focus();
+    const sel = window.getSelection();
+    if (saved.current) { sel.removeAllRanges(); sel.addRange(saved.current); } else { sel.selectAllChildren(ref.current); sel.collapseToEnd(); }
+    document.execCommand(c, false, arg); keep(); onChange(ref.current.innerHTML);
+  };
   const tools = [[Bold, "bold"], [Italic, "italic"], [Heading2, "formatBlock", "h2"], [Heading3, "formatBlock", "h3"], [List, "insertUnorderedList"], [Quote, "formatBlock", "blockquote"]];
   return (
     <div className="rounded-md border" data-testid="rich-editor">
@@ -21,7 +28,7 @@ export function RichEditor({ value, onChange }) {
         <Button type="button" size="icon" variant="ghost" className="h-8 w-8" data-testid="rich-link" onMouseDown={(e) => { e.preventDefault(); const u = window.prompt("URL"); if (u && /^https?:\/\//.test(u)) cmd("createLink", u); }}><Link2 className="h-4 w-4" /></Button>
         <UploadButton variant="ghost" testid="rich-image" onUploaded={(f) => cmd("insertImage", f.url)}><ImagePlus className="mr-1 h-4 w-4" />{L("Image", "Immagine")}</UploadButton>
       </div>
-      <div ref={ref} contentEditable suppressContentEditableWarning onInput={() => onChange(ref.current.innerHTML)} data-testid="rich-content" className="prose-gv min-h-[160px] p-3 text-sm outline-none" />
+      <div ref={ref} contentEditable suppressContentEditableWarning onInput={() => { keep(); onChange(ref.current.innerHTML); }} onKeyUp={keep} onMouseUp={keep} onBlur={keep} data-testid="rich-content" className="prose-gv min-h-[160px] p-3 text-sm outline-none" />
     </div>
   );
 }
@@ -45,12 +52,17 @@ export function EntityForm({ initial, others, onSave, busy }) {
       </div>
       <Field label={L("Summary", "Sommario")}><Input value={e.summary} onChange={(ev) => set({ summary: ev.target.value })} data-testid="entity-summary-input" /></Field>
       <Field label={L("Tags (comma separated)", "Tag (separati da virgola)")}><Input value={tags} onChange={(ev) => setTags(ev.target.value)} data-testid="entity-tags-input" /></Field>
-      <div className="flex items-center gap-3">
-        {e.image && <img src={fileUrl(e.image)} alt="" className="h-16 w-24 rounded border object-cover" />}
-        <UploadButton onUploaded={(f) => set({ image: f.url })} testid="entity-image-upload">{L("Cover image", "Immagine di copertina")}</UploadButton>
-        {e.image && <Button type="button" size="sm" variant="ghost" onClick={() => set({ image: "" })}>{L("Remove", "Rimuovi")}</Button>}
+      <div className="flex items-center gap-4 rounded-xl border border-dashed border-amber-400/40 bg-background/40 p-3" data-testid="entity-image-box">
+        {e.image ? <img src={fileUrl(e.image)} alt="" className="h-28 w-28 rounded-lg border object-cover object-top" data-testid="entity-image-preview" /> : <div className="flex h-28 w-28 items-center justify-center rounded-lg border bg-background/60 text-muted-foreground"><ImagePlus className="h-8 w-8" /></div>}
+        <div className="space-y-2">
+          <div className="eyebrow">{L("Picture (portrait, symbol, view of the place)", "Immagine (ritratto, simbolo, veduta del luogo)")}</div>
+          <div className="flex gap-2">
+            <UploadButton variant="default" onUploaded={(f) => set({ image: f.url })} testid="entity-image-upload">{e.image ? L("Change picture", "Cambia immagine") : L("Upload picture", "Carica immagine")}</UploadButton>
+            {e.image && <Button type="button" size="sm" variant="ghost" onClick={() => set({ image: "" })} data-testid="entity-image-remove">{L("Remove", "Rimuovi")}</Button>}
+          </div>
+        </div>
       </div>
-      <div><span className="eyebrow">{L("Article", "Articolo")}</span><div className="mt-1"><RichEditor value={e.content} onChange={(content) => set({ content })} /></div></div>
+      <div><span className="eyebrow">{L("Article (use the Image button to add pictures in the text)", "Articolo (usa il pulsante Immagine per inserire figure nel testo)")}</span><div className="mt-1"><RichEditor value={e.content} onChange={(content) => set({ content })} /></div></div>
       <div className="space-y-2">
         <div className="flex items-center justify-between"><span className="eyebrow">{L("Relationships", "Relazioni")}</span>
           <Button type="button" size="sm" variant="secondary" disabled={!others.length} onClick={() => set({ links: [...e.links, { target_id: others[0].id, label: "" }] })} data-testid="entity-add-link">+ {L("Link", "Collegamento")}</Button></div>

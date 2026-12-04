@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
+import { UserButton } from "@clerk/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Pencil, Plus, Swords } from "lucide-react";
 import { toast } from "sonner";
@@ -21,6 +22,8 @@ export default function Campaigns() {
   const remove = useMutation({ mutationFn: (id) => api.del(`/campaigns/${id}`), onSuccess: done });
   const blank = { name: "", setting: "", description: "", image: "" };
 
+  const pending = localStorage.getItem("gv-invite");
+  if (pending) return <Navigate to={`/join/${pending}`} replace />;
   return (
     <div className="mx-auto min-h-full max-w-6xl px-4 py-10 sm:px-8">
       <header className="mb-14 flex items-center justify-between">
@@ -28,7 +31,7 @@ export default function Campaigns() {
           <div className="medal"><Swords className="h-5 w-5" /></div>
           <span className="font-display text-xl tracking-wide text-amber-100" data-testid="app-name">Grimvault</span>
         </div>
-        <LangSwitch />
+        <div className="flex items-center gap-3"><LangSwitch /><UserButton /></div>
       </header>
       <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -49,15 +52,15 @@ export default function Campaigns() {
         {list.map((c, i) => (
           <div key={c.id} className="panel card-hover rise group flex flex-col p-6" style={{ animationDelay: `${i * 50}ms` }} data-testid={`campaign-card-${c.id}`}>
             {c.image && <img src={fileUrl(c.image)} alt="" data-testid={`campaign-cover-${c.id}`} className="-mx-6 -mt-6 mb-5 h-36 w-[calc(100%+3rem)] max-w-none rounded-t-2xl object-cover" />}
-            <div className="eyebrow">{c.setting || L("Campaign", "Campagna")}</div>
+            <div className="flex items-center justify-between gap-2"><span className="eyebrow">{c.setting || L("Campaign", "Campagna")}</span><span className={`chip ${c.role === "master" ? "chip-on" : ""}`} data-testid={`campaign-role-${c.id}`}>{c.role === "master" ? "Master" : L("Player", "Giocatore")}</span></div>
             <h2 className="mt-2 text-2xl text-amber-100">{c.name}</h2>
             <p className="mt-2 line-clamp-3 flex-1 text-sm text-muted-foreground">{c.description}</p>
             <div className="mt-6 flex items-center justify-between">
               <Link to={`/c/${c.id}`} data-testid={`open-campaign-${c.id}`} className="flex items-center gap-1 text-sm font-medium text-amber-400 hover:underline">{L("Enter", "Entra")}<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" /></Link>
-              <div className="flex gap-2">
+              {c.role === "master" && <div className="flex gap-2">
                 <Button size="sm" variant="ghost" onClick={() => setForm(c)} data-testid={`edit-campaign-${c.id}`} aria-label="edit"><Pencil className="h-4 w-4" /></Button>
                 <DangerButton onConfirm={() => remove.mutate(c.id)} testid={`delete-campaign-${c.id}`}>{L("Delete", "Elimina")}</DangerButton>
-              </div>
+              </div>}
             </div>
           </div>
         ))}

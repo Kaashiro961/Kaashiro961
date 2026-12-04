@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Empty, Modal, PageHead } from "@/components/common";
 import { EntityForm } from "@/components/world";
 import { ENTITY_TYPES } from "@/data/rules";
-import { fileUrl, useList, useMutate } from "@/lib/api";
+import { fileUrl, useCamp, useList, useMutate } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 export default function World() {
@@ -16,20 +16,21 @@ export default function World() {
   const nav = useNavigate();
   const { data: list = [], isLoading } = useList(cid, "entities");
   const m = useMutate("entities", cid);
+  const { gm } = useCamp(cid);
   const [type, setType] = useState("");
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   const typeName = Object.fromEntries(ENTITY_TYPES.map(([k, en, it]) => [k, L(en, it)]));
   const t = q.trim().toLowerCase();
   const shown = list.filter((e) => (!type || e.type === type) && (!t || `${e.name} ${e.summary} ${e.tags.join(" ")}`.toLowerCase().includes(t)));
-  const add = <Button onClick={() => setCreating(true)} data-testid="new-entity-button"><Plus className="mr-1 h-4 w-4" />{L("New entry", "Nuova voce")}</Button>;
+  const add = gm && <Button onClick={() => setCreating(true)} data-testid="new-entity-button"><Plus className="mr-1 h-4 w-4" />{L("New entry", "Nuova voce")}</Button>;
   const create = (body) => m.create.mutateAsync(body).then((e) => { setCreating(false); nav(e.id); }).catch(() => toast.error(L("Could not save", "Salvataggio non riuscito")));
 
   return (
     <div className="mx-auto max-w-6xl">
       <PageHead eyebrow={L("Worldbuilding", "Worldbuilding")} title={L("World codex", "Codex del mondo")} sub={L("Articles for everything in your setting, linked to one another.", "Articoli per ogni elemento della tua ambientazione, collegati tra loro.")}>{list.length > 0 && add}</PageHead>
       {!isLoading && !list.length ? (
-        <Empty icon={BookOpen} testid="world-empty" title={L("The codex is still blank", "Il Codex è ancora intonso")} desc={L("Add entries for people, places, gods, factions or legends to shape your world.", "Aggiungi voci per persone, luoghi, divinità, fazioni o leggende per dare forma al tuo mondo.")}>{add}</Empty>
+        <Empty icon={BookOpen} testid="world-empty" title={L("The codex is still blank", "Il Codex è ancora intonso")} desc={gm ? L("Add entries for people, places, gods, factions or legends to shape your world.", "Aggiungi voci per persone, luoghi, divinità, fazioni o leggende per dare forma al tuo mondo.") : L("The master has not revealed anything yet.", "Il master non ha ancora rivelato nulla.")}>{add}</Empty>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
           <aside className="space-y-1" data-testid="entity-types">
@@ -42,9 +43,9 @@ export default function World() {
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="entity-list">
               {shown.map((e) => (
                 <Link key={e.id} to={e.id} className="panel card-hover overflow-hidden" data-testid={`entity-card-${e.id}`}>
-                  {e.image && <img src={fileUrl(e.image)} alt="" className="h-28 w-full object-cover" />}
+                  {e.image && <img src={fileUrl(e.image)} alt="" className="h-40 w-full object-cover object-top" />}
                   <div className="p-4">
-                    <div className="eyebrow text-amber-500/80">{typeName[e.type] || e.type}</div>
+                    <div className="eyebrow text-amber-500/80">{typeName[e.type] || e.type}{e.hidden && <span className="chip ml-2">{L("Hidden", "Nascosto")}</span>}</div>
                     <h3 className="mt-1 font-display text-lg text-amber-100">{e.name}</h3>
                     <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{e.summary}</p>
                     <div className="mt-2 flex flex-wrap gap-1">{e.tags.slice(0, 4).map((tg) => <span key={tg} className="chip">{tg}</span>)}</div>

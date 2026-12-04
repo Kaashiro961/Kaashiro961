@@ -3,8 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Dices, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { DangerButton, Empty, Field, Modal, PageHead } from "@/components/common";
-import { useList, useMutate } from "@/lib/api";
+import { DangerButton, Empty, Field, Modal, PageHead, VisToggle } from "@/components/common";
+import { useCamp, useList, useMutate } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 export const DEFAULT_MAP = { image: "", grid: 50, cols: 30, rows: 20, gridColor: "#94a3b8", showGrid: true, bg: "#1b2433" };
@@ -16,7 +16,8 @@ export default function Tabletop() {
   const { data: list = [], isLoading } = useList(cid, "sessions");
   const m = useMutate("sessions", cid);
   const [name, setName] = useState(null);
-  const add = <Button onClick={() => setName("")} data-testid="new-session-button"><Plus className="mr-1 h-4 w-4" />{L("New scene", "Nuova scena")}</Button>;
+  const { gm } = useCamp(cid);
+  const add = gm && <Button onClick={() => setName("")} data-testid="new-session-button"><Plus className="mr-1 h-4 w-4" />{L("New scene", "Nuova scena")}</Button>;
   return (
     <div className="mx-auto max-w-6xl">
       <PageHead eyebrow={L("Virtual tabletop", "Tavolo virtuale")} title={L("Scenes", "Scene")} sub={L("One screen for the whole table: share it and play.", "Un solo schermo per tutto il tavolo: condividilo e gioca.")}>{list.length > 0 && add}</PageHead>
@@ -26,7 +27,7 @@ export default function Tabletop() {
           <div key={s.id} className="panel card-hover p-5" data-testid={`session-card-${s.id}`}>
             <Link to={s.id} className="font-display text-xl text-amber-100 hover:underline" data-testid={`open-session-${s.id}`}>{s.name}</Link>
             <div className="mt-2 flex gap-2"><span className="chip">{s.tokens.length} {L("tokens", "segnalini")}</span><span className="chip">{L("Round", "Round")} {s.round}</span></div>
-            <div className="mt-4 flex justify-end"><DangerButton testid={`delete-session-${s.id}`} onConfirm={() => m.remove.mutate(s.id)}>{L("Delete", "Elimina")}</DangerButton></div>
+            {gm && <div className="mt-4 flex flex-wrap justify-end gap-2"><VisToggle name="sessions" cid={cid} doc={s} /><DangerButton testid={`delete-session-${s.id}`} onConfirm={() => m.remove.mutate(s.id)}>{L("Delete", "Elimina")}</DangerButton></div>}
           </div>))}
       </div>
       <Modal open={name !== null} onClose={() => setName(null)} title={L("New scene", "Nuova scena")} testid="session-dialog">

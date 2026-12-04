@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
+import { api, useMutate } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 export function Modal({ open, onClose, title, children, wide, testid }) {
@@ -65,6 +65,17 @@ export function UploadButton({ accept = "image/*", onUploaded, children, testid,
         {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}{children}
       </Button>
     </>
+  );
+}
+
+export function VisToggle({ name, cid, doc }) {
+  const m = useMutate(name, cid);
+  const { L } = useL();
+  return (
+    <Button type="button" size="sm" variant={doc.hidden ? "default" : "outline"} data-testid={`vis-toggle-${doc.id}`}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); m.update.mutate({ ...doc, hidden: !doc.hidden }); }}>
+      {doc.hidden ? <EyeOff className="mr-1 h-4 w-4" /> : <Eye className="mr-1 h-4 w-4" />}{doc.hidden ? L("Hidden from players", "Nascosto ai giocatori") : L("Visible to players", "Visibile ai giocatori")}
+    </Button>
   );
 }
 
