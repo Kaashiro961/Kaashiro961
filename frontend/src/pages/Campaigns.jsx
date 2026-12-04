@@ -1,0 +1,77 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Pencil, Plus, Swords } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { DangerButton, Empty, Field, Modal } from "@/components/common";
+import { LangSwitch } from "@/App";
+import { api } from "@/lib/api";
+import { useL } from "@/lib/i18n";
+
+export default function Campaigns() {
+  const { L } = useL();
+  const qc = useQueryClient();
+  const [form, setForm] = useState(null);
+  const { data: list = [], isLoading } = useQuery({ queryKey: ["campaigns", "all"], queryFn: () => api.get("/campaigns") });
+  const done = () => { qc.invalidateQueries({ queryKey: ["campaigns"] }); setForm(null); };
+  const save = useMutation({ mutationFn: (b) => (b.id ? api.put(`/campaigns/${b.id}`, b) : api.post("/campaigns", b)), onSuccess: done, onError: () => toast.error(L("Could not save", "Salvataggio non riuscito")) });
+  const remove = useMutation({ mutationFn: (id) => api.del(`/campaigns/${id}`), onSuccess: done });
+  const blank = { name: "", setting: "", description: "" };
+
+  return (
+    <div className="mx-auto min-h-full max-w-6xl px-4 py-10 sm:px-8">
+      <header className="mb-14 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2"><Swords className="h-5 w-5 text-amber-400" /></div>
+          <span className="font-display text-xl tracking-wide text-amber-100" data-testid="app-name">Grimvault</span>
+        </div>
+        <LangSwitch />
+      </header>
+      <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="eyebrow mb-2 text-amber-500/80">D&D 5e · 2024</div>
+          <h1 className="text-4xl font-semibold text-amber-50 sm:text-5xl">{L("Your campaigns", "Le tue campagne")}</h1>
+          <p className="mt-3 max-w-xl text-muted-foreground">{L("Everything lives inside a campaign: characters, world, tabletop and homebrew.", "Tutto vive dentro una campagna: personaggi, mondo, tavolo e homebrew.")}</p>
+        </div>
+        {list.length > 0 && <Button onClick={() => setForm(blank)} data-testid="create-campaign-button"><Plus className="mr-1 h-4 w-4" />{L("New campaign", "Nuova campagna")}</Button>}
+      </div>
+
+      {!isLoading && !list.length && (
+        <Empty icon={Swords} testid="campaigns-empty" title={L("No campaigns yet", "Nessuna campagna")}
+          desc={L("Create your first campaign to start building heroes, maps and stories.", "Crea la tua prima campagna per iniziare a gestire eroi, mappe e storie.")}>
+          <Button onClick={() => setForm(blank)} data-testid="create-first-campaign-button"><Plus className="mr-1 h-4 w-4" />{L("Create campaign", "Crea campagna")}</Button>
+        </Empty>
+      )}
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {list.map((c, i) => (
+          <div key={c.id} className="panel card-hover rise group flex flex-col p-6" style={{ animationDelay: `${i * 50}ms` }} data-testid={`campaign-card-${c.id}`}>
+            <div className="eyebrow">{c.setting || L("Campaign", "Campagna")}</div>
+            <h2 className="mt-2 text-2xl text-amber-100">{c.name}</h2>
+            <p className="mt-2 line-clamp-3 flex-1 text-sm text-muted-foreground">{c.description}</p>
+            <div className="mt-6 flex items-center justify-between">
+              <Link to={`/c/${c.id}`} data-testid={`open-campaign-${c.id}`} className="flex items-center gap-1 text-sm font-medium text-amber-400 hover:underline">{L("Enter", "Entra")}<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" /></Link>
+              <div className="flex gap-2">
+                <Button size="sm" variant="ghost" onClick={() => setForm(c)} data-testid={`edit-campaign-${c.id}`} aria-label="edit"><Pencil className="h-4 w-4" /></Button>
+                <DangerButton onConfirm={() => remove.mutate(c.id)} testid={`delete-campaign-${c.id}`}>{L("Delete", "Elimina")}</DangerButton>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <Modal open={!!form} onClose={() => setForm(null)} testid="campaign-dialog" title={form?.id ? L("Edit campaign", "Modifica campagna") : L("New campaign", "Nuova campagna")}>
+        {form && (
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (form.name.trim()) save.mutate({ ...form, name: form.name.trim() }); }}>
+            <Field label={L("Name", "Nome")}><Input autoFocus required maxLength={200} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} data-testid="campaign-name-input" /></Field>
+            <Field label={L("Setting", "Ambientazione")}><Input value={form.setting} onChange={(e) => setForm({ ...form, setting: e.target.value })} data-testid="campaign-setting-input" /></Field>
+            <Field label={L("Description", "Descrizione")}><Textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} data-testid="campaign-description-input" /></Field>
+            <div className="flex justify-end"><Button type="submit" disabled={save.isPending} data-testid="campaign-save-button">{L("Save", "Salva")}</Button></div>
+          </form>
+        )}
+      </Modal>
+    </div>
+  );
+}

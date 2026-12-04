@@ -1,0 +1,245 @@
+import { useMemo, useState } from "react";
+import { ChevronRight, Eye, EyeOff, Play, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, Modal, UploadButton } from "@/components/common";
+import { CONDITIONS } from "@/data/catalog";
+import { fileUrl, uid, useList } from "@/lib/api";
+import { derive, mod } from "@/lib/charcalc";
+import { buildCompendium } from "@/lib/compendium";
+import { rollDice } from "@/lib/dice";
+import { useL } from "@/lib/i18n";
+
+const PALETTE = ["#f59e0b", "#ef4444", "#10b981", "#38bdf8", "#a78bfa", "#f472b6", "#e2e8f0"];
+const imageDims = (url) => new Promise((res) => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.onerror = () => res([1, 1]); i.src = fileUrl(url); });
+export const Swatches = ({ value, onChange, testid }) => <div className="flex gap-1" data-testid={testid}>{PALETTE.map((c) => <button key={c} type="button" onClick={() => onChange(c)} aria-label={c} className={`h-5 w-5 rounded-full border-2 ${value === c ? "border-white" : "border-transparent"}`} style={{ background: c }} />)}</div>;
+
+export const makeMsg = (who, text, roll) => ({ id: uid(), who, text, roll, ts: Date.now() });
+const pushChat = (update, msg) => update((p) => ({ chat: [...p.chat, msg].slice(-200) }));
+
+export function AddTokenDialog({ cid, open, onClose, s, update }) {
+  const { L, N } = useL();
+  const { data: characters = [] } = useList(cid, "characters");
+  const { data: homebrew = [] } = useList(cid, "homebrew");
+  const monsters = useMemo(() => buildCompendium(homebrew).monsters, [homebrew]);
+  const [tab, setTab] = useState("characters");
+  const [q, setQ] = useState("");
+  const [custom, setCustom] = useState({ name: "", color: PALETTE[0], hp: 10, ac: 10 });
+  const add = (t) => {
+    const n = s.tokens.length, g = s.map.grid, same = s.tokens.filter((x) => x.ref === t.ref && t.ref).length;
+    update((p) => ({ tokens: [...p.tokens, { id: uid(), x: g * (1 + (n % 8)), y: g * (1 + Math.floor(n / 8)), size: 1, color: PALETTE[n % PALETTE.length], image: "", hidden: false, conditions: [], initBonus: 0, ...t, name: same ? `${t.name} ${same + 1}` : t.name }] }));
+    toast.success(t.name);
+  };
+  const t = q.trim().toLowerCase();
+  return (
+    <Modal open={open} onClose={onClose} title={L("Add token", "Aggiungi segnalino")} testid="token-dialog">
+      <div className="flex gap-2">{[["characters", L("Characters", "Personaggi")], ["monsters", L("Monsters", "Mostri")], ["custom", L("Custom", "Personalizzato")]].map(([k, l]) => <button key={k} onClick={() => setTab(k)} data-testid={`token-tab-${k}`} className={`chip normal-case ${tab === k ? "chip-on" : ""}`}>{l}</button>)}</div>
+      {tab === "characters" && <div className="space-y-1">
+        {!characters.length && <p className="text-sm text-muted-foreground">{L("No characters in this campaign yet.", "Nessun personaggio in questa campagna.")}</p>}
+        {characters.map((c) => { const d = derive(c); return <button key={c.id} data-testid={`token-char-${c.id}`} className="flex w-full justify-between rounded px-2 py-1.5 text-sm hover:bg-accent" onClick={() => add({ name: c.name, kind: "character", ref: c.id, image: c.portrait, hp: c.hp_current ?? d.hp, hp_max: d.hp, ac: d.ac, initBonus: d.init })}><span>{c.name}</span><span className="eyebrow">CA {d.ac} · PF {d.hp}</span></button>; })}
+      </div>}
+      {tab === "monsters" && <>
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search monsters…", "Cerca mostri…")} data-testid="token-monster-search" />
+        <div className="max-h-72 space-y-1 overflow-y-auto">{monsters.filter((m) => !t || m.n.some((n) => n.toLowerCase().includes(t))).map((m) => (
+          <button key={m.key} data-testid={`token-monster-${m.id}`} className="flex w-full justify-between rounded px-2 py-1.5 text-sm hover:bg-accent"
+            onClick={() => add({ name: N(m.n), kind: "monster", ref: m.key, hp: m.hp, hp_max: m.hp, ac: m.ac, initBonus: mod(m.abilities[1]), size: /Huge/.test(m.sub) ? 3 : /Large/.test(m.sub) ? 2 : 1, color: "#ef4444" })}>
+            <span>{N(m.n)}{m.homebrew && <span className="chip chip-on ml-2">HB</span>}</span><span className="eyebrow">{m.facet} · CA {m.ac} · PF {m.hp}</span></button>))}</div>
+      </>}
+      {tab === "custom" && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (custom.name.trim()) add({ name: custom.name.trim(), kind: "custom", ref: "", hp: custom.hp, hp_max: custom.hp, ac: custom.ac, color: custom.color }); }}>
+        <Field label={L("Name", "Nome")}><Input required value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} data-testid="token-custom-name" /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="PF"><Input type="number" min={0} value={custom.hp} onChange={(e) => setCustom({ ...custom, hp: Number(e.target.value) || 0 })} data-testid="token-custom-hp" /></Field>
+          <Field label="CA"><Input type="number" value={custom.ac} onChange={(e) => setCustom({ ...custom, ac: Number(e.target.value) || 0 })} data-testid="token-custom-ac" /></Field>
+        </div>
+        <Swatches value={custom.color} onChange={(color) => setCustom({ ...custom, color })} testid="token-custom-color" />
+        <Button type="submit" data-testid="token-custom-add">{L("Add", "Aggiungi")}</Button>
+      </form>}
+    </Modal>
+  );
+}
+
+export function SelectionPanel({ s, update, selected, setSelected }) {
+  const { L, N } = useL();
+  if (!selected) return null;
+  const key = { token: "tokens", prop: "props", area: "areas" }[selected.kind];
+  const item = s[key].find((x) => x.id === selected.id);
+  if (!item) return null;
+  const patch = (p) => update((prev) => ({ [key]: prev[key].map((x) => (x.id === item.id ? { ...x, ...p } : x)) }));
+  const remove = () => { update((prev) => ({ [key]: prev[key].filter((x) => x.id !== item.id), initiative: prev.initiative.filter((i) => i.tokenId !== item.id) })); setSelected(null); };
+  return (
+    <div className="absolute bottom-3 left-3 w-72 space-y-3 rounded-lg border bg-card/95 p-3 shadow-xl backdrop-blur" data-testid="selection-panel">
+      <div className="flex items-center justify-between"><span className="eyebrow text-amber-400">{L("Selection", "Selezione")}</span><div className="flex gap-1">
+        <button onClick={remove} data-testid="selection-delete" aria-label="delete"><Trash2 className="h-4 w-4 text-red-400" /></button>
+        <button onClick={() => setSelected(null)} aria-label="close"><X className="h-4 w-4" /></button></div></div>
+      {selected.kind === "token" && <>
+        <Input className="h-8" value={item.name} onChange={(e) => patch({ name: e.target.value })} data-testid="selection-name" />
+        <div className="flex items-center gap-2 text-sm">
+          <span className="eyebrow">PF</span>
+          <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => patch({ hp: Math.max(0, item.hp - 1) })} data-testid="selection-hp-minus">−</Button>
+          <Input type="number" className="h-7 w-16" value={item.hp} onChange={(e) => patch({ hp: Number(e.target.value) || 0 })} data-testid="selection-hp" />
+          <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => patch({ hp: item.hp + 1 })} data-testid="selection-hp-plus">+</Button>
+          <span className="text-muted-foreground">/ {item.hp_max}</span><span className="chip ml-auto">CA {item.ac}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <select className="sel h-8 w-24" value={item.size} onChange={(e) => patch({ size: Number(e.target.value) })} data-testid="selection-size">{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}×{n}</option>)}</select>
+          <Button size="sm" variant={item.hidden ? "default" : "outline"} onClick={() => patch({ hidden: !item.hidden })} data-testid="selection-hidden">{item.hidden ? <EyeOff className="mr-1 h-4 w-4" /> : <Eye className="mr-1 h-4 w-4" />}{item.hidden ? L("Hidden", "Nascosto") : L("Visible", "Visibile")}</Button>
+          <Swatches value={item.color} onChange={(color) => patch({ color })} />
+        </div>
+        <div className="flex flex-wrap gap-1" data-testid="selection-conditions">{CONDITIONS.map((c) => { const on = item.conditions.includes(N(c.n)) || item.conditions.includes(c.id); return (
+          <button key={c.id} title={c.desc} data-testid={`condition-${c.id}`} className={`chip normal-case ${on ? "chip-on" : ""}`}
+            onClick={() => patch({ conditions: on ? item.conditions.filter((x) => x !== c.id && x !== N(c.n)) : [...item.conditions, c.id] })}>{N(c.n)}</button>); })}</div>
+      </>}
+      {selected.kind === "prop" && <Field label={L("Width", "Larghezza")}><input type="range" min={20} max={1200} value={item.w} className="w-full accent-amber-500" data-testid="selection-prop-size" onChange={(e) => { const w = Number(e.target.value); patch({ w, h: (w * item.h) / item.w }); }} /></Field>}
+      {selected.kind === "area" && <>
+        <Field label={L("Size (squares)", "Dimensione (quadretti)")}><Input type="number" min={1} max={40} className="h-8" value={item.size} onChange={(e) => patch({ size: Math.max(1, Number(e.target.value) || 1) })} data-testid="selection-area-size" /></Field>
+        {(item.shape === "cone" || item.shape === "line") && <Field label={L("Rotation", "Rotazione")}><input type="range" min={0} max={359} step={15} value={item.rot || 0} className="w-full accent-amber-500" onChange={(e) => patch({ rot: Number(e.target.value) })} data-testid="selection-area-rot" /></Field>}
+      </>}
+    </div>
+  );
+}
+
+export function InitiativePanel({ s, update }) {
+  const { L } = useL();
+  const order = [...s.initiative].sort((a, b) => b.init - a.init);
+  const rollAll = () => update((p) => ({ initiative: [...p.initiative, ...p.tokens.filter((t) => !p.initiative.some((i) => i.tokenId === t.id)).map((t) => ({ id: uid(), tokenId: t.id, name: t.name, init: 1 + Math.floor(Math.random() * 20) + (t.initBonus || 0) }))] }));
+  const next = () => update((p) => (p.initiative.length ? (p.turn + 1 >= p.initiative.length ? { turn: 0, round: p.round + 1 } : { turn: p.turn + 1 }) : {}));
+  return (
+    <div className="space-y-3" data-testid="initiative-panel">
+      <div className="flex items-center justify-between"><span className="font-mono text-sm">{L("Round", "Round")} <b className="text-amber-300" data-testid="round-number">{s.round}</b></span>
+        <div className="flex gap-1"><Button size="sm" variant="secondary" onClick={rollAll} data-testid="initiative-roll">{L("Roll all", "Tira per tutti")}</Button><Button size="sm" onClick={next} data-testid="initiative-next"><ChevronRight className="h-4 w-4" /></Button></div></div>
+      {!order.length && <p className="text-sm text-muted-foreground">{L("Add tokens, then roll initiative.", "Aggiungi i segnalini, poi tira l'iniziativa.")}</p>}
+      <ol className="space-y-1" data-testid="initiative-list">{order.map((i, idx) => (
+        <li key={i.id} data-testid={`initiative-${idx}`} className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm ${idx === s.turn ? "border-amber-500/70 bg-amber-500/10" : ""}`}>
+          <Input type="number" className="h-7 w-14 font-mono" value={i.init} onChange={(e) => update((p) => ({ initiative: p.initiative.map((x) => (x.id === i.id ? { ...x, init: Number(e.target.value) || 0 } : x)) }))} />
+          <span className="flex-1 truncate">{s.tokens.find((t) => t.id === i.tokenId)?.name || i.name}</span>
+          <button onClick={() => update((p) => ({ initiative: p.initiative.filter((x) => x.id !== i.id) }))} aria-label="remove"><X className="h-4 w-4 text-muted-foreground" /></button>
+        </li>))}</ol>
+      {order.length > 0 && <Button size="sm" variant="ghost" onClick={() => update({ initiative: [], turn: 0, round: 1 })} data-testid="initiative-clear">{L("End combat", "Fine combattimento")}</Button>}
+    </div>
+  );
+}
+
+export function DicePanel({ update }) {
+  const { L } = useL();
+  const [expr, setExpr] = useState("1d20");
+  const [mode, setMode] = useState("normal");
+  const [last, setLast] = useState(null);
+  const roll = (e) => { const r = rollDice(e, mode); if (!r) return toast.error(L("Invalid dice formula", "Formula dei dadi non valida")); setLast(r); pushChat(update, makeMsg("DM", "", r)); };
+  return (
+    <div className="space-y-4" data-testid="dice-panel">
+      <div className="flex gap-1">{[["normal", L("Normal", "Normale")], ["adv", L("Advantage", "Vantaggio")], ["dis", L("Disadvantage", "Svantaggio")]].map(([k, l]) => <button key={k} onClick={() => setMode(k)} data-testid={`dice-mode-${k}`} className={`chip flex-1 justify-center normal-case ${mode === k ? "chip-on" : ""}`}>{l}</button>)}</div>
+      <div className="grid grid-cols-4 gap-2">{[4, 6, 8, 10, 12, 20, 100].map((d) => <Button key={d} variant="outline" className="font-mono" onClick={() => roll(`1d${d}`)} data-testid={`dice-d${d}`}>d{d}</Button>)}</div>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); roll(expr); }}>
+        <Input className="font-mono" value={expr} onChange={(e) => setExpr(e.target.value)} placeholder="2d6+3" data-testid="dice-expr" /><Button type="submit" data-testid="dice-roll">{L("Roll", "Tira")}</Button>
+      </form>
+      {last && <div className={`rounded-lg border p-4 text-center ${last.crit ? "border-emerald-500/60" : last.fumble ? "border-red-500/60" : ""}`}>
+        <div className="font-mono text-4xl text-amber-200" data-testid="dice-total">{last.total}</div><div className="mt-1 font-mono text-xs text-muted-foreground" data-testid="dice-detail">{last.detail}</div>
+        {last.crit && <div className="eyebrow mt-1 text-emerald-400">{L("Critical!", "Critico!")}</div>}{last.fumble && <div className="eyebrow mt-1 text-red-400">{L("Natural 1", "1 naturale")}</div>}
+      </div>}
+    </div>
+  );
+}
+
+export function ChatPanel({ s, update }) {
+  const { L } = useL();
+  const [text, setText] = useState("");
+  const send = (e) => {
+    e.preventDefault();
+    const t = text.trim(); if (!t) return;
+    const m = t.match(/^\/(?:r|roll)\s+(.+)$/i);
+    if (m) { const r = rollDice(m[1]); if (!r) return toast.error(L("Invalid dice formula", "Formula dei dadi non valida")); pushChat(update, makeMsg("DM", "", r)); }
+    else pushChat(update, makeMsg("DM", t));
+    setText("");
+  };
+  return (
+    <div className="flex h-full flex-col" data-testid="chat-panel">
+      <div className="flex-1 space-y-2 overflow-y-auto pb-2" data-testid="chat-list">
+        {!s.chat.length && <p className="text-sm text-muted-foreground">{L("Notes and rolls appear here. Type /r 2d6+3 to roll.", "Qui compaiono note e tiri. Scrivi /r 2d6+3 per tirare.")}</p>}
+        {s.chat.map((m) => (
+          <div key={m.id} className="rounded-md border bg-background/50 px-3 py-2 text-sm">
+            <div className="eyebrow">{m.who} · {new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
+            {m.roll ? <div className="font-mono"><span className="text-muted-foreground">{m.roll.detail}</span> = <b className={m.roll.crit ? "text-emerald-400" : m.roll.fumble ? "text-red-400" : "text-amber-300"}>{m.roll.total}</b></div> : <p className="whitespace-pre-wrap">{m.text}</p>}
+          </div>))}
+      </div>
+      <form className="flex gap-2 border-t pt-2" onSubmit={send}><Input value={text} onChange={(e) => setText(e.target.value)} placeholder={L("Message or /r 1d20+5", "Messaggio o /r 1d20+5")} data-testid="chat-input" /><Button type="submit" size="sm" data-testid="chat-send">{L("Send", "Invia")}</Button></form>
+    </div>
+  );
+}
+
+function sfx(kind) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)(), t = ctx.currentTime;
+  const tone = (type, f1, f2, dur, vol = 0.25) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + dur); };
+  const noise = (dur, type, freq, vol = 0.5) => { const b = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); src.buffer = b; f.type = type; f.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); src.connect(f).connect(g).connect(ctx.destination); src.start(t); };
+  ({ sword: () => { noise(0.25, "highpass", 3000, 0.4); tone("triangle", 2200, 900, 0.4); }, thunder: () => noise(2.5, "lowpass", 180, 0.9), bell: () => { tone("sine", 660, 655, 2.2); tone("sine", 1320, 1310, 1.4, 0.1); },
+    horn: () => tone("sawtooth", 175, 165, 1.6, 0.2), magic: () => { tone("sine", 400, 1800, 0.8); tone("triangle", 800, 2600, 0.8, 0.1); }, door: () => { tone("square", 95, 45, 0.5, 0.2); noise(0.3, "lowpass", 400, 0.5); } })[kind]();
+  setTimeout(() => ctx.close(), 3500);
+}
+const ytId = (url) => (url.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/) || [])[1];
+
+export function AudioPanel({ s, update }) {
+  const { L } = useL();
+  const [yt, setYt] = useState("");
+  const [playing, setPlaying] = useState(null);
+  const addYt = (e) => { e.preventDefault(); const id = ytId(yt); if (!id) return toast.error(L("Not a valid YouTube link", "Link YouTube non valido")); update((p) => ({ tracks: [...p.tracks, { id: uid(), kind: "youtube", name: `YouTube ${id}`, url: id }] })); setYt(""); };
+  return (
+    <div className="space-y-4" data-testid="audio-panel">
+      <div><div className="eyebrow mb-2">{L("Quick effects", "Effetti rapidi")}</div>
+        <div className="grid grid-cols-3 gap-2">{[["sword", L("Sword", "Spada")], ["thunder", L("Thunder", "Tuono")], ["bell", L("Bell", "Campana")], ["horn", L("Horn", "Corno")], ["magic", L("Magic", "Magia")], ["door", L("Door", "Porta")]].map(([k, l]) => <Button key={k} size="sm" variant="outline" onClick={() => sfx(k)} data-testid={`sfx-${k}`}>{l}</Button>)}</div></div>
+      <div className="space-y-2"><div className="eyebrow">{L("Soundtrack", "Colonna sonora")}</div>
+        <UploadButton accept="audio/*" testid="audio-upload" onUploaded={(f) => update((p) => ({ tracks: [...p.tracks, { id: uid(), kind: "file", name: f.name, url: f.url }] }))}>{L("Upload audio file", "Carica file audio")}</UploadButton>
+        <form className="flex gap-2" onSubmit={addYt}><Input value={yt} onChange={(e) => setYt(e.target.value)} placeholder={L("YouTube link", "Link YouTube")} data-testid="youtube-input" /><Button size="sm" type="submit" data-testid="youtube-add">+</Button></form>
+      </div>
+      {!s.tracks.length && <p className="text-sm text-muted-foreground">{L("No tracks yet.", "Ancora nessuna traccia.")}</p>}
+      <ul className="space-y-2" data-testid="track-list">{s.tracks.map((t) => (
+        <li key={t.id} className="rounded-md border bg-background/50 p-2" data-testid={`track-${t.id}`}>
+          <div className="mb-1 flex items-center gap-2 text-sm"><span className="flex-1 truncate">{t.name}</span>
+            {t.kind === "youtube" && <button onClick={() => setPlaying(playing === t.id ? null : t.id)} data-testid={`track-play-${t.id}`} aria-label="play"><Play className={`h-4 w-4 ${playing === t.id ? "text-amber-400" : ""}`} /></button>}
+            <button onClick={() => update((p) => ({ tracks: p.tracks.filter((x) => x.id !== t.id) }))} data-testid={`track-remove-${t.id}`} aria-label="remove"><X className="h-4 w-4 text-muted-foreground" /></button></div>
+          {t.kind === "file" && <audio controls loop src={fileUrl(t.url)} className="h-8 w-full" />}
+          {t.kind === "youtube" && playing === t.id && <iframe title={t.name} className="aspect-video w-full rounded" allow="autoplay; encrypted-media" src={`https://www.youtube.com/embed/${t.url}?autoplay=1&loop=1&playlist=${t.url}`} />}
+        </li>))}</ul>
+    </div>
+  );
+}
+
+export function MapPanel({ s, update, setHandout }) {
+  const { L } = useL();
+  const map = s.map, setMap = (p) => update((prev) => ({ map: { ...prev.map, ...p } }));
+  const num = (k, min, max) => <Input type="number" className="h-8" min={min} max={max} value={map[k]} onChange={(e) => setMap({ [k]: Math.max(min, Math.min(max, Number(e.target.value) || min)) })} data-testid={`map-${k}`} />;
+  return (
+    <div className="space-y-5" data-testid="map-panel">
+      <div className="space-y-2"><div className="eyebrow">{L("Battlemap", "Mappa tattica")}</div>
+        <div className="flex gap-2">
+          <UploadButton testid="map-upload" onUploaded={async (f) => { const [w, h] = await imageDims(f.url); setMap({ image: f.url, rows: Math.max(1, Math.round((map.cols * h) / w)) }); }}>{L("Upload image", "Carica immagine")}</UploadButton>
+          {map.image && <Button size="sm" variant="ghost" onClick={() => setMap({ image: "" })} data-testid="map-remove-image">{L("Remove", "Rimuovi")}</Button>}
+        </div>
+        <div className="grid grid-cols-3 gap-2"><Field label={L("Columns", "Colonne")}>{num("cols", 5, 100)}</Field><Field label={L("Rows", "Righe")}>{num("rows", 5, 100)}</Field><Field label="px">{num("grid", 20, 120)}</Field></div>
+        <div className="flex items-center gap-3 text-sm">
+          <label className="flex items-center gap-2"><input type="checkbox" className="accent-amber-500" checked={map.showGrid} onChange={(e) => setMap({ showGrid: e.target.checked })} data-testid="map-show-grid" />{L("Grid", "Griglia")}</label>
+          <input type="color" value={map.gridColor} onChange={(e) => setMap({ gridColor: e.target.value })} data-testid="map-grid-color" title={L("Grid colour", "Colore griglia")} />
+          <input type="color" value={map.bg} onChange={(e) => setMap({ bg: e.target.value })} data-testid="map-bg-color" title={L("Background", "Sfondo")} />
+        </div></div>
+      <div className="space-y-2"><div className="eyebrow">{L("Atmosphere", "Atmosfera")}</div>
+        <div className="flex flex-wrap gap-1">{[["none", L("None", "Nessuno")], ["rain", L("Rain", "Pioggia")], ["snow", L("Snow", "Neve")], ["fog", L("Mist", "Foschia")], ["embers", L("Embers", "Braci")]].map(([k, l]) => <button key={k} onClick={() => update({ weather: k })} data-testid={`weather-${k}`} className={`chip normal-case ${s.weather === k ? "chip-on" : ""}`}>{l}</button>)}</div></div>
+      <div className="space-y-2"><div className="eyebrow">{L("Fog of war", "Nebbia di guerra")}</div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant={s.fog_enabled ? "default" : "outline"} onClick={() => update({ fog_enabled: !s.fog_enabled })} data-testid="fog-toggle">{s.fog_enabled ? L("On", "Attiva") : L("Off", "Spenta")}</Button>
+          <Button size="sm" variant="secondary" data-testid="fog-cover-all" onClick={() => update((p) => ({ fog_enabled: true, fog: Array.from({ length: p.map.cols * p.map.rows }, (_, i) => `${i % p.map.cols},${Math.floor(i / p.map.cols)}`) }))}>{L("Cover all", "Copri tutto")}</Button>
+          <Button size="sm" variant="secondary" data-testid="fog-reveal-all" onClick={() => update({ fog: [] })}>{L("Reveal all", "Rivela tutto")}</Button>
+        </div></div>
+      <div className="space-y-2"><div className="eyebrow">{L("Map objects", "Oggetti sulla mappa")}</div>
+        <div className="flex flex-wrap gap-2">
+          <UploadButton testid="prop-upload" onUploaded={async (f) => { const [w, h] = await imageDims(f.url); const pw = map.grid * 3; update((p) => ({ props: [...p.props, { id: uid(), image: f.url, x: map.grid, y: map.grid, w: pw, h: (pw * h) / w }] })); }}>{L("Add image", "Aggiungi immagine")}</UploadButton>
+          <Button size="sm" variant="ghost" onClick={() => update({ drawings: [] })} data-testid="clear-drawings">{L("Clear drawings", "Cancella disegni")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => update({ areas: [] })} data-testid="clear-areas">{L("Clear areas", "Cancella aree")}</Button>
+        </div></div>
+      <div className="space-y-2"><div className="eyebrow">Handout</div>
+        <UploadButton testid="handout-upload" onUploaded={(f) => update((p) => ({ handouts: [...p.handouts, { id: uid(), name: f.name, image: f.url }] }))}>{L("Upload handout", "Carica handout")}</UploadButton>
+        <ul className="space-y-1" data-testid="handout-list">{s.handouts.map((h) => (
+          <li key={h.id} className="flex items-center gap-2 text-sm"><img src={fileUrl(h.image)} alt="" className="h-8 w-8 rounded border object-cover" /><span className="flex-1 truncate">{h.name}</span>
+            <Button size="sm" variant="secondary" onClick={() => setHandout(h)} data-testid={`handout-show-${h.id}`}>{L("Show", "Mostra")}</Button>
+            <button onClick={() => update((p) => ({ handouts: p.handouts.filter((x) => x.id !== h.id) }))} data-testid={`handout-remove-${h.id}`} aria-label="remove"><X className="h-4 w-4 text-muted-foreground" /></button></li>))}</ul></div>
+    </div>
+  );
+}

@@ -1,0 +1,121 @@
+{
+  "theme": {
+    "direction": "Rollcamp Style (https://rollcamp.com/it) - Dark slate luxury tactical fantasy VTT",
+    "mode": "dark",
+    "personality": "Dark obsidian slate (#0B0F15 / #121824) with warm amber gold accents (#D97706 / #F59E0B / #FDE68A), crisp 1px borders (#1F2937), crystal glass panels, and tactile typography. Clean, modern, distraction-free tabletop precision.",
+    "color_palette_tokens": {
+      "root_variables": {
+        "--background": "222 47% 6%",
+        "--foreground": "210 20% 98%",
+        "--card": "220 38% 10%",
+        "--card-foreground": "210 20% 98%",
+        "--popover": "220 38% 10%",
+        "--popover-foreground": "210 20% 98%",
+        "--primary": "38 92% 50%",
+        "--primary-foreground": "222 47% 6%",
+        "--secondary": "217 33% 17%",
+        "--secondary-foreground": "210 20% 98%",
+        "--muted": "217 33% 14%",
+        "--muted-foreground": "215 16% 62%",
+        "--accent": "217 33% 18%",
+        "--accent-foreground": "38 92% 50%",
+        "--destructive": "0 72% 51%",
+        "--destructive-foreground": "210 20% 98%",
+        "--border": "217 28% 18%",
+        "--input": "217 28% 18%",
+        "--ring": "38 92% 50%",
+        "--radius": "0.5rem"
+      },
+      "custom_hex_references": {
+        "bg_main": "#090D14",
+        "bg_surface": "#0F1622",
+        "bg_surface_elevated": "#151F30",
+        "bg_surface_highlight": "#1E2B42",
+        "border_subtle": "#1E293B",
+        "border_gold": "#D97706",
+        "gold_accent": "#F59E0B",
+        "gold_glow": "rgba(245, 158, 11, 0.15)",
+        "crimson_accent": "#EF4444",
+        "emerald_accent": "#10B981",
+        "text_primary": "#F8FAFC",
+        "text_secondary": "#94A3B8",
+        "text_muted": "#64748B"
+      }
+    }
+  },
+  "typography": {
+    "font_family_recommendation": {
+      "headings": "Cinzel, Cormorant Garamond, serif",
+      "body": "Outfit, Plus Jakarta Sans, system-ui, sans-serif",
+      "stats_and_dice": "JetBrains Mono, Menlo, monospace"
+    },
+    "google_fonts_url": "https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@300;400;500;600;700&display=swap",
+    "text_hierarchy": {
+      "h1": "text-3xl sm:text-4xl lg:text-5xl font-serif font-bold tracking-tight text-amber-100",
+      "h2": "text-2xl sm:text-3xl font-serif font-semibold text-slate-100",
+      "h3": "text-xl sm:text-2xl font-sans font-semibold text-slate-200",
+      "h4": "text-base sm:text-lg font-sans font-medium text-slate-300",
+      "body": "text-sm sm:text-base font-sans text-slate-300 leading-relaxed",
+      "caption": "text-xs font-mono uppercase tracking-wider text-slate-400",
+      "badge": "text-[11px] font-mono uppercase px-2 py-0.5 rounded border"
+    }
+  },
+  "layout_and_architecture": {
+    "campaign_first_structure": {
+      "rule": "Campaign creation is the mandatory entry point. The app starts clean with NO mock/sample data.",
+      "first_screen": "Campaign Landing view: if no campaigns exist, display an atmospheric Rollcamp-style onboarding card 'Create your first Campaign' with language toggle (IT/EN).",
+      "inside_campaign": "Once a campaign is selected or created, enter the Campaign Command Center with persistent sidebar navigation."
+    },
+    "sidebar_navigation": {
+      "items": [
+        { "id": "dashboard", "label_it": "Panoramica", "label_en": "Overview", "icon": "Compass" },
+        { "id": "characters", "label_it": "Personaggi", "label_en": "Characters", "icon": "Users" },
+        { "id": "vtt", "label_it": "Tavolo Virtuale", "label_en": "Virtual Tabletop", "icon": "Dices" },
+        { "id": "world", "label_it": "World Codex", "label_en": "World Codex", "icon": "BookOpen" },
+        { "id": "map", "label_it": "Mappa & Spilli", "label_en": "World Map", "icon": "MapPin" },
+        { "id": "timeline", "label_it": "Cronologia", "label_en": "Timeline", "icon": "History" },
+        { "id": "graph", "label_it": "Relazioni", "label_en": "Relationships", "icon": "Network" },
+        { "id": "compendium", "label_it": "Compendio 2024", "label_en": "Compendium", "icon": "Library" },
+        { "id": "homebrew", "label_it": "Homebrew Creator", "label_en": "Homebrew", "icon": "Sparkles" }
+      ]
+    },
+    "vtt_layout": {
+      "structure": "Single-screen immersive virtual tabletop without outer scrolling.",
+      "left_rail": "Tactical vertical tool rail (Select/Pan, Grid toggle, Fog of War brush, Freehand draw, Spell AOE measurement circles/cones, Weather effects, Ping tool, Handouts).",
+      "center_canvas": "Full-bleed battlemap grid with interactive draggable tokens, HP bar, condition markers, and zoom/pan controls.",
+      "right_panel": "Tabbed Rollcamp action drawer: Initiative Tracker (with active turn highlight), 3D/Canvas Dice Roller, Chat & Combat Log (@compendium lookup support), and Ambient Soundtrack audio player."
+    },
+    "compendium_layout": {
+      "rule": "NO section images in the compendium (respecting user explicit choice 'Non lo voglio più'). Use clean typographic tabs, iconography, quick badge chips, and detail sliding sheets."
+    }
+  },
+  "empty_states_strategy": {
+    "priority": "CRITICAL - App starts clean with zero sample data.",
+    "aesthetic": "Subtle dashed amber/slate borders, centered elegant icon, evocative fantasy call to action in chosen language, single clear primary button.",
+    "cases": [
+      { "module": "campaigns", "title_it": "Nessuna campagna attiva", "desc_it": "Crea la tua prima campagna per iniziare a gestire eroi, mappe e storie nel tuo mondo." },
+      { "module": "characters", "title_it": "Nessun personaggio creato", "desc_it": "Forgia il tuo primo avventuriero con la procedura guidata D&D 2024." },
+      { "module": "world_codex", "title_it": "Il Codex è ancora intonso", "desc_it": "Aggiungi voci per fazioni, divinità, leggende o regni per dare forma alla tua ambientazione." },
+      { "module": "maps", "title_it": "Nessuna mappa caricata", "desc_it": "Carica una pergamena o mappa tattica e posiziona i primi punti d'interesse." },
+      { "module": "timeline", "title_it": "La linea temporale attende gli eventi", "desc_it": "Registra le ere antiche o le battaglie della campagna." }
+    ]
+  },
+  "image_urls": {
+    "map_background": "https://images.unsplash.com/photo-1520299607509-dcd935f9a839?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzN8MHwxfHNlYXJjaHwxfHxhbmNpZW50JTIwbWFwJTIwcGFyY2htZW50fGVufDB8fHx8MTc5NjM3NzgwM3ww&ixlib=rb-4.1.0&q=85",
+    "battlemap_sample": "https://images.unsplash.com/photo-1567910640027-4029c4d8e9e0?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzN8MHwxfHNlYXJjaHw0fHxhbmNpZW50JTIwbWFwJTIwcGFyY2htZW50fGVufDB8fHx8MTc5NjM3NzgwM3ww&ixlib=rb-4.1.0&q=85",
+    "campaign_placeholder": "https://images.unsplash.com/photo-1711319551836-f7ca9764a898?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTN8MHwxfHNlYXJjaHwxfHxmYW50YXN5JTIwbGFuZHNjYXBlJTIwcGFpbnRpbmd8ZW58MHx8fHwxNzk2Mzc3Nzk5fDA&ixlib=rb-4.1.0&q=85"
+  },
+  "testing_and_accessibility": {
+    "data_testid_rule": "Every button, tab, input, modal trigger, token, and card must include unique kebab-case data-testid (e.g. data-testid='create-campaign-button', data-testid='lang-switch-toggle', data-testid='vtt-dice-roller').",
+    "contrast": "Text is minimum 4.5:1 ratio against slate 950 surfaces; interactive active states use amber-500 (#F59E0B) with high contrast text.",
+    "aria_labels": "All icon-only buttons (VTT tool rail, audio mute, dice quick roll) have explicit aria-label and title tooltip."
+  },
+  "component_guidance_for_main_agent": {
+    "file_type": "Pure JavaScript React (.js / .jsx), NOT TypeScript (.tsx)",
+    "language_switch": "Context or Hook supporting 'it' (Italian) and 'en' (English) with instant reactive switching across all navigation, modals, compendium, sheets, and tooltips.",
+    "character_creator_wizard": "Step-by-step wizard (1: Basics & Species, 2: Class [12 D&D 2024 classes], 3: Abilities [Standard Array/Point Buy], 4: Background & Equipment, 5: Spells & Feats, 6: Live Sheet Preview & Portrait Upload).",
+    "vtt_canvas": "HTML5 Canvas or SVG interactive viewport with pan/zoom, grid overlay (configurable cell size), draggable token avatars, fog of war layer, AOE blast circles, and dice roll integration.",
+    "world_hub": "World Anvil-style Codex with multi-category entries (Location, NPC, Faction, Lore, Quest), rich markdown/html viewer, interactive Leaflet/Canvas pin map, timeline viewer, and node relationship canvas.",
+    "compendium": "D&D 2024 SRD compendium with Spells, Magic Items, Monsters, Equipment, Feats, Conditions, Species, Classes. Filterable, searchable, text-rich, WITHOUT decorative section banners/images as explicitly requested."
+  }
+}

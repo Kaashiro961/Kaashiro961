@@ -1,0 +1,134 @@
+import { useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { Minus, Pencil, Plus, Shield, X } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ItemDetail } from "@/components/ItemDetail";
+import { DangerButton, Modal } from "@/components/common";
+import { Portrait } from "@/pages/Characters";
+import { ABILITIES } from "@/data/rules";
+import { uid, useDoc, useList, useMutate } from "@/lib/api";
+import { derive, fmt } from "@/lib/charcalc";
+import { buildCompendium } from "@/lib/compendium";
+import { rollDice } from "@/lib/dice";
+import { useL } from "@/lib/i18n";
+
+const Box = ({ title, children, right }) => <section className="panel p-5"><div className="mb-3 flex items-center justify-between"><h3 className="eyebrow text-amber-400/90">{title}</h3>{right}</div>{children}</section>;
+
+export default function CharacterSheet() {
+  const { cid, id } = useParams();
+  const { L, N } = useL();
+  const nav = useNavigate();
+  const { data: ch, isError } = useDoc("characters", id);
+  const { data: homebrew = [] } = useList(cid, "homebrew");
+  const m = useMutate("characters", cid);
+  const [detail, setDetail] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [q, setQ] = useState("");
+  const comp = useMemo(() => buildCompendium(homebrew), [homebrew]);
+  const byName = useMemo(() => Object.fromEntries([...comp.equipment, ...comp.magic].map((i) => [i.n[0], i])), [comp]);
+  if (isError) return <p className="text-muted-foreground" data-testid="character-missing">{L("Character not found.", "Personaggio non trovato.")}</p>;
+  if (!ch) return null;
+  const d = derive(ch);
+  const save = (patch) => m.update.mutate({ ...ch, ...patch });
+  const hp = ch.hp_current ?? d.hp;
+  const roll = (label, bonus) => { const r = rollDice(`1d20${fmt(bonus)}`); toast(`${label}: ${r.total}`, { description: r.detail }); };
+  const lookup = (section, name) => comp[section].find((i) => i.id === name);
+  const setInv = (inventory) => save({ inventory });
+  const t = q.trim().toLowerCase();
+  const addable = [...comp.equipment, ...comp.magic].filter((i) => !t || i.n.some((n) => n.toLowerCase().includes(t))).slice(0, 60);
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5" data-testid="character-sheet">
+      <div className="panel flex flex-wrap items-center gap-5 p-6">
+        <Portrait src={ch.portrait} name={ch.name} className="h-24 w-24" />
+        <div className="min-w-0 flex-1">
+          <div className="eyebrow text-amber-500/80">{L("Level", "Livello")} {ch.level}{ch.alignment ? ` · ${ch.alignment}` : ""}</div>
+          <h1 className="text-3xl text-amber-50" data-testid="sheet-name">{ch.name}</h1>
+          <p className="text-sm text-muted-foreground">{d.sp ? N(d.sp.n) : ""}{ch.lineage ? ` (${ch.lineage})` : ""} · {d.cls ? N(d.cls.n) : ""}{ch.subclass ? ` — ${ch.subclass}` : ""}{d.bg ? ` · ${N(d.bg.n)}` : ""}</p>
+        </div>
+        <div className="flex gap-2">
+          <Button asChild variant="secondary" size="sm" data-testid="sheet-edit"><Link to="edit"><Pencil className="mr-1 h-4 w-4" />{L("Edit", "Modifica")}</Link></Button>
+          <DangerButton testid="sheet-delete" onConfirm={() => m.remove.mutateAsync(id).then(() => nav(`/c/${cid}/characters`))}>{L("Delete", "Elimina")}</DangerButton>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="panel flex items-center justify-center gap-2 p-4"><Shield className="h-5 w-5 text-amber-400" /><div><div className="eyebrow">CA</div><div className="font-mono text-2xl" data-testid="sheet-ac">{d.ac}</div></div></div>
+        <div className="panel p-4 text-center sm:col-span-2">
+          <div className="eyebrow">{L("Hit points", "Punti ferita")}</div>
+          <div className="mt-1 flex items-center justify-center gap-3">
+            <Button size="icon" variant="outline" onClick={() => save({ hp_current: Math.max(0, hp - 1) })} data-testid="hp-minus"><Minus className="h-4 w-4" /></Button>
+            <span className="font-mono text-2xl"><span data-testid="sheet-hp">{hp}</span><span className="text-muted-foreground"> / {d.hp}</span></span>
+            <Button size="icon" variant="outline" onClick={() => save({ hp_current: Math.min(d.hp, hp + 1) })} data-testid="hp-plus"><Plus className="h-4 w-4" /></Button>
+          </div>
+        </div>
+        {[[L("Initiative", "Iniziativa"), fmt(d.init), () => roll(L("Initiative", "Iniziativa"), d.init)], [L("Speed", "Velocità"), `${d.speed} m`], [L("Passive Perc.", "Perc. passiva"), d.passive]].map(([l, v, fn]) => (
+          <button key={l} onClick={fn} disabled={!fn} className="panel p-4 text-center enabled:hover:border-amber-500/50"><div className="eyebrow">{l}</div><div className="font-mono text-2xl">{v}</div></button>
+        ))}
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-3">
+        <Box title={`${L("Abilities & saves", "Caratteristiche e tiri salvezza")} · ${L("Prof.", "Comp.")} ${fmt(d.pb)}`}>
+          <div className="space-y-2">{ABILITIES.map(([k, en, it]) => { const sv = d.saves.find((s) => s.k === k); return (
+            <div key={k} className="flex items-center justify-between rounded-md border bg-background/50 px-3 py-2">
+              <button className="text-left hover:text-amber-300" onClick={() => roll(L(en, it), d.mods[k])} data-testid={`roll-ability-${k}`}><span className="text-sm">{L(en, it)}</span> <span className="font-mono text-xs text-muted-foreground">{d.scores[k]}</span> <span className="font-mono text-amber-400">{fmt(d.mods[k])}</span></button>
+              <button className={`chip ${sv.prof ? "chip-on" : ""}`} onClick={() => roll(`${L("Save", "TS")} ${L(en, it)}`, sv.bonus)} data-testid={`roll-save-${k}`}>{L("Save", "TS")} {fmt(sv.bonus)}</button>
+            </div>); })}</div>
+        </Box>
+        <Box title={L("Skills", "Abilità")}>
+          <div className="grid grid-cols-1 gap-1">{d.skills.map((s) => (
+            <button key={s.k} onClick={() => roll(N(s.n), s.bonus)} data-testid={`roll-skill-${s.k}`} className="flex items-center justify-between rounded px-2 py-1 text-sm hover:bg-accent">
+              <span className={s.prof ? "text-amber-200" : "text-muted-foreground"}>{s.prof ? "● " : "○ "}{N(s.n)}</span><span className="font-mono">{fmt(s.bonus)}</span>
+            </button>))}</div>
+        </Box>
+        <div className="space-y-5">
+          <Box title={L("Class features", "Privilegi di classe")}>
+            <ul className="space-y-1 text-sm">{d.features.map((f, i) => <li key={i} className="flex justify-between gap-2"><span>{f.name === "Subclass" && ch.subclass ? ch.subclass : f.name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></li>)}</ul>
+          </Box>
+          <Box title={L("Feats", "Talenti")}>
+            <div className="flex flex-wrap gap-1.5">{d.feats.map((f, i) => <button key={i} className="chip normal-case hover:text-amber-300" onClick={() => setDetail(lookup("feats", f))} data-testid={`sheet-feat-${f}`}>{lookup("feats", f) ? N(lookup("feats", f).n) : f}</button>)}{!d.feats.length && <span className="text-sm text-muted-foreground">—</span>}</div>
+            {d.sp && <p className="mt-3 text-xs text-muted-foreground"><b className="text-slate-300">{N(d.sp.n)}:</b> {d.sp.desc}</p>}
+          </Box>
+        </div>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Box title={L("Inventory", "Inventario")} right={<Button size="sm" variant="secondary" onClick={() => setAdding(true)} data-testid="inventory-add"><Plus className="mr-1 h-4 w-4" />{L("Add", "Aggiungi")}</Button>}>
+          <div className="mb-3 flex items-center gap-2 text-sm"><span className="eyebrow">{L("Gold", "Monete d'oro")}</span><Input type="number" className="h-8 w-28" defaultValue={ch.gold} onBlur={(e) => Number(e.target.value) !== ch.gold && save({ gold: Number(e.target.value) || 0 })} data-testid="gold-input" /></div>
+          <ul className="divide-y" data-testid="inventory-list">{ch.inventory.map((i) => { const ref = byName[i.name]; return (
+            <li key={i.id} className="flex items-center gap-2 py-2 text-sm" data-testid={`inv-${i.name}`}>
+              <button className="flex-1 text-left hover:text-amber-300" onClick={() => ref && setDetail(ref)}>{ref ? N(ref.n) : i.name}{ref?.homebrew && <span className="chip chip-on ml-2">HB</span>}</button>
+              <Input type="number" min={1} className="h-7 w-16" value={i.qty} onChange={(e) => setInv(ch.inventory.map((x) => (x.id === i.id ? { ...x, qty: Math.max(1, Number(e.target.value) || 1) } : x)))} />
+              <button className={`chip ${i.equipped ? "chip-on" : ""}`} onClick={() => setInv(ch.inventory.map((x) => (x.id === i.id ? { ...x, equipped: !x.equipped } : x)))} data-testid={`equip-${i.name}`}>{L("Equipped", "Equip.")}</button>
+              <button onClick={() => setInv(ch.inventory.filter((x) => x.id !== i.id))} aria-label="remove" data-testid={`inv-remove-${i.name}`}><X className="h-4 w-4 text-muted-foreground hover:text-red-400" /></button>
+            </li>); })}</ul>
+          {!ch.inventory.length && <p className="text-sm text-muted-foreground">{L("Empty pack.", "Zaino vuoto.")}</p>}
+        </Box>
+        <div className="space-y-5">
+          {d.spell && <Box title={`${L("Spells", "Incantesimi")} · CD ${d.spell.dc} · ${L("Attack", "Attacco")} ${fmt(d.spell.atk)}`}>
+            <div className="mb-3 flex flex-wrap gap-1.5">{d.spell.slots.pact ? <span className="chip chip-on">{L("Pact slots", "Slot del patto")}: {d.spell.slots.pact} × {L("level", "livello")} {d.spell.slots.level}</span> : d.spell.slots.list.map((n, i) => <span key={i} className="chip">{i + 1}° × {n}</span>)}</div>
+            <div className="flex flex-wrap gap-1.5">{[...ch.cantrips, ...ch.spells].map((s) => { const sp = lookup("spells", s); return <button key={s} className="chip normal-case hover:text-amber-300" onClick={() => setDetail(sp)} data-testid={`sheet-spell-${s}`}>{sp ? N(sp.n) : s}</button>; })}</div>
+          </Box>}
+          <Box title={L("Notes & story", "Note e storia")}>
+            {ch.appearance && <p className="mb-2 text-sm text-slate-300">{ch.appearance}</p>}
+            {ch.backstory && <p className="mb-3 whitespace-pre-line text-sm text-slate-300">{ch.backstory}</p>}
+            <Textarea rows={4} defaultValue={ch.notes} placeholder={L("Session notes…", "Appunti di sessione…")} onBlur={(e) => e.target.value !== ch.notes && save({ notes: e.target.value })} data-testid="sheet-notes" />
+          </Box>
+        </div>
+      </div>
+
+      <Modal open={!!detail} onClose={() => setDetail(null)} title={L("Details", "Dettagli")}>{detail && <ItemDetail item={detail} />}</Modal>
+      <Modal open={adding} onClose={() => setAdding(false)} title={L("Add to inventory", "Aggiungi all'inventario")} testid="inventory-dialog">
+        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search equipment and magic items…", "Cerca equipaggiamento e oggetti magici…")} data-testid="inventory-search" />
+        <div className="max-h-80 space-y-1 overflow-y-auto">{addable.map((i) => (
+          <button key={i.key} data-testid={`inventory-pick-${i.id}`} className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
+            onClick={() => { setInv([...ch.inventory, { id: uid(), name: i.n[0], qty: 1, equipped: false, ref: i.key }]); toast.success(N(i.n)); }}>
+            <span>{N(i.n)}{i.homebrew && <span className="chip chip-on ml-2">HB</span>}</span><span className="eyebrow">{i.sub}</span>
+          </button>))}</div>
+      </Modal>
+    </div>
+  );
+}
