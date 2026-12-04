@@ -50,3 +50,13 @@ Player dragging own token and master seeing it, handout shown to players, per-it
 ## Backlog (updated)
 - P1: Italian translation of SRD content; hide-at-creation checkbox for new timeline events; players' preview memberships do not carry over to the published app (they rejoin by link).
 - Low: disable campaign save when name empty; rename `token-monster-search` test id.
+
+## Implemented (2026-12-04, iteration 4)
+- Campaign `ruleset` (`dnd2024` | `investigator`), chosen at creation, changeable from Overview/edit dialog only while the campaign has no characters (server returns 409 otherwise).
+- Investigator creator (from the user's "Manuale dell'Investigatore"): 7 steps (concept, looks & species, class with investigative role, abilities, background & period gear A/B + Investigator kit, spells with magic-law warnings, guided backstory); 8 species, 15 backgrounds, 19 skills. Data in `frontend/src/data/investigator.js`; characters carry `extra.ruleset`.
+- Assumptions NOT in the handbook: History→Burocrazia, Nature→Ingegneria, Animal Handling→Conoscenza Strada in class/background lists; Criminologia added to classes that had Investigation or Medicine; period armour counts as the nearest standard armour (`ARMOR_AS`).
+- 3D dice (`@3d-dice/dice-box`, assets in `public/assets/dice-box`), style picker (6 materials, colour, on/off) saved per browser; used on sheet, tabletop dice tab and chat `/r`.
+- Fog of war drawn as one opaque shape in player view (no seams), hatched overlay in DM view.
+
+## Backlog (updated)
+- P2: other players do not see the 3D animation of someone else's roll (only the result in chat); no hide-at-creation for timeline events.
