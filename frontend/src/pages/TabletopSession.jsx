@@ -11,6 +11,7 @@ import { replayRoll } from "@/lib/dice3d";
 import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { CallStrip, useCall } from "@/components/vtt/VttCall";
 import { CastBar, CastPicker } from "@/components/vtt/VttCast";
+import { MonsterSheet } from "@/components/vtt/MonsterSheet";
 import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches, makeMsg } from "@/components/vtt/VttPanels";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
 import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
@@ -135,6 +136,8 @@ export default function TabletopSession() {
     lastSfx.current = id;
   }, [audio, tracks, sound]);
   useEffect(() => () => stopAll(), []);
+  const selId = selected?.kind === "token" ? selected.id : "";
+  useEffect(() => { if (selId && master && latest.current?.tokens.find((t) => t.id === selId)?.kind === "monster") setTab("sheet"); }, [selId, master]);
   useEffect(() => () => { if (timer.current) flush(); qc.invalidateQueries({ queryKey: ["sessions", "list"] }); }, [flush, qc]);
 
   if (isError) return <p className="p-8 text-muted-foreground" data-testid="session-missing">{L("Scene not found.", "Scena non trovata.")}</p>;
@@ -142,7 +145,8 @@ export default function TabletopSession() {
   const shown = player ? s.handouts[0] && s.handouts[0].id !== dismissed && s.handouts[0] : handout;
   const closeHandout = () => { if (player) setDismissed(s.handouts[0]?.id || ""); else { setHandout(null); update({ shown_handout: "" }); } };
   const tools = [["select", MousePointer2, L("Select & move", "Seleziona e sposta")], ["pan", Hand, L("Pan", "Sposta la vista")], ["measure", Ruler, L("Measure", "Misura")], ["draw", Pencil, L("Draw", "Disegna")], ["erase", Eraser, L("Erase drawing", "Cancella disegno")], ["area", Shapes, L("Spell area", "Area incantesimo")], ["fog", CloudFog, L("Fog of war", "Nebbia di guerra")]].filter(([k]) => master || ["select", "pan", "measure"].includes(k));
-  const tabs = [["initiative", L("Initiative", "Iniziativa")], ["dice", L("Dice", "Dadi")], ["chat", "Chat"], ["audio", "Audio"], ["map", L("Map", "Mappa")]].filter(([k]) => master || !["audio", "map"].includes(k));
+  const tabs = [["initiative", L("Initiative", "Iniziativa")], ["dice", L("Dice", "Dadi")], ["chat", "Chat"], ["sheet", L("Creature", "Creatura")], ["audio", "Audio"], ["map", L("Map", "Mappa")]].filter(([k]) => master || !["audio", "map", "sheet"].includes(k));
+  const selTok = selected?.kind === "token" ? s.tokens.find((t) => t.id === selected.id) : null;
   const g = s.map.grid, fighting = s.initiative.length > 0, active = fighting ? activeToken(s) : "", turns = s.turn_mode && fighting;
   const activeTok = s.tokens.find((t) => t.id === active);
   const ownsActive = !!activeTok && activeTok.kind === "character" && mine.has(activeTok.ref);
@@ -221,6 +225,7 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
+            {tab === "sheet" && <MonsterSheet token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
             {tab === "map" && <MapPanel s={s} update={update} setHandout={(h) => { setHandout(h); update({ shown_handout: h.id }); }} />}
           </div>

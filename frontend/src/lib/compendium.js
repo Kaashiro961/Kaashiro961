@@ -17,7 +17,8 @@ const monster = (m, hb, c) => it("monsters", m.id, c?.n || m.n || [m.id, m.id], 
   [R("Armor Class", "Classe Armatura", m.ac), R("Hit Points", "Punti Ferita", m.hp), R("Speed", "Velocità", P(m.speed, c?.speed)), R("Languages", "Linguaggi", m.languages),
     R("Immunities", "Immunità", m.immune), R("Resistances", "Resistenze", m.resist), R("Traits", "Tratti", P(m.traits, c?.traits)), R("Actions", "Azioni", P(m.actions, c?.actions)),
     R("Bonus actions", "Azioni bonus", m.bonus), R("Reactions", "Reazioni", m.reactions), R("Legendary actions", "Azioni leggendarie", m.legendary)],
-  m.desc || "", { abilities: m.abilities, hp: m.hp, ac: m.ac, init: m.init, homebrew: hb });
+  m.desc || "", { abilities: m.abilities, hp: m.hp, ac: m.ac, init: m.init, homebrew: hb, cr: m.cr, kind: m.type,
+    raw: { speed: P(m.speed, c?.speed), traits: P(m.traits, c?.traits), actions: P(m.actions, c?.actions), bonus: P(m.bonus), reactions: P(m.reactions), legendary: P(m.legendary) } });
 const spell = (s, c) => it("spells", s.id, c?.n || s.n || [s.id, s.id], s.level === 0 ? "Cantrip" : `Lv ${s.level}`, `${s.level === 0 ? "Cantrip" : `Level ${s.level}`} · ${s.school}${s.ritual ? " · Ritual" : ""}`,
   [R("Casting time", "Lancio", P(s.cast, c?.cast)), R("Range", "Gittata", P(s.range, c?.range)), R("Duration", "Durata", P(`${s.conc ? "Concentration, " : ""}${s.duration}`, c?.duration)),
     R("Components", "Componenti", s.comp), R("Classes", "Classi", s.classes.filter((k) => CLASS[k]).map((k) => CLASS[k].n))],
@@ -60,6 +61,11 @@ export function buildCompendium(homebrew = [], srd = null) {
 export function useCompendium(cid) {
   const { data: homebrew } = useList(cid, "homebrew");
   const { data: srd } = useQuery({ queryKey: ["srd"], staleTime: Infinity, queryFn: () => fetch(`${process.env.PUBLIC_URL}/data/srd.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) });
-  return useMemo(() => buildCompendium(homebrew || [], srd || null), [homebrew, srd]);
+  const { data: art } = useQuery({ queryKey: ["art"], staleTime: Infinity, queryFn: () => fetch(`${process.env.PUBLIC_URL}/art/index.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})) });
+  return useMemo(() => {
+    const out = buildCompendium(homebrew || [], srd || null);
+    if (art) ["monsters", "equipment", "spells"].forEach((k) => out[k].forEach((i) => { if (art[i.key]) i.image = art[i.key]; }));
+    return out;
+  }, [homebrew, srd, art]);
 }
 export const armorByName = (name) => ARMOR.find((a) => a.id === name);

@@ -1,0 +1,42 @@
+{
+  "summary": "Iteration 6 (virtual tabletop) testing. BACKEND: new file /app/backend/tests/test_vtt_iteration6.py with 17 pytest tests for the new endpoints (ping, area, endturn, rtc) and rules (turn-mode movement budget, vision/fog masking). Full regression: 46/46 PASS (29 pre-existing + 17 new). authz_matrix.py: all PASS. Covered per the brief: POST /sessions/{sid}/ping stores and is visible to players under 'pings' and to master under inbox.pings (outsider 404, bad id 422); POST /sessions/{sid}/area appears in player GET immediately, validates shape/color/id (422), enforces 20 pending cap (429); POST /sessions/{sid}/endturn requires turn_mode AND the caller owns the active-initiative token (otherwise 403, outsider 404); POST /sessions/{sid}/rtc returns {me, peers, signals}, two users see each other in peers within one poll, A->B signal delivered exactly once (second poll no-op), leave:true removes the peer, outsider 404; POST /sessions/{sid}/move with turn_mode on returns 403 when player moves a token that isn't active, enforces 6-square Chebyshev speed budget per round:turn with 403 beyond it, resets after turn/round advance, response body stays exactly {x,y}; vision='live' with fog_enabled trims the player's 'fog' set to NOT include cells within token vision radius (default 12 for character tokens, 0 for others), tokens still standing in remaining fog are stripped from player GET, 'off' leaves fog unchanged. Session model accepts weather in {none,rain,storm,snow,fog,embers,sand} (422 outside), weather_level 1..3 (422 for 0 or 5). FRONTEND smoke as zz_master on ZZ Share UI / Arena at 1920x1080: no console errors in any flow. Mappa tab renders all 7 weather-* chips, 3 weather-level-* chips, vision-mode select; clicking weather-sand produces the canvas data-testid=vtt-weather-sand with data-level attribute that updates when a weather-level-* chip is clicked. Audio tab exposes all 12 amb-* and all 15 sfx-* buttons, audio-stop-all, audio-upload, sound-toggle; clicking amb-storm/amb-wind/sfx-thunder/sfx-gunshot/sfx-heal produced zero JS errors and sound-volume slider appeared. Fog tool shows fog-mode + fog-brush. Cast tool opens cast-picker (contains cast-search and 150 cast-pick-<id> chips grouped under 'Livello N' eyebrows; see note on cast-caster below). Call-toggle on headless Chromium (no media devices) falls back gracefully: call-strip + call-tile-me + call-mic + call-cam + call-leave all render with no crash. Initiative tab shows turn-mode-switch. Not executed end-to-end in Playwright: two-user flows (pings cross-browser, player casting, peer tiles in call, explored-vision persistence, player turn-end), investigator magic-permit UI, character creator spells step school filter, cast-from-sheet navigation - the shared backend state that drives those is covered by the pytest suite and authz_matrix.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "VttCast.jsx CastPicker", "issue": "Dropdown `cast-caster` is only rendered when the scene has at least one token (casters.length > 0). On an empty scene the picker instead shows the fallback copy 'Nessun segnalino incantatore sulla mappa...' and no <select>. The brief lists `cast-caster` as always-present. This is intentional per code but brief-sensitive automation may fail if ran on a scene with no tokens (as Arena currently is).", "selector": "[data-testid='cast-caster']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_vtt_iteration6.py",
+    "/app/backend/tests/test_grimvault_api.py",
+    "/app/backend/tests/test_ruleset.py",
+    "/app/backend/tests/authz_matrix.py",
+    "/app/test_reports/pytest/pytest_iter6.xml"
+  ],
+  "action_items": [
+    "(LOW) Consider rendering a disabled `cast-caster` placeholder when casters.length==0 so UI automation can locate the testid even on empty scenes; alternatively, document that cast-caster only exists when tokens exist.",
+    "(INFO) Two-user frontend flows were validated at the backend/data layer (pings visibility in GET, area overlay, rtc peers/signals delivery, turn-mode move budget + endturn ownership, vision cell trimming) but not through dual-browser Playwright. Main agent (or next iteration) can self-test the UI side using two Clerk tickets and is unlikely to uncover new bugs given the server contracts pass."
+  ],
+  "critical_code_review_comments": [
+    "server.py move_token L553-561: speed default fallback `6 if speed is None else speed` applies in both master and player branches - correct. Chebyshev using max(|dx|,|dy|)/g assumes square grid, matches the brief.",
+    "server.py vision_cells L395-411: uses token.vision override, defaults to 12 for 'character' kind else 0, skips hidden tokens. Circle check uses center distance in grid units with r = vision+size/2. The scan window grows with `+ size/2 - 1 / +2`, correct and bounded.",
+    "server.py present L428-437: for 'sessions', pings are set from recent_pings, with_inbox applies inbox overlay, then fog is subtracted by vision_cells only when vision != 'off'. Tokens in remaining fog are stripped - matches the brief.",
+    "server.py rtc L634-651: TTL index on rtc_signals + delivered flag ensures each signal is served exactly once. 8-second peer visibility window matches brief. Max 60 signals per poll and 30KB payload limit are sensible server-side guards.",
+    "server.py area L615-622: 20-area cap on inbox counts BEFORE insert - correct.",
+    "server.py endturn L625-631: writes inbox.endturn with {key: turn_key, ts}. No TTL cleanup - stale endturn entries would persist until the master's next inbox_seen ack. Low risk since master always ACKs.",
+    "VttCast.jsx CastPicker: if a character token is the caster, spells are filtered to the character's known set; other tokens see all spells. Grouping by level is rendered but without stable testids per group (brief required `spell-group-N` only on character-creator spells step, not here).",
+    "server.py Session model: `moved` is a dict[str, Any] with 'key' = 'round:turn'; with_inbox copies/resets by key. Correct lifecycle, but stale moved entries for tokens no longer on the map are never pruned (small memory leak - ignorable)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_vtt_iteration6.py (new - 17 tests)"
+  ],
+  "success_rate": {"backend": "100% (46/46 pytest + authz_matrix all PASS)", "frontend": "~95% single-user (all testids present, no JS errors, all tabs functional); two-user flows not Playwright-tested but backend contracts verified"},
+  "test_credentials": "Clerk dev tickets via `python3 /app/backend/tests/clerk_ticket.py zz_master+clerk_test@example.com`; each is single-use. See /app/memory/test_credentials.md.",
+  "seed_data_creation": "pytest fixture creates one `ZZ VTT6 <ts>` campaign per test module with a TEST_PC character and 3 ephemeral sessions (Arena6, VisTest, VisTest2); the module-scoped teardown DELETEs the campaign. No production data touched. ZZ Share UI (Arena) weather was briefly set to sand level 3 during the frontend smoke and restored to storm level 2 at the end.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "ZZ Share UI 6b129f2ead87e9af6a2da420 / Arena 6b129f31ad87e9af6a2da421 remains tokens-free (per iter5 note). To Playwright-test cast-caster, add a character token first via tool-add-token. Backend tests live in /app/backend/tests/test_vtt_iteration6.py and reuse zz_master/zz_player/zz_outsider Clerk tickets. For two-browser Playwright, mint two tickets and open each in a fresh context; cross-user signal delivery via /sessions/{sid}/rtc works within one poll in the tests. Weather canvas has `data-testid=vtt-weather-<kind>` with `data-level` attr; absent when weather='none'. call-toggle in headless falls back gracefully (no media) and exposes call-strip + call-tile-me + call-mic + call-cam + call-leave.",
+  "rca of the issue": "No blocking bugs. The only minor gap is cosmetic: `cast-caster` <select> doesn't render when the scene has no tokens. Suggested fix: either render a disabled empty select with the testid or add a note in the brief."
+}

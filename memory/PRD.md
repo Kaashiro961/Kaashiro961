@@ -60,3 +60,19 @@ Player dragging own token and master seeing it, handout shown to players, per-it
 
 ## Backlog (updated)
 - P2: other players do not see the 3D animation of someone else's roll (only the result in chat); no hide-at-creation for timeline events.
+
+## Implemented (2026-12-05, iterations 5-7)
+- Sheet: magic permit + forbidden-spell warnings (investigator), Attacks box (weapons rollable), firearms/sabre in compendium. Hide-at-creation for events, entries, scenes.
+- 3D dice now `@3d-dice/dice-box-threejs` (predetermined faces), 11 materials + colour; rolls replayed for everyone at the table (`roll.dice`, `roll.rid`, `roll.style` in chat).
+- Tabletop: canvas weather (rain, storm, snow, mist, sandstorm, embers, 3 intensities) in `Weather.jsx`; synthesised ambiences/effects in `lib/ambience.js` shared via `session.audio` (players enable with the speaker button); pings shared (`POST /sessions/{sid}/ping`); fog brush + cover/reveal modes; vision modes `off|live|explored` with per-token `vision` (squares, no walls), enforced server-side in `present()`; turn mode (`turn_mode`, `moved`, per-token `speed`, `POST /endturn`), movement budget enforced in `/move`; spell casting with range ring + area preview and confirm/change (`VttCast.jsx`, `lib/cast.js`, `POST /sessions/{sid}/area` for players); slot spent on confirm; WebRTC mesh call (`VttCall.jsx`, signalling `POST /sessions/{sid}/rtc`, STUN only).
+- Creator: spells grouped by level + school filter.
+- Monster sheet tab on the table (`MonsterSheet.jsx`): traits, actions, bonus actions, reactions, legendary actions with Hit/Damage rolls to chat.
+- Art: `scripts/gen_art.py` (fal-ai/nano-banana through Universal Key, about $0.04 per image) writes 512px JPGs to `frontend/public/art` + `index.json` (`section:id` -> path). First batch: 20 monsters, 20 equipment, 20 spells (Abjuration/Conjuration/Divination only). Job list `scripts/art_jobs_1.json`; script is resumable and merges the index.
+- Compendium monsters use Rollcamp-like cards; new monster tokens take the art as token image.
+
+## Not verified with two real users
+Webcam/mic call media, shared pings/audio/dice in the browser, player turn restrictions and player casting UI (server contracts are covered by `backend/tests/test_vtt_iteration6.py`).
+
+## Backlog (updated)
+- P1: remaining art (311 monsters, 82 equipment, 320 spells, 256 magic items); Italian translation of SRD text.
+- P2: walls/line of sight for vision; TURN server for calls on strict networks; YouTube tracks are master-only; existing monster tokens do not pick up art retroactively.

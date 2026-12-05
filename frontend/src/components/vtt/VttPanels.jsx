@@ -46,7 +46,7 @@ export function AddTokenDialog({ cid, open, onClose, s, update }) {
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search monsters…", "Cerca mostri…")} data-testid="token-monster-search" />
         <div className="max-h-72 space-y-1 overflow-y-auto">{monsters.filter((m) => !t || m.n.some((n) => n.toLowerCase().includes(t))).slice(0, 80).map((m) => (
           <button key={m.key} data-testid={`token-monster-${m.id}`} className="flex w-full justify-between rounded px-2 py-1.5 text-sm hover:bg-accent"
-            onClick={() => add({ name: N(m.n), kind: "monster", ref: m.key, hp: m.hp, hp_max: m.hp, ac: m.ac, initBonus: m.init ?? mod(m.abilities[1]), size: /Huge/.test(m.sub) ? 3 : /Large/.test(m.sub) ? 2 : 1, color: "#ef4444" })}>
+            onClick={() => add({ name: N(m.n), kind: "monster", ref: m.key, image: m.image || "", hp: m.hp, hp_max: m.hp, ac: m.ac, initBonus: m.init ?? mod(m.abilities[1]), size: /Huge/.test(m.sub) ? 3 : /Large/.test(m.sub) ? 2 : 1, color: "#ef4444" })}>
             <span>{N(m.n)}{m.homebrew && <span className="chip chip-on ml-2">HB</span>}</span><span className="eyebrow">{m.facet} · CA {m.ac} · PF {m.hp}</span></button>))}</div>
       </>}
       {tab === "custom" && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (custom.name.trim()) add({ name: custom.name.trim(), kind: "custom", ref: "", hp: custom.hp, hp_max: custom.hp, ac: custom.ac, color: custom.color }); }}>
