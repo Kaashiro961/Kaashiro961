@@ -65,15 +65,8 @@
 @keyframes pingring { from { r: 4; opacity: 1; } to { r: 46; opacity: 0; } }
 .ping-ring { animation: pingring 1.1s ease-out infinite; }
 
-.weather { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.weather.rain { background-image: repeating-linear-gradient(105deg, transparent 0 14px, rgba(160, 200, 255, 0.28) 14px 15px); background-size: 120px 160px; animation: wrain 0.45s linear infinite; }
-@keyframes wrain { to { background-position: -40px 160px; } }
-.weather.snow { background-image: radial-gradient(2px 2px at 20px 30px, #fff, transparent), radial-gradient(3px 3px at 90px 80px, #fff, transparent), radial-gradient(2px 2px at 150px 20px, #fff, transparent), radial-gradient(2px 2px at 60px 140px, #fff, transparent); background-size: 180px 180px; animation: wsnow 6s linear infinite; opacity: 0.85; }
-@keyframes wsnow { to { background-position: 40px 180px; } }
-.weather.fog { background: linear-gradient(90deg, rgba(200, 210, 220, 0.05), rgba(200, 210, 220, 0.4), rgba(200, 210, 220, 0.08), rgba(200, 210, 220, 0.35)); background-size: 200% 100%; animation: wfog 18s ease-in-out infinite alternate; filter: blur(14px); }
-@keyframes wfog { to { background-position: 100% 0; } }
-.weather.embers { background-image: radial-gradient(2px 2px at 30px 150px, #fb923c, transparent), radial-gradient(3px 3px at 110px 60px, #f59e0b, transparent), radial-gradient(2px 2px at 160px 120px, #ef4444, transparent); background-size: 200px 200px; animation: wembers 5s linear infinite; }
-@keyframes wembers { to { background-position: 30px -200px; } }
 
 #dice-layer { position: fixed; inset: 0; z-index: 200; pointer-events: none; transition: opacity 0.4s; }
 #dice-layer canvas { width: 100%; height: 100%; display: block; }
+.turn-ring { animation: turnring 1.4s ease-in-out infinite; }
+@keyframes turnring { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.25; } }

@@ -1,5 +1,5 @@
 """Authorization matrix against the real API with two Clerk dev test users (master A, player B, outsider C)."""
-import json, os, sys, urllib.request, urllib.error
+import json, os, sys
 import requests
 from dotenv import load_dotenv
 load_dotenv("/app/backend/.env")

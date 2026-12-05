@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CloudFog, Eraser, Eye, Hand, MousePointer2, Pencil, Ruler, Shapes, UserPlus, X } from "lucide-react";
+import { ArrowLeft, CloudFog, Eraser, Eye, Hand, MousePointer2, Pencil, Ruler, Shapes, Sparkles, UserPlus, Video, Volume2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,41 +9,44 @@ import { LangSwitch } from "@/App";
 import { DiceStyle } from "@/components/DiceStyle";
 import { replayRoll } from "@/lib/dice3d";
 import { VttCanvas } from "@/components/vtt/VttCanvas";
-import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches } from "@/components/vtt/VttPanels";
+import { CallStrip, useCall } from "@/components/vtt/VttCall";
+import { CastBar, CastPicker } from "@/components/vtt/VttCast";
+import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches, makeMsg } from "@/components/vtt/VttPanels";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
-import { api, fileUrl, useCamp, useDoc, useList } from "@/lib/api";
+import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
+import { audioOn, enableAudio, localVolume, playEffect, playTrack, setAmbience, setLocalVolume, stopAll } from "@/lib/ambience";
+import { activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
 import { useCompendium } from "@/lib/compendium";
 import { useL } from "@/lib/i18n";
 
-function spellArea(desc) {
-  const d = Array.isArray(desc) ? desc[0] : desc || "";
-  const hit = (re) => { const m = d.match(re); return m ? Math.max(1, Math.round(Number(m[1]) / 5)) : 0; };
-  const tries = [["circle", /(\d+)-foot-radius[^.]{0,40}?(?:sphere|cylinder|circle)/i], ["cone", /(\d+)-foot cone/i], ["square", /(\d+)-foot cube/i], ["line", /line (\d+) feet long/i], ["circle", /(\d+)-foot emanation/i], ["circle", /(\d+)-foot-radius/i]];
-  for (const [shape, re] of tries) { const size = hit(re); if (size) return { shape, size }; }
-  return null;
-}
+const nextTurn = (p) => (p.initiative.length ? (p.turn + 1 >= p.initiative.length ? { turn: 0, round: p.round + 1 } : { turn: p.turn + 1 }) : {});
 
 export default function TabletopSession() {
   const { cid, sid } = useParams();
-  const { L, lang } = useL();
+  const { L, N } = useL();
   const qc = useQueryClient();
   const { data, isError } = useDoc("sessions", sid);
   const [s, setS] = useState(null);
   const [saved, setSaved] = useState(true);
   const [tool, setTool] = useState("select");
-  const [opts, setOpts] = useState({ color: "#f59e0b", width: 4, shape: "circle", size: 4 });
+  const [opts, setOpts] = useState({ color: "#f59e0b", width: 4, shape: "circle", size: 4, brush: 1, fogMode: "" });
   const [gm, setGm] = useState(true);
   const [selected, setSelected] = useState(null);
   const [tab, setTab] = useState("initiative");
   const [adding, setAdding] = useState(false);
   const [handout, setHandout] = useState(null);
-  const latest = useRef(null), timer = useRef(null), seen = useRef(0), hold = useRef(0), castDone = useRef(false);
+  const [pings, setPings] = useState([]);
+  const [cast, setCast] = useState(null);
+  const [picking, setPicking] = useState(false);
+  const [sound, setSound] = useState(audioOn());
+  const [vol, setVol] = useState(localVolume());
+  const latest = useRef(null), timer = useRef(null), seen = useRef(0), hold = useRef(0), castDone = useRef(false), seenPings = useRef(null), lastSfx = useRef(null);
   const { camp, me, gm: master } = useCamp(cid);
   const player = !!camp && !master;
   const { data: characters = [] } = useList(cid, "characters");
   const comp = useCompendium(cid);
+  const call = useCall(sid);
   const [params, setParams] = useSearchParams();
-  const [banner, setBanner] = useState("");
   const [dismissed, setDismissed] = useState("");
   const mine = new Set(characters.filter((c) => c.owner_id === me?.user_id).map((c) => c.id));
 
@@ -60,49 +63,78 @@ export default function TabletopSession() {
       const cur = latest.current, p = typeof patch === "function" ? patch(cur) : patch;
       const moved = p.tokens?.find((t) => { const o = cur.tokens.find((x) => x.id === t.id); return o && (o.x !== t.x || o.y !== t.y); });
       const msg = p.chat && p.chat.length > cur.chat.length ? p.chat[p.chat.length - 1] : null;
-      if (!moved && !msg) return;
+      const area = p.areas && p.areas.length > cur.areas.length ? p.areas[p.areas.length - 1] : null;
+      if (!moved && !msg && !area) return;
       hold.current = Date.now() + 1500;
-      const local = { ...cur, ...(moved ? { tokens: p.tokens } : {}), ...(msg ? { chat: p.chat } : {}) };
+      const local = { ...cur, ...(moved ? { tokens: p.tokens, ...(p.moved ? { moved: p.moved } : {}) } : {}), ...(msg ? { chat: p.chat } : {}), ...(area ? { areas: p.areas } : {}) };
       latest.current = local; setS(local);
-      if (moved) api.post(`/sessions/${sid}/move`, { token_id: moved.id, x: moved.x, y: moved.y }).catch(() => toast.error("Move not allowed"));
+      if (moved) api.post(`/sessions/${sid}/move`, { token_id: moved.id, x: moved.x, y: moved.y }).catch((e) => { hold.current = 0; toast.error(e?.response?.status === 403 ? L("Move not allowed now", "Movimento non consentito ora") : "Move failed"); });
       if (msg) api.post(`/sessions/${sid}/chat`, { text: msg.text, roll: msg.roll }).catch(() => {});
+      if (area) api.post(`/sessions/${sid}/area`, { id: area.id, shape: area.shape, size: area.size, color: area.color, label: area.label, rot: area.rot, x: area.x, y: area.y }).catch(() => {});
       return;
     }
     const next = { ...latest.current, ...(typeof patch === "function" ? patch(latest.current) : patch) };
     latest.current = next; setS(next); setSaved(false);
     clearTimeout(timer.current); timer.current = setTimeout(flush, 500);
-  }, [flush, master, sid]);
+  }, [flush, master, sid, L]);
+  const showPing = useCallback((p) => { setPings((x) => [...x, p]); setTimeout(() => setPings((x) => x.filter((q) => q.id !== p.id)), 3000); }, []);
   useEffect(() => {
     if (!camp) return undefined;
     const iv = setInterval(async () => {
       const d = await api.get(`/sessions/${sid}`).catch(() => null);
       if (!d || !latest.current) return;
+      const incoming = d.pings || Object.values(d.inbox?.pings || {});
+      if (!seenPings.current) seenPings.current = new Set(incoming.map((p) => p.id));
+      incoming.forEach((p) => { if (!seenPings.current.has(p.id)) { seenPings.current.add(p.id); showPing(p); } });
       if (!master) { if (Date.now() > hold.current) { const next = { ...d, map: { ...DEFAULT_MAP, ...d.map } }; latest.current = next; setS(next); } return; }
       const fresh = (o) => Object.entries(o || {}).filter(([, v]) => v.ts > seen.current);
-      const moves = fresh(d.inbox?.moves), chats = fresh(d.inbox?.chat).map(([, v]) => v).sort((a, b) => a.ts - b.ts);
-      if (!moves.length && !chats.length) return;
-      seen.current = Math.max(...moves.map(([, v]) => v.ts), ...chats.map((v) => v.ts));
-      update((p) => ({ inbox_seen: seen.current, tokens: p.tokens.map((t) => { const mv = moves.find(([id]) => id === t.id); return mv ? { ...t, x: mv[1].x, y: mv[1].y } : t; }), chat: [...p.chat, ...chats.filter((c) => !p.chat.some((x) => x.id === c.id))].slice(-200) }));
-    }, 2500);
+      const moves = fresh(d.inbox?.moves), chats = fresh(d.inbox?.chat).map(([, v]) => v).sort((a, b) => a.ts - b.ts), areas = fresh(d.inbox?.areas).map(([, v]) => v);
+      const end = d.inbox?.endturn?.key === turnKey(latest.current);
+      if (!moves.length && !chats.length && !areas.length && !end) return;
+      seen.current = Math.max(seen.current, ...moves.map(([, v]) => v.ts), ...chats.map((v) => v.ts), ...areas.map((v) => v.ts));
+      update((p) => {
+        const key = turnKey(p), moved = p.moved?.key === key ? { ...p.moved } : { key };
+        moves.forEach(([id, mv]) => { if (mv.key === key) moved[id] = Math.max(moved[id] || 0, mv.used || 0); });
+        return { inbox_seen: seen.current, moved, tokens: p.tokens.map((t) => { const mv = moves.find(([id]) => id === t.id); return mv ? { ...t, x: mv[1].x, y: mv[1].y } : t; }),
+          chat: [...p.chat, ...chats.filter((c) => !p.chat.some((x) => x.id === c.id))].slice(-200),
+          areas: [...p.areas, ...areas.filter((a) => !p.areas.some((x) => x.id === a.id)).map(({ ts, by, ...a }) => a)], ...(end ? nextTurn(p) : {}) };
+      });
+    }, 2000);
     return () => clearInterval(iv);
-  }, [camp, master, sid, update]);
+  }, [camp, master, sid, update, showPing]);
   useEffect(() => {
-    const cast = params.get("cast");
-    if (!cast || castDone.current || !s || !camp) return;
-    const spell = comp.spells.find((x) => x.id === cast);
-    if (!spell) return;
+    if (!master || !s || s.vision !== "explored" || !s.fog_enabled || !s.fog.length) return;
+    const lit = visionCells(s);
+    if (s.fog.some((c) => lit.has(c))) update((p) => ({ fog: p.fog.filter((c) => !lit.has(c)) }));
+  }, [s, master, update]);
+  useEffect(() => {
+    const id = params.get("cast");
+    if (!id || castDone.current || !s || !camp || !comp.spells.length) return;
+    const spell = comp.spells.find((x) => x.id === id), ch = characters.find((c) => c.id === params.get("ch"));
+    if (!spell || (params.get("ch") && !ch)) return;
     castDone.current = true;
-    const area = spellArea(spell.desc), name = spell.n[lang === "it" ? 1 : 0];
-    if (master && area) { setTool("area"); setOpts((o) => ({ ...o, ...area, label: name })); setBanner(`${name}: ${L("click on the map to place the area", "clicca sulla mappa per piazzare l'area")}`); }
-    else setBanner(`${name}: ${area ? L("the master places the area", "il master piazza l'area") : L("no area to place", "nessuna area da piazzare")}`);
+    setCast({ spell, ch: ch || null, tokenId: s.tokens.find((t) => t.kind === "character" && t.ref === ch?.id)?.id || "", slot: params.get("slot") || "", pin: null });
     setParams({}, { replace: true });
-  }, [params, s, camp, comp, master, lang, L, setParams]);
+  }, [params, s, camp, comp, characters, setParams]);
   const shownRolls = useRef(null);
   useEffect(() => {
     if (!s) return;
     if (!shownRolls.current) { shownRolls.current = new Set(s.chat.map((c) => c.id)); return; }
     s.chat.forEach((c) => { if (!shownRolls.current.has(c.id)) { shownRolls.current.add(c.id); if (c.roll) replayRoll(c.roll); } });
   }, [s]);
+  const audio = s?.audio, tracks = s?.tracks;
+  useEffect(() => {
+    if (!audio && !tracks) return;
+    const id = audio?.sfx?.id || "";
+    if (lastSfx.current === null || !sound) lastSfx.current = id;
+    if (!sound) return;
+    setAmbience(audio?.amb || []);
+    const t = (tracks || []).find((x) => x.id === audio?.track && x.kind === "file");
+    playTrack(t ? fileUrl(t.url) : "");
+    if (id && id !== lastSfx.current) playEffect(audio.sfx.k);
+    lastSfx.current = id;
+  }, [audio, tracks, sound]);
+  useEffect(() => () => stopAll(), []);
   useEffect(() => () => { if (timer.current) flush(); qc.invalidateQueries({ queryKey: ["sessions", "list"] }); }, [flush, qc]);
 
   if (isError) return <p className="p-8 text-muted-foreground" data-testid="session-missing">{L("Scene not found.", "Scena non trovata.")}</p>;
@@ -111,6 +143,35 @@ export default function TabletopSession() {
   const closeHandout = () => { if (player) setDismissed(s.handouts[0]?.id || ""); else { setHandout(null); update({ shown_handout: "" }); } };
   const tools = [["select", MousePointer2, L("Select & move", "Seleziona e sposta")], ["pan", Hand, L("Pan", "Sposta la vista")], ["measure", Ruler, L("Measure", "Misura")], ["draw", Pencil, L("Draw", "Disegna")], ["erase", Eraser, L("Erase drawing", "Cancella disegno")], ["area", Shapes, L("Spell area", "Area incantesimo")], ["fog", CloudFog, L("Fog of war", "Nebbia di guerra")]].filter(([k]) => master || ["select", "pan", "measure"].includes(k));
   const tabs = [["initiative", L("Initiative", "Iniziativa")], ["dice", L("Dice", "Dadi")], ["chat", "Chat"], ["audio", "Audio"], ["map", L("Map", "Mappa")]].filter(([k]) => master || !["audio", "map"].includes(k));
+  const g = s.map.grid, fighting = s.initiative.length > 0, active = fighting ? activeToken(s) : "", turns = s.turn_mode && fighting;
+  const activeTok = s.tokens.find((t) => t.id === active);
+  const ownsActive = !!activeTok && activeTok.kind === "character" && mine.has(activeTok.ref);
+  const casters = master ? s.tokens : s.tokens.filter((t) => t.kind === "character" && mine.has(t.ref));
+  const toggleSound = async () => { if (sound) { stopAll(); setSound(false); } else setSound(await enableAudio()); };
+  const onPing = (x, y) => { const id = uid(); seenPings.current?.add(id); showPing({ id, x, y, who: "" }); api.post(`/sessions/${sid}/ping`, { id, x, y }).catch(() => {}); };
+  const moveCheck = (t, nx, ny) => {
+    if (!turns) return null;
+    const used = movedOf(s, t.id) + Math.max(Math.abs(nx - t.x), Math.abs(ny - t.y)) / g, key = turnKey(s);
+    if (player && t.id !== active) return L("It is not your turn", "Non è il tuo turno");
+    if (player && used > tokenSpeed(t) + 1e-6) return L("Not enough movement left this turn", "Movimento insufficiente per questo turno");
+    return t.id === active ? { moved: { ...(s.moved?.key === key ? s.moved : { key }), [t.id]: used } } : null;
+  };
+  const endTurn = () => (master ? update(nextTurn) : api.post(`/sessions/${sid}/endturn`).then(() => toast.success(L("Turn ended", "Turno terminato")), () => toast.error(L("It is not your turn", "Non è il tuo turno"))));
+  const confirmCast = async (geo, slot, law) => {
+    const { spell, ch } = cast, who = ch?.name || s.tokens.find((t) => t.id === cast.tokenId)?.name || me?.name || "DM";
+    if (slot && ch) {
+      const used = ch.extra?.slots_used || {};
+      const ok = await api.put(`/characters/${ch.id}`, { ...ch, extra: { ...ch.extra, slots_used: { ...used, [slot]: (used[slot] || 0) + 1 } } }).then(() => true, () => false);
+      if (!ok) return toast.error(L("Could not spend the slot", "Impossibile consumare lo slot"));
+      qc.invalidateQueries({ queryKey: ["characters"] });
+    }
+    if (law.illegal) toast.warning(L("Illegal casting", "Lancio illegale"), { description: law.tag });
+    const text = castMessage(who, spell, slot, law, L, N);
+    const area = geo.area ? { id: uid(), ...geo.area, color: opts.color, label: N(spell.n) } : null;
+    update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", text)].slice(-200), ...(area ? { areas: [...p.areas, area] } : {}) }));
+    setCast(null);
+    return undefined;
+  };
 
   return (
     <div className="flex h-full flex-col" data-testid="vtt-session">
@@ -122,8 +183,14 @@ export default function TabletopSession() {
           {tool === "draw" && <><Swatches value={opts.color} onChange={(color) => setOpts({ ...opts, color })} testid="draw-colors" /><input type="range" min={2} max={14} value={opts.width} onChange={(e) => setOpts({ ...opts, width: Number(e.target.value) })} className="w-20 accent-amber-500" data-testid="draw-width" /></>}
           {tool === "area" && <><select className="sel h-8 w-28" value={opts.shape} onChange={(e) => setOpts({ ...opts, shape: e.target.value })} data-testid="area-shape">{[["circle", L("Sphere", "Sfera")], ["cone", L("Cone", "Cono")], ["square", L("Cube", "Cubo")], ["line", L("Line", "Linea")]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
             <Input type="number" min={1} max={40} className="h-8 w-16" value={opts.size} onChange={(e) => setOpts({ ...opts, size: Math.max(1, Number(e.target.value) || 1) })} data-testid="area-size" title={L("Size in squares", "Dimensione in quadretti")} /><Swatches value={opts.color} onChange={(color) => setOpts({ ...opts, color })} /></>}
-          {tool === "fog" && !s.fog_enabled && <Button size="sm" onClick={() => update({ fog_enabled: true })} data-testid="fog-enable-inline">{L("Turn fog on", "Attiva la nebbia")}</Button>}
+          {tool === "fog" && <>
+            {!s.fog_enabled && <Button size="sm" onClick={() => update({ fog_enabled: true })} data-testid="fog-enable-inline">{L("Turn fog on", "Attiva la nebbia")}</Button>}
+            <select className="sel h-8 w-32" value={opts.fogMode} onChange={(e) => setOpts({ ...opts, fogMode: e.target.value })} data-testid="fog-mode">{[["", L("Auto", "Automatico")], ["cover", L("Cover", "Copri")], ["reveal", L("Reveal", "Scopri")]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <select className="sel h-8 w-28" value={opts.brush} onChange={(e) => setOpts({ ...opts, brush: Number(e.target.value) })} data-testid="fog-brush" title={L("Brush", "Pennello")}>{[1, 3, 5, 9].map((n) => <option key={n} value={n}>{n}×{n}</option>)}</select></>}
           {master && <Button size="sm" variant={gm ? "secondary" : "default"} onClick={() => setGm(!gm)} data-testid="vtt-view-toggle"><Eye className="mr-1 h-4 w-4" />{gm ? L("DM view", "Vista DM") : L("Player view", "Vista giocatori")}</Button>}
+          <Button size="sm" variant={call.on ? "default" : "outline"} onClick={() => (call.on ? call.leave() : call.join())} data-testid="call-toggle" title={L("Webcam and microphone", "Webcam e microfono")}><Video className="mr-1 h-4 w-4" />{call.on ? L("In call", "In chiamata") : L("Call", "Chiamata")}</Button>
+          <button onClick={toggleSound} data-testid="sound-toggle" title={sound ? L("Mute the scene sounds", "Silenzia i suoni della scena") : L("Turn the scene sounds on", "Attiva i suoni della scena")} className={`rounded-full border p-1.5 transition-colors hover:border-amber-500/50 ${sound ? "text-amber-300" : (audio?.amb?.length || audio?.track) ? "animate-pulse text-red-300" : "text-muted-foreground"}`}>{sound ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}</button>
+          {sound && <input type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => { const v = Number(e.target.value); setVol(v); setLocalVolume(v); }} className="w-16 accent-amber-500" data-testid="sound-volume" title={L("My volume", "Il mio volume")} />}
           <DiceStyle /><LangSwitch />
         </div>
       </header>
@@ -131,13 +198,22 @@ export default function TabletopSession() {
         <div className="flex w-12 shrink-0 flex-col items-center gap-1 border-r py-2" data-testid="vtt-tools">
           {tools.map(([k, Icon, label]) => <button key={k} title={label} aria-label={label} onClick={() => setTool(k)} data-testid={`tool-${k}`} className={`rounded-md p-2 transition-colors ${tool === k ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}><Icon className="h-4 w-4" /></button>)}
           <div className="my-1 h-px w-6 bg-border" />
+          <button title={L("Cast a spell", "Lancia un incantesimo")} aria-label="cast spell" onClick={() => setPicking(true)} data-testid="tool-cast" className={`rounded-md p-2 hover:bg-accent ${cast ? "bg-amber-500 text-slate-950" : "text-violet-300"}`}><Sparkles className="h-4 w-4" /></button>
           {master && <button title={L("Add token", "Aggiungi segnalino")} aria-label="add token" onClick={() => setAdding(true)} data-testid="tool-add-token" className="rounded-md p-2 text-amber-400 hover:bg-accent"><UserPlus className="h-4 w-4" /></button>}
         </div>
         <div className="relative min-w-0 flex-1">
-          <VttCanvas s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} canDrag={player ? (kind, item) => kind === "token" && item.kind === "character" && mine.has(item.ref) : null} onPlaced={() => { if (opts.label) { setOpts((o) => ({ ...o, label: "" })); setTool("select"); setBanner(""); } }} />
-          {banner && <button onClick={() => setBanner("")} className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-amber-400/60 bg-card/95 px-4 py-1.5 text-sm text-amber-200 shadow-lg" data-testid="cast-banner">{banner}</button>}
-          {master && <SelectionPanel s={s} update={update} selected={selected} setSelected={setSelected} />}
-          <div className="pointer-events-none absolute left-3 top-3 rounded bg-card/80 px-2 py-1 text-[11px] text-muted-foreground">{L("Middle-click or double-click to ping", "Clic con la rotellina o doppio clic per segnalare")}</div>
+          <VttCanvas s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck}
+            cast={cast} onCastPoint={(pin) => setCast((c) => c && { ...c, pin })}
+            canDrag={player ? (kind, item) => kind === "token" && item.kind === "character" && mine.has(item.ref) : null} onPlaced={() => {}} />
+          {cast && <CastBar s={s} cast={cast} setCast={setCast} onConfirm={confirmCast} onChange={() => setPicking(true)} canSpend={!!cast.ch && (master || mine.has(cast.ch.id))} />}
+          <CallStrip call={call} me={me?.name} />
+          {master && !cast && <SelectionPanel s={s} update={update} selected={selected} setSelected={setSelected} />}
+          {fighting && <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full border border-amber-400/50 bg-card/95 px-4 py-1.5 text-sm shadow-lg" data-testid="turn-banner">
+            <span>{L("Turn", "Turno")}: <b className="text-amber-200" data-testid="turn-name">{activeTok?.name || "—"}</b></span>
+            {turns && activeTok && <span className="font-mono text-xs text-muted-foreground" data-testid="turn-move">{L("Movement", "Movimento")} {(movedOf(s, active) * 1.5).toFixed(1)}/{(tokenSpeed(activeTok) * 1.5).toFixed(1)} m</span>}
+            {(master || (turns && ownsActive)) && <Button size="sm" className="h-7" onClick={endTurn} data-testid="turn-end">{L("End turn", "Fine turno")}</Button>}
+          </div>}
+          <div className="pointer-events-none absolute left-3 top-3 rounded bg-card/80 px-2 py-1 text-[11px] text-muted-foreground">{L("Middle-click or double-click to ping: everyone sees it", "Clic con la rotellina o doppio clic per segnalare: lo vedono tutti")}</div>
         </div>
         <aside className="flex w-80 shrink-0 flex-col border-l bg-card/60">
           <div className="flex border-b" data-testid="vtt-tabs">{tabs.map(([k, l]) => <button key={k} onClick={() => setTab(k)} data-testid={`vtt-tab-${k}`} className={`flex-1 px-1 py-2.5 text-xs transition-colors ${tab === k ? "border-b-2 border-amber-500 text-amber-300" : "text-muted-foreground hover:text-foreground"}`}>{l}</button>)}</div>
@@ -145,12 +221,14 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "audio" && <AudioPanel s={s} update={update} />}
+            {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
             {tab === "map" && <MapPanel s={s} update={update} setHandout={(h) => { setHandout(h); update({ shown_handout: h.id }); }} />}
           </div>
         </aside>
       </div>
       {master && <AddTokenDialog cid={cid} open={adding} onClose={() => setAdding(false)} s={s} update={update} />}
+      {picking && <CastPicker open onClose={() => setPicking(false)} s={s} characters={characters} spells={comp.spells} casters={casters} fallback={player ? characters.find((c) => mine.has(c.id)) : null} tokenId={cast?.tokenId || (selected?.kind === "token" && casters.some((t) => t.id === selected.id) ? selected.id : "")}
+        onPick={(spell, tokenId, ch) => { setCast({ spell, tokenId, ch: ch || null, slot: "", pin: null }); setPicking(false); }} />}
       {shown && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-8" onClick={closeHandout} data-testid="handout-overlay">
         <button className="absolute right-6 top-6 text-white" aria-label="close"><X className="h-6 w-6" /></button>
         <img src={fileUrl(shown.image)} alt={shown.name} className="max-h-full max-w-full rounded-lg border" />

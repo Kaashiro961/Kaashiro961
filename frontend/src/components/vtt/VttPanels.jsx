@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronRight, Eye, EyeOff, Play, Trash2, X } from "lucide-react";
+import { ChevronRight, Eye, EyeOff, Pause, Play, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,10 @@ import { fileUrl, uid, useList } from "@/lib/api";
 import { derive, mod } from "@/lib/charcalc";
 import { useCompendium } from "@/lib/compendium";
 import { roll3d } from "@/lib/dice3d";
+import { AMBIENCES, EFFECTS } from "@/lib/ambience";
+import { tokenSpeed, tokenVision, visionOf } from "@/lib/cast";
+import { rulesOf } from "@/data/investigator";
+import { Switch } from "@/components/ui/switch";
 import { useL } from "@/lib/i18n";
 
 const PALETTE = ["#f59e0b", "#ef4444", "#10b981", "#38bdf8", "#a78bfa", "#f472b6", "#e2e8f0"];
@@ -27,7 +31,7 @@ export function AddTokenDialog({ cid, open, onClose, s, update }) {
   const [custom, setCustom] = useState({ name: "", color: PALETTE[0], hp: 10, ac: 10 });
   const add = (t) => {
     const n = s.tokens.length, g = s.map.grid, same = s.tokens.filter((x) => x.ref === t.ref && t.ref).length;
-    update((p) => ({ tokens: [...p.tokens, { id: uid(), x: g * (1 + (n % 8)), owner_name: "", y: g * (1 + Math.floor(n / 8)), size: 1, color: PALETTE[n % PALETTE.length], image: "", hidden: false, conditions: [], initBonus: 0, ...t, name: same ? `${t.name} ${same + 1}` : t.name }] }));
+    update((p) => ({ tokens: [...p.tokens, { id: uid(), x: g * (1 + (n % 8)), owner_name: "", y: g * (1 + Math.floor(n / 8)), size: 1, color: PALETTE[n % PALETTE.length], image: "", hidden: false, conditions: [], initBonus: 0, vision: 0, speed: 6, ...t, name: same ? `${t.name} ${same + 1}` : t.name }] }));
     toast.success(t.name);
   };
   const t = q.trim().toLowerCase();
@@ -36,7 +40,7 @@ export function AddTokenDialog({ cid, open, onClose, s, update }) {
       <div className="flex gap-2">{[["characters", L("Characters", "Personaggi")], ["monsters", L("Monsters", "Mostri")], ["custom", L("Custom", "Personalizzato")]].map(([k, l]) => <button key={k} onClick={() => setTab(k)} data-testid={`token-tab-${k}`} className={`chip normal-case ${tab === k ? "chip-on" : ""}`}>{l}</button>)}</div>
       {tab === "characters" && <div className="space-y-1">
         {!characters.length && <p className="text-sm text-muted-foreground">{L("No characters in this campaign yet.", "Nessun personaggio in questa campagna.")}</p>}
-        {characters.map((c) => { const d = derive(c); return <button key={c.id} data-testid={`token-char-${c.id}`} className="flex w-full justify-between rounded px-2 py-1.5 text-sm hover:bg-accent" onClick={() => add({ name: c.name, kind: "character", ref: c.id, image: c.portrait, hp: c.hp_current ?? d.hp, hp_max: d.hp, ac: d.ac, initBonus: d.init })}><span>{c.name}</span><span className="eyebrow">CA {d.ac} · PF {d.hp}</span></button>; })}
+        {characters.map((c) => { const d = derive(c); return <button key={c.id} data-testid={`token-char-${c.id}`} className="flex w-full justify-between rounded px-2 py-1.5 text-sm hover:bg-accent" onClick={() => add({ name: c.name, kind: "character", ref: c.id, image: c.portrait, hp: c.hp_current ?? d.hp, hp_max: d.hp, ac: d.ac, initBonus: d.init, vision: visionOf(rulesOf(c.extra?.ruleset).SPECIE[c.species]), speed: Math.round((d.speed || 9) / 1.5) })}><span>{c.name}</span><span className="eyebrow">CA {d.ac} · PF {d.hp}</span></button>; })}
       </div>}
       {tab === "monsters" && <>
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search monsters…", "Cerca mostri…")} data-testid="token-monster-search" />
@@ -85,6 +89,10 @@ export function SelectionPanel({ s, update, selected, setSelected }) {
           <Button size="sm" variant={item.hidden ? "default" : "outline"} onClick={() => patch({ hidden: !item.hidden })} data-testid="selection-hidden">{item.hidden ? <EyeOff className="mr-1 h-4 w-4" /> : <Eye className="mr-1 h-4 w-4" />}{item.hidden ? L("Hidden", "Nascosto") : L("Visible", "Visibile")}</Button>
           <Swatches value={item.color} onChange={(color) => patch({ color })} />
         </div>
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <label className="flex items-center gap-1.5"><span className="eyebrow">{L("Vision m", "Vista m")}</span><Input type="number" min={0} step={1.5} className="h-7" value={tokenVision(item) * 1.5} onChange={(e) => patch({ vision: Math.max(0, Math.round((Number(e.target.value) || 0) / 1.5)) })} data-testid="selection-vision" /></label>
+          <label className="flex items-center gap-1.5"><span className="eyebrow">{L("Speed m", "Velocità m")}</span><Input type="number" min={0} step={1.5} className="h-7" value={tokenSpeed(item) * 1.5} onChange={(e) => patch({ speed: Math.max(0, Math.round((Number(e.target.value) || 0) / 1.5)) })} data-testid="selection-speed" /></label>
+        </div>
         <div className="flex flex-wrap gap-1" data-testid="selection-conditions">{CONDITIONS.map((c) => { const on = item.conditions.includes(N(c.n)) || item.conditions.includes(c.id); return (
           <button key={c.id} title={c.desc} data-testid={`condition-${c.id}`} className={`chip normal-case ${on ? "chip-on" : ""}`}
             onClick={() => patch({ conditions: on ? item.conditions.filter((x) => x !== c.id && x !== N(c.n)) : [...item.conditions, c.id] })}>{N(c.n)}</button>); })}</div>
@@ -105,6 +113,8 @@ export function InitiativePanel({ s, update, readOnly }) {
   const next = () => update((p) => (p.initiative.length ? (p.turn + 1 >= p.initiative.length ? { turn: 0, round: p.round + 1 } : { turn: p.turn + 1 }) : {}));
   return (
     <div className="space-y-3" data-testid="initiative-panel">
+      {!readOnly ? <label className="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"><span>{L("Turn mode", "Modalità a turni")}<span className="block text-xs text-muted-foreground">{L("Players move only on their turn, within their speed.", "I giocatori muovono solo nel loro turno, entro la loro velocità.")}</span></span><Switch checked={!!s.turn_mode} onCheckedChange={(on) => update({ turn_mode: on })} data-testid="turn-mode-switch" /></label>
+        : s.turn_mode && <p className="rounded-md border border-amber-500/40 px-3 py-2 text-xs text-amber-200" data-testid="turn-mode-note">{L("Turn mode: you can move only on your turn, within your speed.", "Modalità a turni: puoi muovere solo nel tuo turno, entro la tua velocità.")}</p>}
       <div className="flex items-center justify-between"><span className="font-mono text-sm">{L("Round", "Round")} <b className="text-amber-300" data-testid="round-number">{s.round}</b></span>
         {!readOnly && <div className="flex gap-1"><Button size="sm" variant="secondary" onClick={rollAll} data-testid="initiative-roll">{L("Roll all", "Tira per tutti")}</Button><Button size="sm" onClick={next} data-testid="initiative-next"><ChevronRight className="h-4 w-4" /></Button></div>}</div>
       {!order.length && <p className="text-sm text-muted-foreground">{L("Add tokens, then roll initiative.", "Aggiungi i segnalini, poi tira l'iniziativa.")}</p>}
@@ -166,38 +176,36 @@ export function ChatPanel({ s, update }) {
   );
 }
 
-function sfx(kind) {
-  const ctx = new (window.AudioContext || window.webkitAudioContext)(), t = ctx.currentTime;
-  const tone = (type, f1, f2, dur, vol = 0.25) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + dur); };
-  const noise = (dur, type, freq, vol = 0.5) => { const b = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); src.buffer = b; f.type = type; f.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); src.connect(f).connect(g).connect(ctx.destination); src.start(t); };
-  ({ sword: () => { noise(0.25, "highpass", 3000, 0.4); tone("triangle", 2200, 900, 0.4); }, thunder: () => noise(2.5, "lowpass", 180, 0.9), bell: () => { tone("sine", 660, 655, 2.2); tone("sine", 1320, 1310, 1.4, 0.1); },
-    horn: () => tone("sawtooth", 175, 165, 1.6, 0.2), magic: () => { tone("sine", 400, 1800, 0.8); tone("triangle", 800, 2600, 0.8, 0.1); }, door: () => { tone("square", 95, 45, 0.5, 0.2); noise(0.3, "lowpass", 400, 0.5); } })[kind]();
-  setTimeout(() => ctx.close(), 3500);
-}
 const ytId = (url) => (url.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/) || [])[1];
 
-export function AudioPanel({ s, update }) {
+export function AudioPanel({ s, update, enable }) {
   const { L } = useL();
   const [yt, setYt] = useState("");
   const [playing, setPlaying] = useState(null);
-  const addYt = (e) => { e.preventDefault(); const id = ytId(yt); if (!id) return toast.error(L("Not a valid YouTube link", "Link YouTube non valido")); update((p) => ({ tracks: [...p.tracks, { id: uid(), kind: "youtube", name: `YouTube ${id}`, url: id }] })); setYt(""); };
+  const a = s.audio || {}, amb = a.amb || [];
+  const setAudio = async (p) => { await enable(); update((prev) => ({ audio: { ...(prev.audio || {}), ...p } })); };
+  const addYt = (e) => { e.preventDefault(); const id = ytId(yt); if (!id) return toast.error(L("Not a valid YouTube link", "Link YouTube non valido")); update((p) => ({ tracks: [...p.tracks, { id: uid(), kind: "youtube", name: `YouTube ${id}`, url: id }] })); setYt(""); return undefined; };
   return (
     <div className="space-y-4" data-testid="audio-panel">
+      <p className="text-xs text-muted-foreground">{L("Everything you start here is heard by the players who turned the scene sounds on.", "Tutto quello che avvii qui lo sentono i giocatori che hanno attivato i suoni della scena.")}</p>
+      <div><div className="mb-2 flex items-center justify-between"><span className="eyebrow">{L("Ambience (mixable)", "Ambienti (si possono sommare)")}</span>
+        {(amb.length > 0 || a.track) && <button className="chip normal-case text-red-300" onClick={() => setAudio({ amb: [], track: "" })} data-testid="audio-stop-all"><Square className="mr-1 h-3 w-3" />{L("Stop all", "Ferma tutto")}</button>}</div>
+        <div className="grid grid-cols-3 gap-2">{AMBIENCES.map(([k, en, it]) => <Button key={k} size="sm" variant={amb.includes(k) ? "default" : "outline"} className="h-auto whitespace-normal py-1.5 text-xs" onClick={() => setAudio({ amb: amb.includes(k) ? amb.filter((x) => x !== k) : [...amb, k] })} data-testid={`amb-${k}`}>{L(en, it)}</Button>)}</div></div>
       <div><div className="eyebrow mb-2">{L("Quick effects", "Effetti rapidi")}</div>
-        <div className="grid grid-cols-3 gap-2">{[["sword", L("Sword", "Spada")], ["thunder", L("Thunder", "Tuono")], ["bell", L("Bell", "Campana")], ["horn", L("Horn", "Corno")], ["magic", L("Magic", "Magia")], ["door", L("Door", "Porta")]].map(([k, l]) => <Button key={k} size="sm" variant="outline" onClick={() => sfx(k)} data-testid={`sfx-${k}`}>{l}</Button>)}</div></div>
-      <div className="space-y-2"><div className="eyebrow">{L("Soundtrack", "Colonna sonora")}</div>
+        <div className="grid grid-cols-3 gap-2">{EFFECTS.map(([k, en, it]) => <Button key={k} size="sm" variant="outline" className="text-xs" onClick={() => setAudio({ sfx: { k, id: uid() } })} data-testid={`sfx-${k}`}>{L(en, it)}</Button>)}</div></div>
+      <div className="space-y-2"><div className="eyebrow">{L("My tracks", "Le mie tracce")}</div>
         <UploadButton accept="audio/*" testid="audio-upload" onUploaded={(f) => update((p) => ({ tracks: [...p.tracks, { id: uid(), kind: "file", name: f.name, url: f.url }] }))}>{L("Upload audio file", "Carica file audio")}</UploadButton>
-        <form className="flex gap-2" onSubmit={addYt}><Input value={yt} onChange={(e) => setYt(e.target.value)} placeholder={L("YouTube link", "Link YouTube")} data-testid="youtube-input" /><Button size="sm" type="submit" data-testid="youtube-add">+</Button></form>
+        <form className="flex gap-2" onSubmit={addYt}><Input value={yt} onChange={(e) => setYt(e.target.value)} placeholder={L("YouTube link (only you hear it)", "Link YouTube (lo senti solo tu)")} data-testid="youtube-input" /><Button size="sm" type="submit" data-testid="youtube-add">+</Button></form>
       </div>
       {!s.tracks.length && <p className="text-sm text-muted-foreground">{L("No tracks yet.", "Ancora nessuna traccia.")}</p>}
-      <ul className="space-y-2" data-testid="track-list">{s.tracks.map((t) => (
-        <li key={t.id} className="rounded-md border bg-background/50 p-2" data-testid={`track-${t.id}`}>
-          <div className="mb-1 flex items-center gap-2 text-sm"><span className="flex-1 truncate">{t.name}</span>
-            {t.kind === "youtube" && <button onClick={() => setPlaying(playing === t.id ? null : t.id)} data-testid={`track-play-${t.id}`} aria-label="play"><Play className={`h-4 w-4 ${playing === t.id ? "text-amber-400" : ""}`} /></button>}
-            <button onClick={() => update((p) => ({ tracks: p.tracks.filter((x) => x.id !== t.id) }))} data-testid={`track-remove-${t.id}`} aria-label="remove"><X className="h-4 w-4 text-muted-foreground" /></button></div>
-          {t.kind === "file" && <audio controls loop src={fileUrl(t.url)} className="h-8 w-full" />}
-          {t.kind === "youtube" && playing === t.id && <iframe title={t.name} className="aspect-video w-full rounded" allow="autoplay; encrypted-media" src={`https://www.youtube.com/embed/${t.url}?autoplay=1&loop=1&playlist=${t.url}`} />}
-        </li>))}</ul>
+      <ul className="space-y-2" data-testid="track-list">{s.tracks.map((t) => { const on = t.kind === "file" ? a.track === t.id : playing === t.id; return (
+        <li key={t.id} className={`rounded-md border bg-background/50 p-2 ${on ? "border-amber-500/60" : ""}`} data-testid={`track-${t.id}`}>
+          <div className="flex items-center gap-2 text-sm">
+            <button onClick={() => (t.kind === "file" ? setAudio({ track: on ? "" : t.id }) : setPlaying(on ? null : t.id))} data-testid={`track-play-${t.id}`} aria-label="play">{on ? <Pause className="h-4 w-4 text-amber-400" /> : <Play className="h-4 w-4" />}</button>
+            <span className="flex-1 truncate">{t.name}</span>
+            <button onClick={() => update((p) => ({ tracks: p.tracks.filter((x) => x.id !== t.id), ...(p.audio?.track === t.id ? { audio: { ...p.audio, track: "" } } : {}) }))} data-testid={`track-remove-${t.id}`} aria-label="remove"><X className="h-4 w-4 text-muted-foreground" /></button></div>
+          {t.kind === "youtube" && on && <iframe title={t.name} className="mt-2 aspect-video w-full rounded" allow="autoplay; encrypted-media" src={`https://www.youtube.com/embed/${t.url}?autoplay=1&loop=1&playlist=${t.url}`} />}
+        </li>); })}</ul>
     </div>
   );
 }
@@ -220,13 +228,21 @@ export function MapPanel({ s, update, setHandout }) {
           <input type="color" value={map.bg} onChange={(e) => setMap({ bg: e.target.value })} data-testid="map-bg-color" title={L("Background", "Sfondo")} />
         </div></div>
       <div className="space-y-2"><div className="eyebrow">{L("Atmosphere", "Atmosfera")}</div>
-        <div className="flex flex-wrap gap-1">{[["none", L("None", "Nessuno")], ["rain", L("Rain", "Pioggia")], ["snow", L("Snow", "Neve")], ["fog", L("Mist", "Foschia")], ["embers", L("Embers", "Braci")]].map(([k, l]) => <button key={k} onClick={() => update({ weather: k })} data-testid={`weather-${k}`} className={`chip normal-case ${s.weather === k ? "chip-on" : ""}`}>{l}</button>)}</div></div>
+        <div className="flex flex-wrap gap-1">{[["none", L("None", "Nessuno")], ["rain", L("Rain", "Pioggia")], ["storm", L("Thunderstorm", "Temporale")], ["snow", L("Snow", "Neve")], ["fog", L("Mist", "Nebbia")], ["sand", L("Sandstorm", "Tempesta di sabbia")], ["embers", L("Embers", "Braci")]].map(([k, l]) => <button key={k} onClick={() => update({ weather: k })} data-testid={`weather-${k}`} className={`chip normal-case ${s.weather === k ? "chip-on" : ""}`}>{l}</button>)}</div>
+        {s.weather !== "none" && <div className="flex items-center gap-1 text-xs"><span className="eyebrow mr-1">{L("Intensity", "Intensità")}</span>{[[1, L("Light", "Leggera")], [2, L("Medium", "Media")], [3, L("Heavy", "Forte")]].map(([n, l]) => <button key={n} onClick={() => update({ weather_level: n })} data-testid={`weather-level-${n}`} className={`chip normal-case ${(s.weather_level || 2) === n ? "chip-on" : ""}`}>{l}</button>)}</div>}</div>
       <div className="space-y-2"><div className="eyebrow">{L("Fog of war", "Nebbia di guerra")}</div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant={s.fog_enabled ? "default" : "outline"} onClick={() => update({ fog_enabled: !s.fog_enabled })} data-testid="fog-toggle">{s.fog_enabled ? L("On", "Attiva") : L("Off", "Spenta")}</Button>
           <Button size="sm" variant="secondary" data-testid="fog-cover-all" onClick={() => update((p) => ({ fog_enabled: true, fog: Array.from({ length: p.map.cols * p.map.rows }, (_, i) => `${i % p.map.cols},${Math.floor(i / p.map.cols)}`) }))}>{L("Cover all", "Copri tutto")}</Button>
           <Button size="sm" variant="secondary" data-testid="fog-reveal-all" onClick={() => update({ fog: [] })}>{L("Reveal all", "Rivela tutto")}</Button>
-        </div></div>
+        </div>
+        <label className="block text-xs"><span className="eyebrow">{L("Characters' vision", "Vista dei personaggi")}</span>
+          <select className="sel mt-1 h-8" value={s.vision || "off"} onChange={(e) => update({ vision: e.target.value, ...(e.target.value !== "off" ? { fog_enabled: true } : {}) })} data-testid="vision-mode">
+            <option value="off">{L("Off: only the fog I paint", "Spenta: solo la nebbia che dipingo io")}</option>
+            <option value="live">{L("Live: only what they see now", "Dal vivo: solo ciò che vedono ora")}</option>
+            <option value="explored">{L("Explored: what they saw stays open", "Esplorata: ciò che hanno visto resta scoperto")}</option>
+          </select></label>
+        <p className="text-xs text-muted-foreground">{L("Paint the fog with the fog tool (or Cover all). Each token clears it within its vision radius, editable on the token.", "Dipingi la nebbia con lo strumento nebbia (o Copri tutto). Ogni segnalino la apre entro il suo raggio di vista, modificabile sul segnalino.")}</p></div>
       <div className="space-y-2"><div className="eyebrow">{L("Map objects", "Oggetti sulla mappa")}</div>
         <div className="flex flex-wrap gap-2">
           <UploadButton testid="prop-upload" onUploaded={async (f) => { const [w, h] = await imageDims(f.url); const pw = map.grid * 3; update((p) => ({ props: [...p.props, { id: uid(), image: f.url, x: map.grid, y: map.grid, w: pw, h: (pw * h) / w }] })); }}>{L("Add image", "Aggiungi immagine")}</UploadButton>

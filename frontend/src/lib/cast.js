@@ -1,0 +1,90 @@
+import { FORBIDDEN, SCHOOL_IT } from "@/data/investigator";
+
+const num = (v) => Number(String(v).replace(",", "."));
+const texts = (x) => (Array.isArray(x) ? x : [x]).filter(Boolean).join(" ");
+
+// Area template in squares (1 square = 1.5 m = 5 ft), read from the spell text.
+export function spellArea(spell) {
+  const d = texts(spell.desc);
+  const ft = [["circle", /(\d+)-foot-radius[^.]{0,40}?(?:sphere|cylinder|circle)/i], ["cone", /(\d+)-foot cone/i], ["square", /(\d+)-foot cube/i], ["line", /line (\d+) feet long/i], ["circle", /(\d+)-foot emanation/i], ["circle", /(\d+)-foot-radius/i]];
+  const m = [["circle", /(?:sfera|raggio|emanazione|cilindro)[^.]{0,12}?di (\d+(?:,\d+)?) m/i], ["cone", /cono di (\d+(?:,\d+)?) m/i], ["square", /cubo di (\d+(?:,\d+)?) m/i], ["line", /linea[^.]{0,20}?di (\d+(?:,\d+)?) m/i]];
+  for (const [shape, re] of ft) { const hit = d.match(re); if (hit) return { shape, size: Math.max(1, Math.round(num(hit[1]) / 5)) }; }
+  for (const [shape, re] of m) { const hit = d.match(re); if (hit) return { shape, size: Math.max(1, Math.round(num(hit[1]) / 1.5)) }; }
+  return null;
+}
+
+// Range in squares: 0 = self, 1 = touch, null = unlimited or unknown.
+export function spellRange(spell) {
+  const r = texts(spell.range);
+  if (!r) return null;
+  if (/self|incantatore|personale/i.test(r)) return 0;
+  if (/touch|contatto/i.test(r)) return 1;
+  let hit = r.match(/(\d+(?:[.,]\d+)?)\s*(?:feet|foot|ft)/i);
+  if (hit) return Math.round(num(hit[1]) / 5);
+  hit = r.match(/(\d+(?:[.,]\d+)?)\s*m\b/i);
+  if (hit) return Math.round(num(hit[1]) / 1.5);
+  return null;
+}
+
+export function slotOptions(spell, d, used, L) {
+  if (!d?.spell || spell.level === 0) return [];
+  if (d.spell.slots.pact) return d.spell.slots.level >= spell.level && (used.pact || 0) < d.spell.slots.pact ? [["pact", `${L("Pact slot, level", "Slot del patto, livello")} ${d.spell.slots.level}`]] : [];
+  return d.spell.slots.list.map((n, i) => [String(i + 1), `${L("Level", "Livello")} ${i + 1} (${n - Math.min(used[i + 1] || 0, n)}/${n})`, n - (used[i + 1] || 0)]).filter(([k, , free]) => Number(k) >= spell.level && free > 0);
+}
+
+export function castLaw(ch, spell, L) {
+  if (ch?.extra?.ruleset !== "investigator") return { alerts: [], illegal: false, tag: "" };
+  const ban = FORBIDDEN[spell.school], permit = !!ch.extra?.magic_permit;
+  const alerts = [
+    ban === "world" && L("Necromancy is forbidden everywhere: casting it is a crime.", "La Necromanzia è proibita in tutto il mondo: lanciarla è un crimine."),
+    ban === "city" && `${L("Forbidden school in town", "Scuola proibita in città")}: ${SCHOOL_IT[spell.school]}.`,
+    !permit && L("No magic permit: casting any spell is illegal.", "Senza porto di magia: lanciare qualsiasi incantesimo è illegale."),
+    permit && !ban && L("Remember: you still need a just cause.", "Ricorda: serve comunque una giusta causa."),
+  ].filter(Boolean);
+  const tag = [ban && `${L("forbidden school", "scuola proibita")}: ${SCHOOL_IT[spell.school]}`, !permit && L("no magic permit", "senza porto di magia")].filter(Boolean).join(", ");
+  return { alerts, illegal: !!(ban || !permit), tag };
+}
+
+export const castMessage = (who, spell, slotKey, law, L, N) =>
+  `${who} ${L("casts", "lancia")} ${N(spell.n)}${slotKey && slotKey !== "pact" ? ` (${L("level", "livello")} ${slotKey})` : ""}${law.illegal ? ` ⚠ ${law.tag}` : ""}`;
+
+// Vision radius in squares granted by the species' darkvision, or dim light otherwise.
+export const DIM_VISION = 4;
+export function visionOf(species) { const m = (species?.desc || "").match(/Scurovisione (\d+) m/i); return m ? Math.round(Number(m[1]) / 1.5) : DIM_VISION; }
+export const tokenVision = (t) => t.vision ?? (t.kind === "character" ? 12 : 0);
+export const tokenSpeed = (t) => t.speed ?? 6;
+
+export function visionCells(s) {
+  const g = s.map.grid, cells = new Set();
+  s.tokens.forEach((t) => {
+    const v = tokenVision(t);
+    if (v <= 0 || t.hidden) return;
+    const size = t.size || 1, tx = t.x / g + size / 2, ty = t.y / g + size / 2, r = v + size / 2;
+    for (let cy = Math.max(0, Math.floor(ty - r) - 1); cy < Math.min(s.map.rows, Math.floor(ty + r) + 2); cy++)
+      for (let cx = Math.max(0, Math.floor(tx - r) - 1); cx < Math.min(s.map.cols, Math.floor(tx + r) + 2); cx++)
+        if ((cx + 0.5 - tx) ** 2 + (cy + 0.5 - ty) ** 2 <= r * r) cells.add(`${cx},${cy}`);
+  });
+  return cells;
+}
+export const turnKey = (s) => `${s.round}:${s.turn}`;
+export const activeToken = (s) => { const o = [...s.initiative].sort((a, b) => b.init - a.init); return o.length ? o[s.turn % o.length].tokenId : ""; };
+export const movedOf = (s, id) => (s.moved?.key === turnKey(s) ? s.moved[id] || 0 : 0);
+
+// Where the spell would land: origin = caster, point = aimed spot (map pixels).
+export function castGeometry(s, cast, point) {
+  const g = s.map.grid, t = s.tokens.find((x) => x.id === cast.tokenId);
+  const origin = t ? [t.x + ((t.size || 1) * g) / 2, t.y + ((t.size || 1) * g) / 2] : null;
+  const range = spellRange(cast.spell), a = spellArea(cast.spell);
+  const far = (p) => !!origin && range !== null && range > 0 && Math.hypot(p[0] - origin[0], p[1] - origin[1]) > range * g + g / 2;
+  const snap = (v) => Math.round(v / (g / 2)) * (g / 2);
+  let area = null, out = false, needsPoint = false;
+  if (a) {
+    const len = a.size * g, half = a.shape === "square" ? len / 2 : 0;
+    if (a.shape === "cone" || a.shape === "line") {
+      const o = origin || point; needsPoint = true;
+      if (o) area = { ...a, x: o[0], y: o[1], rot: origin && point ? Math.round((Math.atan2(point[1] - o[1], point[0] - o[0]) * 180) / Math.PI) : 0 };
+    } else if (range === 0 && origin) area = { ...a, x: origin[0] - half, y: origin[1] - half, rot: 0 };
+    else { needsPoint = true; if (point) { area = { ...a, x: snap(point[0]) - half, y: snap(point[1]) - half, rot: 0 }; out = far(point); } }
+  } else if (point) out = far(point);
+  return { origin, rangePx: origin && range ? range * g : 0, area, out, needsPoint, target: !a && point ? point : null };
+}

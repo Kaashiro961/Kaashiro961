@@ -38,6 +38,8 @@ INDEXES: dict[str, list[IndexModel]] = {
     **{name: [IndexModel([("campaign_id", ASCENDING)], name="campaign_id")] for name in SCOPED},
     "campaigns": [IndexModel([("owner_id", ASCENDING)], name="owner_id"), IndexModel([("members.user_id", ASCENDING)], name="member_id"), IndexModel([("invite_code", ASCENDING)], name="invite_code")],
     "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True)],
+    "rtc_signals": [IndexModel([("at", ASCENDING)], name="ttl", expireAfterSeconds=120), IndexModel([("sid", ASCENDING), ("to", ASCENDING)], name="sid_to")],
+    "rtc_peers": [IndexModel([("at", ASCENDING)], name="ttl", expireAfterSeconds=120), IndexModel([("sid", ASCENDING)], name="sid")],
 }
 
 
@@ -148,7 +150,12 @@ class Session(Scoped):
     drawings: list[dict[str, Any]] = []
     fog: list[str] = []
     fog_enabled: bool = False
-    weather: Literal["none", "rain", "snow", "fog", "embers"] = "none"
+    weather: Literal["none", "rain", "storm", "snow", "fog", "embers", "sand"] = "none"
+    weather_level: int = Field(default=2, ge=1, le=3)
+    vision: Literal["off", "live", "explored"] = "off"
+    turn_mode: bool = False
+    moved: dict[str, Any] = {}
+    audio: dict[str, Any] = {}
     initiative: list[dict[str, Any]] = []
     turn: int = 0
     round: int = 1
@@ -364,7 +371,44 @@ def with_inbox(out: dict) -> dict:
     out["tokens"] = [{**t, "x": moves[t["id"]]["x"], "y": moves[t["id"]]["y"]} if t.get("id") in moves else t for t in out["tokens"]]
     known = {m.get("id") for m in out["chat"]}
     out["chat"] = out["chat"] + sorted((m for m in (inbox.get("chat") or {}).values() if m["id"] not in known), key=lambda m: m["ts"])
+    have = {a.get("id") for a in out["areas"]}
+    out["areas"] = out["areas"] + [a for a in (inbox.get("areas") or {}).values() if a["id"] not in have]
+    key = turn_key(out)
+    moved = out.get("moved") or {}
+    moved = {**moved} if moved.get("key") == key else {"key": key}
+    for tid, mv in moves.items():
+        if mv.get("key") == key:
+            moved[tid] = max(moved.get(tid, 0), mv.get("used", 0))
+    out["moved"] = moved
     return out
+
+
+def turn_key(doc: dict) -> str:
+    return f"{doc.get('round', 1)}:{doc.get('turn', 0)}"
+
+
+def recent_pings(doc: dict) -> list[dict]:
+    limit = time.time() * 1000 - 15000
+    return [p for p in ((doc.get("inbox") or {}).get("pings") or {}).values() if p.get("ts", 0) > limit]
+
+
+def vision_cells(doc: dict) -> set[str]:
+    """Cells lit by the vision radius of tokens (no walls)."""
+    m = doc.get("map") or {}
+    g, cols, rows = m.get("grid") or 50, m.get("cols", 30), m.get("rows", 20)
+    cells: set[str] = set()
+    for t in doc.get("tokens") or []:
+        v = t.get("vision")
+        v = (12 if t.get("kind") == "character" else 0) if v is None else v
+        if v <= 0 or t.get("hidden"):
+            continue
+        size = t.get("size") or 1
+        tx, ty, r = t.get("x", 0) / g + size / 2, t.get("y", 0) / g + size / 2, v + size / 2
+        for cy in range(max(0, int(ty - r) - 1), min(rows, int(ty + r) + 2)):
+            for cx in range(max(0, int(tx - r) - 1), min(cols, int(tx + r) + 2)):
+                if (cx + 0.5 - tx) ** 2 + (cy + 0.5 - ty) ** 2 <= r * r:
+                    cells.add(f"{cx},{cy}")
+    return cells
 
 
 async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
@@ -381,9 +425,13 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
         elif name == "events" and gone(o["entity_id"]):
             o["entity_id"] = ""
         elif name == "sessions":
+            o["pings"] = recent_pings(o)
             with_inbox(o)
             g = o["map"].get("grid") or 50
             fog = set(o["fog"]) if o["fog_enabled"] else set()
+            if fog and o.get("vision", "off") != "off":
+                fog -= vision_cells(o)
+            o["fog"] = sorted(fog)
             o["tokens"] = [t for t in o["tokens"] if not t.get("hidden") and f"{int((t.get('x', 0) + 1) // g)},{int((t.get('y', 0) + 1) // g)}" not in fog]
             o["handouts"] = [h for h in o["handouts"] if h.get("id") == o["shown_handout"]]
             o["notes"], o["inbox"] = "", {}
@@ -447,7 +495,8 @@ def register(name: str, Model: type[Scoped]) -> None:
         if name == "sessions":
             inbox = old.get("inbox") or {}
             data.pop("inbox", None)
-            seen = [f"inbox.{kind}.{k}" for kind in ("moves", "chat") for k, v in (inbox.get(kind) or {}).items() if v.get("ts", 0) <= body.inbox_seen]
+            seen = [f"inbox.{kind}.{k}" for kind in ("moves", "chat", "areas") for k, v in (inbox.get(kind) or {}).items() if v.get("ts", 0) <= body.inbox_seen]
+            seen += [f"inbox.pings.{k}" for k, v in (inbox.get("pings") or {}).items() if v.get("ts", 0) < time.time() * 1000 - 15000]
             if seen:
                 update["$unset"] = dict.fromkeys(seen, "")
         await col.update_one({"_id": old["_id"]}, update)
@@ -498,8 +547,108 @@ async def move_token(sid: str, body: MoveIn, user: User):
     g, size = m.get("grid") or 50, token.get("size") or 1
     x = min(max(round(body.x / g) * g, 0), max((m.get("cols", 30) - size) * g, 0))
     y = min(max(round(body.y / g) * g, 0), max((m.get("rows", 20) - size) * g, 0))
-    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.moves.{body.token_id}": {"x": x, "y": y, "ts": time.time() * 1000}}})
+    entry = {"x": x, "y": y, "ts": time.time() * 1000}
+    if doc.get("turn_mode") and doc.get("initiative"):
+        key = turn_key(doc)
+        if ctx["role"] != "master" and active_token(doc) != body.token_id:
+            raise HTTPException(403, "Not your turn")
+        pend = ((doc.get("inbox") or {}).get("moves") or {}).get(body.token_id) or {}
+        moved = doc.get("moved") or {}
+        used = max(pend.get("used", 0) if pend.get("key") == key else 0, moved.get(body.token_id, 0) if moved.get("key") == key else 0)
+        used += max(abs(x - token.get("x", 0)), abs(y - token.get("y", 0))) / g
+        speed = token.get("speed")
+        if ctx["role"] != "master" and used > (6 if speed is None else speed) + 1e-6:
+            raise HTTPException(403, "Movement exhausted")
+        entry.update(key=key, used=used)
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.moves.{body.token_id}": entry}})
     return {"x": x, "y": y}
+
+
+def active_token(doc: dict) -> str:
+    order = sorted(doc.get("initiative") or [], key=lambda i: -(i.get("init") or 0))
+    return order[doc.get("turn", 0) % len(order)].get("tokenId", "") if order else ""
+
+
+async def owns_token(doc: dict, token_id: str, ctx: dict) -> bool:
+    token = next((t for t in doc.get("tokens") or [] if t.get("id") == token_id), None)
+    if not token or token.get("kind") != "character":
+        return False
+    return bool(await db.characters.find_one({"_id": oid(token.get("ref", "")), "campaign_id": ctx["cid"], "owner_id": ctx["uid"], **LIVE}))
+
+
+class PingIn(BaseModel):
+    id: TokenId
+    x: float
+    y: float
+
+
+class AreaIn(BaseModel):
+    id: TokenId
+    shape: Literal["circle", "cone", "square", "line"]
+    size: float = Field(ge=0.5, le=60)
+    color: str = Field(default="#f59e0b", pattern=r"^#[0-9a-fA-F]{6}$")
+    label: str = Field(default="", max_length=80)
+    rot: float = 0
+    x: float
+    y: float
+
+
+class RtcSignal(BaseModel):
+    to: str = Field(max_length=64)
+    data: dict[str, Any]
+
+
+class RtcIn(BaseModel):
+    send: list[RtcSignal] = Field(default=[], max_length=60)
+    leave: bool = False
+
+
+@api.post("/sessions/{sid}/ping")
+async def ping(sid: str, body: PingIn, user: User):
+    doc, _ = await load("sessions", sid, user)
+    old = {f"inbox.pings.{k}": "" for k, v in ((doc.get("inbox") or {}).get("pings") or {}).items() if v.get("ts", 0) < time.time() * 1000 - 15000}
+    entry = {"id": body.id, "x": body.x, "y": body.y, "who": user["name"], "ts": time.time() * 1000}
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.pings.{body.id}": entry}, **({"$unset": old} if old else {})})
+    return entry
+
+
+@api.post("/sessions/{sid}/area")
+async def place_area(sid: str, body: AreaIn, user: User):
+    doc, _ = await load("sessions", sid, user)
+    if len((doc.get("inbox") or {}).get("areas") or {}) >= 20:
+        raise HTTPException(429, "Too many pending areas")
+    entry = {**body.model_dump(), "by": user["name"], "ts": time.time() * 1000}
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.areas.{body.id}": entry}})
+    return entry
+
+
+@api.post("/sessions/{sid}/endturn")
+async def end_turn(sid: str, user: User):
+    doc, ctx = await load("sessions", sid, user)
+    if not doc.get("turn_mode") or not await owns_token(doc, active_token(doc), ctx):
+        raise HTTPException(403, "Not your turn")
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {"inbox.endturn": {"key": turn_key(doc), "ts": time.time() * 1000}}})
+    return {"ok": True}
+
+
+@api.post("/sessions/{sid}/rtc")
+async def rtc(sid: str, body: RtcIn, user: User):
+    """Presence + signalling mailbox for the browser-to-browser call."""
+    await load("sessions", sid, user)
+    me, now = user["user_id"], datetime.now(timezone.utc)
+    if body.leave:
+        await db.rtc_peers.update_one({"sid": sid, "uid": me}, {"$set": {"ts": 0, "at": now}})
+        return {"me": me, "peers": [], "signals": []}
+    await db.rtc_peers.update_one({"sid": sid, "uid": me}, {"$set": {"name": user["name"], "ts": time.time(), "at": now}}, upsert=True)
+    peers = await db.rtc_peers.find({"sid": sid, "ts": {"$gt": time.time() - 8}, "uid": {"$ne": me}}, {"_id": 0, "uid": 1, "name": 1}).to_list(12)
+    live = {p["uid"] for p in peers}
+    docs = [{"sid": sid, "to": s.to, "from": me, "data": s.data, "at": now, "delivered": False} for s in body.send if s.to in live and len(str(s.data)) < 30000]
+    if docs:
+        await db.rtc_signals.insert_many(docs)
+    inbox = await db.rtc_signals.find({"sid": sid, "to": me, "delivered": False}).sort("at", 1).to_list(200)
+    if inbox:
+        await db.rtc_signals.update_many({"_id": {"$in": [d["_id"] for d in inbox]}}, {"$set": {"delivered": True}})
+    return {"me": me, "peers": peers, "signals": [{"from": d["from"], "data": d["data"]} for d in inbox]}
 
 
 @api.post("/sessions/{sid}/chat")

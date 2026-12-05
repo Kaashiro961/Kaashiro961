@@ -129,7 +129,8 @@ export function CastSpell({ cid, ch, d, spell, save }) {
   ].filter(Boolean) : [];
   const illegal = inv && (ban || !permit);
   const cast = async () => {
-    if (illegal) toast.warning(L("Illegal casting", "Lancio illegale"), { description: alerts.filter((a) => !a.startsWith("Ricorda") && !a.startsWith("Remember")).join(" ") });
+    if (illegal && !scene) toast.warning(L("Illegal casting", "Lancio illegale"), { description: alerts.filter((a) => !a.startsWith("Ricorda") && !a.startsWith("Remember")).join(" ") });
+    if (scene) return nav(`/c/${cid}/tabletop/${scene}?cast=${encodeURIComponent(spell.id)}&ch=${ch.id}&slot=${slotKey || ""}`);
     if (slotKey) save({ extra: { ...ch.extra, slots_used: { ...used, [slotKey]: (used[slotKey] || 0) + 1 } } });
     if (!scene) return toast.success(`${ch.name}: ${N(spell.n)}`);
     await api.post(`/sessions/${scene}/chat`, { text: `${ch.name} ${L("casts", "lancia")} ${N(spell.n)}${slotKey && slotKey !== "pact" ? ` (${L("level", "livello")} ${slotKey})` : ""}${illegal ? ` ⚠ ${[ban && `${L("forbidden school", "scuola proibita")}: ${SCHOOL_IT[spell.school]}`, !permit && L("no magic permit", "senza porto di magia")].filter(Boolean).join(", ")}` : ""}` }).catch(() => {});
@@ -143,7 +144,8 @@ export function CastSpell({ cid, ch, d, spell, save }) {
         {spell.level > 0 && <select className="sel" value={slotKey || ""} onChange={(e) => setSlot(e.target.value)} data-testid="cast-slot">{!options.length && <option value="">{L("No slots left", "Nessuno slot disponibile")}</option>}{options.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>}
         <select className="sel" value={scene || ""} onChange={(e) => setSid(e.target.value)} data-testid="cast-scene">{!sessions.length && <option value="">{L("No scene available", "Nessuna scena disponibile")}</option>}{sessions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
       </div>
-      <Button size="sm" disabled={blocked} onClick={cast} data-testid="cast-button">{scene ? L("Cast and open the scene", "Lancia e apri la scena") : L("Cast", "Lancia")}</Button>
+      {scene && <p className="text-xs text-muted-foreground">{L("You will see range and area on the map; the slot is spent only when you confirm there.", "Vedrai gittata e area sulla mappa; lo slot si consuma solo quando confermi lì.")}</p>}
+      <Button size="sm" disabled={blocked} onClick={cast} data-testid="cast-button">{scene ? L("Aim on the scene", "Mira sulla scena") : L("Cast", "Lancia")}</Button>
     </div>
   );
 }

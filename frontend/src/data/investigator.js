@@ -92,7 +92,7 @@ const BG_NOTE = {
   scribe: "Esperto di documenti, archivi e corrispondenza, preciso e istruito.", soldier: "Veterano o recluta, formato dalla disciplina militare e dal combattimento.",
   wayfarer: "Anima errante, abituata alla strada, all'imprevisto e alla sopravvivenza.",
 };
-export const SCHOOL_IT = { Evocation: "Invocazione", Illusion: "Illusione", Enchantment: "Ammaliamento", Transmutation: "Trasmutazione", Necromancy: "Necromanzia" };
+export const SCHOOL_IT = { Abjuration: "Abiurazione", Conjuration: "Evocazione", Divination: "Divinazione", Evocation: "Invocazione", Illusion: "Illusione", Enchantment: "Ammaliamento", Transmutation: "Trasmutazione", Necromancy: "Necromanzia" };
 export const FORBIDDEN = { Evocation: "city", Illusion: "city", Enchantment: "city", Transmutation: "city", Necromancy: "world" };
 export const MAGIC_LAW = [
   "Scuole proibite in città: Invocazione, Illusione, Ammaliamento e Trasmutamento (ammesse solo nelle strutture d'insegnamento e alle forze dell'ordine).",

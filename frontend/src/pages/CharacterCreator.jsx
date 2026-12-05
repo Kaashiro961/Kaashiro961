@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Field, PageHead, UploadButton } from "@/components/common";
 import { Portrait } from "@/pages/Characters";
 import { ABIL, ABILITIES, ALIGNMENTS, POINT_COST, STANDARD_ARRAY } from "@/data/rules";
-import { FORBIDDEN, INV_KIT, MAGIC_LAW, invEquip, rulesOf } from "@/data/investigator";
+import { FORBIDDEN, SCHOOL_IT, INV_KIT, MAGIC_LAW, invEquip, rulesOf } from "@/data/investigator";
 import { FEATS } from "@/data/catalog";
 import { useCompendium } from "@/lib/compendium";
 import { useCamp, useDoc, useMutate } from "@/lib/api";
@@ -64,6 +64,7 @@ export default function CharacterCreator() {
   const [ch, setCh] = useState(BLANK);
   const [step, setStep] = useState(0);
   const [group, setGroup] = useState("Common");
+  const [school, setSchool] = useState("");
   const { camp } = useCamp(cid);
   const rs = existing?.extra?.ruleset || camp?.ruleset || "dnd2024", inv = rs === "investigator";
   const R = rulesOf(rs);
@@ -195,11 +196,18 @@ export default function CharacterCreator() {
         <p className="mb-2 text-xs text-muted-foreground">{bg ? `${L("From background", "Dal background")}: ${bg.feat}. ` : ""}{L("Slots come from Human (origin feat), Fighting Style, level 4+ improvements and the level 19 Epic Boon.", "Gli slot arrivano da Umano (talento d'origine), Stile di Combattimento, aumenti dal 4° livello e Dono Epico al 19°.")}</p>
         {nFeats > 0 && <div className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto rounded-md border p-3">{FEATS.map((f) => <button type="button" key={f.id} title={f.desc} onClick={() => toggle("feats", f.id, nFeats)} data-testid={`feat-${f.id}`} className={`chip normal-case ${ch.feats.includes(f.id) ? "chip-on" : ""}`}>{N(f.n)}</button>)}</div>}
       </div>
+      {d.spell && <div className="flex flex-wrap items-center gap-1.5" data-testid="spell-school-filter">
+        <span className="eyebrow mr-1">{L("School", "Scuola")}</span>
+        {["", ...new Set(spellList.map((s) => s.school))].map((k) => <button type="button" key={k} onClick={() => setSchool(k)} data-testid={`school-${k || "all"}`} className={`chip normal-case ${school === k ? "chip-on" : ""}`}>{k ? L(k, SCHOOL_IT[k] || k) : L("All", "Tutte")}</button>)}
+      </div>}
       {d.spell ? [[0, "cantrips", d.spell.cantrips, L("Cantrips", "Trucchetti")], [1, "spells", d.spell.prepared, L("Prepared spells", "Incantesimi preparati")]].map(([min, key, limit, label]) => limit > 0 && (
         <div key={key}>
           <div className="eyebrow mb-2">{label} · <span data-testid={`${key}-count`}>{ch[key].length}/{limit}</span></div>
-          <div className="flex max-h-64 flex-wrap gap-1.5 overflow-y-auto rounded-md border p-3">
-            {spellList.filter((s) => (min === 0 ? s.level === 0 : s.level > 0)).map((s) => <button type="button" key={s.id} title={N(s.desc)} onClick={() => toggle(key, s.id, limit)} data-testid={`spell-${s.id}`} className={`chip normal-case ${ch[key].includes(s.id) ? "chip-on" : ""}`}>{s.level > 0 && <b>{s.level}</b>}{N(s.n)}{inv && FORBIDDEN[s.school] && <span className="text-red-400">{FORBIDDEN[s.school] === "world" ? "☠" : "⚠"}</span>}</button>)}
+          <div className="max-h-80 space-y-3 overflow-y-auto rounded-md border p-3">
+            {[...new Set(spellList.filter((s) => (min === 0 ? s.level === 0 : s.level > 0) && (!school || s.school === school)).map((s) => s.level))].map((lv) => <div key={lv} data-testid={`spell-group-${lv}`}>
+              {lv > 0 && <div className="eyebrow mb-1.5 text-amber-300/90">{L("Level", "Livello")} {lv}</div>}
+              <div className="flex flex-wrap gap-1.5">{spellList.filter((s) => s.level === lv && (!school || s.school === school)).map((s) => <button type="button" key={s.id} title={N(s.desc)} onClick={() => toggle(key, s.id, limit)} data-testid={`spell-${s.id}`} className={`chip normal-case ${ch[key].includes(s.id) ? "chip-on" : ""}`}>{s.level > 0 && <b>{s.level}</b>}{N(s.n)}{inv && FORBIDDEN[s.school] && <span className="text-red-400">{FORBIDDEN[s.school] === "world" ? "☠" : "⚠"}</span>}</button>)}</div>
+            </div>)}
           </div>
         </div>)) : <p className="text-sm text-muted-foreground" data-testid="no-spells">{cls ? L("This class does not cast spells.", "Questa classe non lancia incantesimi.") : L("Choose a class first.", "Scegli prima una classe.")}</p>}
     </div>,
