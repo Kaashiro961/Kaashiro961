@@ -170,7 +170,7 @@ export default function TabletopSession() {
       qc.invalidateQueries({ queryKey: ["characters"] });
     }
     if (law.illegal) toast.warning(L("Illegal casting", "Lancio illegale"), { description: law.tag });
-    const text = castMessage(who, spell, slot, law, L, N);
+    const text = spell.monster ? `${who} ${L("uses", "usa")} ${N(spell.n)}` : castMessage(who, spell, slot, law, L, N);
     const area = geo.area ? { id: uid(), ...geo.area, color: opts.color, label: N(spell.n) } : null;
     update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", text)].slice(-200), ...(area ? { areas: [...p.areas, area] } : {}) }));
     setCast(null);
@@ -225,7 +225,7 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && <MonsterSheet token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
+            {tab === "sheet" && <MonsterSheet tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
             {tab === "map" && <MapPanel s={s} update={update} setHandout={(h) => { setHandout(h); update({ shown_handout: h.id }); }} />}
           </div>

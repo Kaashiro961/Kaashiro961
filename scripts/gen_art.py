@@ -14,7 +14,8 @@ STYLE = ("Anime-style fantasy illustration, clean painterly cel shading, warm go
          "tabletop RPG compendium card art, single centered subject filling the frame, no text, no letters, no border, no watermark.")
 KIND = {"monsters": "A {name} ({hint}), a creature from a fantasy bestiary, dynamic pose, in its natural habitat.",
         "equipment": "A {name} ({hint}), adventuring gear displayed alone on a dark wooden table with parchment and candlelight, item only, no people.",
-        "spells": "The spell '{name}' ({hint}) being cast by a robed mage, glowing magical effect clearly visible, dramatic lighting."}
+        "spells": "The magical effect of the spell '{name}' ({hint}) as the only subject: {name} manifesting in a fantasy scene, vivid arcane energy, no wizard portrait, no hooded figure in the centre.",
+        "skills": "An adventurer using the skill {name}: {hint}. Expressive action scene, single character, clear readable gesture."}
 
 
 def slug(s): return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
@@ -40,6 +41,8 @@ def generate(job):
         s = (st.get("status") or "").upper()
         if s in ("COMPLETED", "OK"):
             res = requests.get(sub["response_url"], headers=H, timeout=60).json()
+            if not res.get("images"):
+                return section, name, None, f"no image {str(res)[:150]}"
             raw = requests.get(res["images"][0]["url"], timeout=60).content
             Image.open(io.BytesIO(raw)).convert("RGB").resize((512, 512), Image.LANCZOS).save(path, "JPEG", quality=82)
             return section, name, path, "ok"

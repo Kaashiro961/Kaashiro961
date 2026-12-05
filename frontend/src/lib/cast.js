@@ -6,8 +6,8 @@ const texts = (x) => (Array.isArray(x) ? x : [x]).filter(Boolean).join(" ");
 // Area template in squares (1 square = 1.5 m = 5 ft), read from the spell text.
 export function spellArea(spell) {
   const d = texts(spell.desc);
-  const ft = [["circle", /(\d+)-foot-radius[^.]{0,40}?(?:sphere|cylinder|circle)/i], ["cone", /(\d+)-foot cone/i], ["square", /(\d+)-foot cube/i], ["line", /line (\d+) feet long/i], ["circle", /(\d+)-foot emanation/i], ["circle", /(\d+)-foot-radius/i]];
-  const m = [["circle", /(?:sfera|raggio|emanazione|cilindro)[^.]{0,12}?di (\d+(?:,\d+)?) m/i], ["cone", /cono di (\d+(?:,\d+)?) m/i], ["square", /cubo di (\d+(?:,\d+)?) m/i], ["line", /linea[^.]{0,20}?di (\d+(?:,\d+)?) m/i]];
+  const ft = [["circle", /(\d+)-foot-radius[^.]{0,40}?(?:sphere|cylinder|circle)/i], ["cone", /(\d+)-foot cone/i], ["square", /(\d+)-foot cube/i], ["line", /line (\d+) feet long/i], ["line", /(\d+)-foot-long[^.]{0,30}?line/i], ["circle", /(\d+)-foot emanation/i], ["circle", /(\d+)-foot-radius/i]];
+  const m = [["circle", /(?:sfera|raggio|emanazione|cilindro)[^.\d]{0,12}?(\d+(?:,\d+)?) m/i], ["cone", /cono (?:di )?(\d+(?:,\d+)?) m/i], ["square", /cubo (?:di )?(\d+(?:,\d+)?) m/i], ["line", /linea[^.\d]{0,20}?(\d+(?:,\d+)?) m/i]];
   for (const [shape, re] of ft) { const hit = d.match(re); if (hit) return { shape, size: Math.max(1, Math.round(num(hit[1]) / 5)) }; }
   for (const [shape, re] of m) { const hit = d.match(re); if (hit) return { shape, size: Math.max(1, Math.round(num(hit[1]) / 1.5)) }; }
   return null;

@@ -9,7 +9,7 @@ import { useL } from "@/lib/i18n";
 import { ABILITIES } from "@/data/rules";
 import { fmt, mod } from "@/lib/charcalc";
 
-const META = { spells: [Sparkles, "#60a5fa"], equipment: [Shield, "#cbd5e1"], magic: [FlaskConical, "#c084fc"], monsters: [Skull, "#f87171"], feats: [Medal, "#f4c659"], conditions: [Tornado, "#2dd4bf"], species: [Users, "#34d399"], classes: [Sword, "#f4c659"], backgrounds: [ScrollText, "#fbbf24"] };
+const META = { spells: [Sparkles, "#60a5fa"], equipment: [Shield, "#cbd5e1"], magic: [FlaskConical, "#c084fc"], monsters: [Skull, "#f87171"], feats: [Medal, "#f4c659"], conditions: [Tornado, "#2dd4bf"], species: [Users, "#34d399"], classes: [Sword, "#f4c659"], backgrounds: [ScrollText, "#fbbf24"], skills: [Medal, "#38bdf8"] };
 const QUICK = ["Fireball", "Potion of Healing", "Fire Bolt", "Goblin Warrior", "Bag of Holding"];
 const rank = (f) => { const m = f.match(/([\d/]+)$/); if (!m) return -1; const [a, b] = m[1].split("/"); return b ? a / b : Number(a); };
 

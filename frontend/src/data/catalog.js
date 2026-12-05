@@ -232,6 +232,12 @@ Antico Bastone|Antico Bastone|Simple Melee|—|1d6 contundenti|Versatile (1d8)|T
 export const ARMOR = rows(`
 Padded Armor|Armatura Imbottita|Light Armor|5 gp|11|-1|Svantaggio a Furtività
 Leather Armor|Armatura di Cuoio|Light Armor|10 gp|11|-1|
+Corazza di cuoio da frontiera|Corazza di cuoio da frontiera|Light Armor|—|11|-1|Manuale dell'Investigatore
+Giubba da Esploratore|Giubba da Esploratore|Light Armor|—|11|-1|Manuale dell'Investigatore
+Giacca rinforzata con rivetti|Giacca rinforzata con rivetti|Light Armor|—|12|-1|Manuale dell'Investigatore
+Maglia protettiva sotto l'uniforme|Maglia protettiva sotto l'uniforme|Medium Armor|—|13|2|Manuale dell'Investigatore
+Corazza|Corazza|Medium Armor|—|14|2|Manuale dell'Investigatore
+Armatura Militare|Armatura Militare|Heavy Armor|—|16|0|Manuale dell'Investigatore
 Studded Leather Armor|Armatura di Cuoio Borchiato|Light Armor|45 gp|12|-1|
 Hide Armor|Armatura di Pelle|Medium Armor|10 gp|12|2|
 Chain Shirt|Giaco di Maglia|Medium Armor|50 gp|13|2|
@@ -248,6 +254,10 @@ Shield|Scudo|Shield|10 gp|2|-1|+2 alla CA
 // en|it|category|cost|desc
 const GEAR = rows(`
 Arrows|Frecce|Ammunition|1 gp (20)|Munizioni per archi.
+Taccuino|Taccuino|Investigator Kit|—|Per annotare indizi, testimonianze e schizzi della scena.
+Lente d'ingrandimento|Lente d'ingrandimento|Investigator Kit|—|Per esaminare tracce e piccoli dettagli.
+Fiale per campioni|Fiale per campioni|Investigator Kit|—|Per raccogliere e conservare prove e sostanze.
+Gessetti|Gessetti|Investigator Kit|—|Per segnare posizioni e sagome sulla scena del crimine.
 Bolts|Quadrelli|Ammunition|1 gp (20)|Munizioni per balestre.
 Quiver|Faretra|Gear|1 gp|Contiene fino a 20 frecce.
 Backpack|Zaino|Gear|2 gp|Contiene fino a 15 kg di equipaggiamento.

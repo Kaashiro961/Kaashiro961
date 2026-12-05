@@ -76,3 +76,10 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 ## Backlog (updated)
 - P1: remaining art (311 monsters, 82 equipment, 320 spells, 256 magic items); Italian translation of SRD text.
 - P2: walls/line of sight for vision; TURN server for calls on strict networks; YouTube tracks are master-only; existing monster tokens do not pick up art retroactively.
+
+## Implemented (2026-12-05, iteration 8)
+- Monster sheet: after a damage roll, "apply to target" box (full/half/double/heal) changes the target token's HP and logs to chat; "Show area" on area attacks opens the cast preview (cones/lines/emanations anchored on the monster, spheres movable).
+- Compendium "Abilità" (skills) section: 18 standard + 4 investigator skills, with art.
+- Handbook armour and Investigator kit added to equipment (armour AC values are assumptions).
+- Art batch 2 (`scripts/art_jobs_2.json`): 21 monsters (Bandit redone), 20 equipment (11 handbook items first), 20 spells (effect-focused prompt), 22 skills. Total art: 143 images.
+- Not run through the testing agent; smoke-tested by main agent as master.

@@ -48,7 +48,7 @@ export function CastBar({ s, cast, setCast, onConfirm, onChange, canSpend }) {
   const waiting = geo.needsPoint && !cast.pin;
   return (
     <div className="absolute left-1/2 top-3 z-10 w-[26rem] max-w-[90%] -translate-x-1/2 space-y-2 rounded-xl border border-amber-400/60 bg-card/95 p-3 shadow-xl backdrop-blur" data-testid="cast-bar">
-      <div className="flex items-baseline justify-between gap-2"><span className="font-display text-amber-200" data-testid="cast-bar-name">{N(cast.spell.n)}</span><span className="eyebrow">{cast.spell.level === 0 ? L("Cantrip", "Trucchetto") : `${L("Level", "Livello")} ${cast.spell.level}`}</span></div>
+      <div className="flex items-baseline justify-between gap-2"><span className="font-display text-amber-200" data-testid="cast-bar-name">{N(cast.spell.n)}</span><span className="eyebrow">{cast.spell.monster ? L("Creature attack", "Attacco di creatura") : cast.spell.level === 0 ? L("Cantrip", "Trucchetto") : `${L("Level", "Livello")} ${cast.spell.level}`}</span></div>
       <div className="flex flex-wrap gap-1.5 text-xs">
         <span className="chip" data-testid="cast-bar-range">{L("Range", "Gittata")}: {range === null ? "—" : range === 0 ? L("self", "sé") : range === 1 ? L("touch", "contatto") : `${range * 1.5} m`}</span>
         {a && <span className="chip" data-testid="cast-bar-area">{L("Area", "Area")}: {L(...SHAPE[a.shape])} {a.size * 1.5} m</span>}

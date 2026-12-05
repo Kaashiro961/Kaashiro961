@@ -2,14 +2,16 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useList } from "@/lib/api";
 import { ARMOR, CONDITIONS, EQUIPMENT, FEATS, MAGIC_ITEMS, MONSTERS, SPELLS } from "@/data/catalog";
-import { ABIL, BACKGROUNDS, CLASS, CLASSES, SPECIES } from "@/data/rules";
+import { ABIL, BACKGROUNDS, CLASS, CLASSES, SKILLS, SPECIES } from "@/data/rules";
+import { rulesOf } from "@/data/investigator";
 
 export const SECTIONS = [
   ["spells", "Spells", "Incantesimi"], ["equipment", "Equipment", "Equipaggiamento"], ["magic", "Magic Items", "Oggetti Magici"],
   ["monsters", "Monsters", "Mostri"], ["feats", "Feats", "Talenti"], ["conditions", "Conditions", "Condizioni"],
-  ["species", "Species", "Specie"], ["classes", "Classes", "Classi"], ["backgrounds", "Backgrounds", "Background"],
+  ["skills", "Skills", "Abilità"], ["species", "Species", "Specie"], ["classes", "Classes", "Classi"], ["backgrounds", "Backgrounds", "Background"],
 ];
 const R = (en, it, v) => [en, it, v];
+const SKILL_DESC = {"acrobatics": ["Stay on your feet in tricky situations: balance, tumbles, dives.", "Restare in piedi in situazioni difficili: equilibrio, capriole, tuffi."], "animal": ["Calm, control or read the intentions of an animal.", "Calmare, controllare o intuire le intenzioni di un animale."], "arcana": ["Recall lore about spells, magic items, planes and arcane symbols.", "Ricordare nozioni su incantesimi, oggetti magici, piani e simboli arcani."], "athletics": ["Climb, jump, swim, grapple and shove.", "Scalare, saltare, nuotare, afferrare e spingere."], "deception": ["Hide the truth convincingly with words or actions.", "Nascondere la verità in modo convincente con parole o azioni."], "history": ["Recall lore about historical events, people, nations and cultures.", "Ricordare eventi storici, persone, nazioni e culture."], "insight": ["Discern a creature's mood and true intentions.", "Capire l'umore e le vere intenzioni di una creatura."], "intimidation": ["Awe or threaten someone into doing what you want.", "Incutere timore o minacciare qualcuno perché faccia ciò che vuoi."], "investigation": ["Find obscure information, deduce how something works, spot clues.", "Trovare informazioni nascoste, dedurre come funziona qualcosa, collegare indizi."], "medicine": ["Diagnose an illness, stabilise the dying, determine a cause of death.", "Diagnosticare una malattia, stabilizzare un morente, capire la causa di una morte."], "nature": ["Recall lore about terrain, plants, animals and weather.", "Ricordare nozioni su terreni, piante, animali e clima."], "perception": ["Notice something easy to miss using your senses.", "Notare con i sensi qualcosa che sfugge facilmente."], "performance": ["Act, tell a story, play music or dance.", "Recitare, raccontare, suonare o danzare."], "persuasion": ["Honestly and graciously convince someone of something.", "Convincere qualcuno con onestà e garbo."], "religion": ["Recall lore about gods, rites, holy symbols and cults.", "Ricordare nozioni su divinità, riti, simboli sacri e culti."], "sleight": ["Pick a pocket, conceal an object, perform a trick of the hand.", "Borseggiare, nascondere un oggetto, eseguire un gioco di mano."], "stealth": ["Escape notice by moving quietly and hiding.", "Passare inosservati muovendosi in silenzio e nascondendosi."], "survival": ["Follow tracks, forage, find a trail, avoid natural hazards.", "Seguire tracce, procurarsi cibo, orientarsi, evitare pericoli naturali."]};
 const it = (section, id, n, facet, sub, rows, desc, extra = {}) => ({ key: `${section}:${id}`, section, id, n, facet, sub, rows: rows.filter((r) => r[2] !== "" && r[2] != null && !(Array.isArray(r[2]) && (!r[2].length || (r[2][0] === "" && !r[2][1])))), desc, ...extra });
 
 const P = (en, itv) => [en || "", itv || en || ""];
@@ -47,6 +49,11 @@ export function buildCompendium(homebrew = [], srd = null) {
       [R("Hit die", "Dado vita", `d${c.hd}`), R("Primary ability", "Caratteristica primaria", c.prim.map((a) => ABIL[a])), R("Saving throws", "Tiri salvezza", c.saves.map((a) => ABIL[a])),
         R("Training", "Addestramento", c.train), R("Subclasses", "Sottoclassi", c.subs.join(", ")), R("Starting equipment", "Equipaggiamento iniziale", `${c.equip}, ${c.gold} GP`)],
       Object.entries(c.features).map(([l, f]) => `${l}. ${f.join(", ")}`).join("\n"))),
+    skills: [...SKILLS.map((k) => [k, ""]), ...rulesOf("investigator").skills.filter((k) => !SKILLS.some((x) => x[0] === k[0])).map((k) => [k, "inv"])].map(([[id, en, itn, ab], inv]) => {
+      const tip = rulesOf("investigator").skills.find((x) => x[0] === id)?.[4], d = SKILL_DESC[id];
+      const only = inv ? "Investigator" : tip ? "" : "D&D 2024";
+      return it("skills", id, [en, itn], ABIL[ab][0], `${ABIL[ab][0]}${only ? ` · ${only}` : ""}`, [R("Ability", "Caratteristica", ABIL[ab]), R("Investigator's Handbook", "Manuale dell'Investigatore", tip ? ["", tip] : "")], d ? [d[0], d[1]] : ["", tip || ""]);
+    }),
     backgrounds: BACKGROUNDS.map((b) => it("backgrounds", b.id, b.n, "", "Background",
       [R("Ability scores", "Caratteristiche", b.abil.map((a) => ABIL[a])), R("Feat", "Talento", b.feat), R("Tool", "Strumento", b.tool), R("Equipment", "Equipaggiamento", `${b.equip}, ${b.gold} GP`)], "")),
   };
@@ -64,7 +71,7 @@ export function useCompendium(cid) {
   const { data: art } = useQuery({ queryKey: ["art"], staleTime: Infinity, queryFn: () => fetch(`${process.env.PUBLIC_URL}/art/index.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})) });
   return useMemo(() => {
     const out = buildCompendium(homebrew || [], srd || null);
-    if (art) ["monsters", "equipment", "spells"].forEach((k) => out[k].forEach((i) => { if (art[i.key]) i.image = art[i.key]; }));
+    if (art) ["monsters", "equipment", "spells", "skills"].forEach((k) => out[k].forEach((i) => { if (art[i.key]) i.image = art[i.key]; }));
     return out;
   }, [homebrew, srd, art]);
 }
