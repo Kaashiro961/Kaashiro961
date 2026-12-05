@@ -83,3 +83,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Handbook armour and Investigator kit added to equipment (armour AC values are assumptions).
 - Art batch 2 (`scripts/art_jobs_2.json`): 21 monsters (Bandit redone), 20 equipment (11 handbook items first), 20 spells (effect-focused prompt), 22 skills. Total art: 143 images.
 - Not run through the testing agent; smoke-tested by main agent as master.
+
+## Implemented (2026-12-05, iteration 9)
+- Table "Scheda" tab also for character tokens (`CharSheet` in `MonsterSheet.jsx`): checks, saves, skills, weapon attacks, spells (click = aim on map). Players get it for their own character.
+- Token HP <-> character sheet HP kept in sync by the master's client (effect in `TabletopSession.jsx`, `sheetSeen`/`tokSeen`).
+- Area damage dialog (`AreaDamage`): after confirming an area with damage dice, lists tokens inside, rolls damage once + a save per token (character save bonus / monster ability modifier, no monster save proficiency), half on success by default, editable, applies to all.
+- Art batch 3: stopped by the Universal Key DAILY SPEND LIMIT. Done so far: see `frontend/public/art/index.json`. Remaining jobs in `scripts/art_jobs_left.json` (run `python3 scripts/gen_art.py scripts/art_jobs_left.json`, resumable). 3 monsters refused by the content filter (Flesh Golem, Swarm of Crawling Claws, Treant): need a reworded prompt.

@@ -1,13 +1,17 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/common";
 import { makeMsg } from "@/components/vtt/VttPanels";
+import { WEAPONS } from "@/data/catalog";
 import { ABILITIES } from "@/data/rules";
-import { fmt, mod } from "@/lib/charcalc";
+import { derive, fmt, mod } from "@/lib/charcalc";
 import { roll3d } from "@/lib/dice3d";
 import { spellArea } from "@/lib/cast";
 import { useL } from "@/lib/i18n";
 
 const clean = (s) => s.replace(/\*\*/g, "");
+const ABK = { strength: "str", dexterity: "dex", constitution: "con", intelligence: "int", wisdom: "wis", charisma: "cha", for: "str", des: "dex", cos: "con", int: "int", sag: "wis", car: "cha" };
 // Splits a block of monster text into named entries and finds what can be rolled.
 export function parseActions(text) {
   if (!text) return [];
@@ -27,24 +31,50 @@ export function parseActions(text) {
   });
 }
 
+// What an area effect does, read from its text: damage dice, save ability, DC, half on success.
+export function effectOf(text) {
+  const dice = text.match(/(\d+d\d+(?: ?[+-] ?\d+)?)/), save = text.match(/(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) sav/i) || text.match(/TS (For|Des|Cos|Int|Sag|Car)/i), dc = text.match(/(?:DC|CD) (\d+)/);
+  return { dice: dice ? dice[1].replace(/ /g, "") : "", ability: save ? ABK[save[1].toLowerCase()] : "", dc: dc ? Number(dc[1]) : 0, half: true };
+}
+
+export function tokensInArea(s, a) {
+  const g = s.map.grid, len = a.size * g, rad = ((a.rot || 0) * Math.PI) / 180;
+  return s.tokens.filter((t) => {
+    const size = (t.size || 1) * g, dx = t.x + size / 2 - a.x, dy = t.y + size / 2 - a.y;
+    if (a.shape === "circle") return Math.hypot(dx, dy) <= len + 1;
+    if (a.shape === "square") return dx >= 0 && dy >= 0 && dx <= len && dy <= len;
+    const lx = dx * Math.cos(rad) + dy * Math.sin(rad), ly = -dx * Math.sin(rad) + dy * Math.cos(rad);
+    return lx > 1 && lx <= len + 1 && Math.abs(ly) <= (a.shape === "cone" ? lx / 2 : g / 2) + 1;
+  });
+}
+
 const areaSpell = (a) => {
   if (!spellArea({ desc: a.text })) return null;
   const within = a.text.match(/within (\d+) feet/i), self = /emanation|emanazione/i.test(a.text);
   return { id: a.name, n: [a.name, a.name], level: 0, monster: true, desc: a.text, range: self ? "Self" : within ? `${within[1]} feet` : "" };
 };
 
-export function MonsterSheet({ token, monster, update, tokens = [], onArea }) {
+function DamageBox({ last, setLast, tokens, selfId, onHit }) {
+  const { L } = useL();
   const [target, setTarget] = useState("");
-  const [last, setLast] = useState(null);
+  if (!last) return null;
+  return (
+    <div className="sticky top-0 z-10 space-y-2 rounded-md border border-red-400/50 bg-card p-2 text-sm shadow-lg" data-testid="damage-apply">
+      <div className="flex items-center justify-between gap-2"><span className="truncate">{last.label}: <b className="font-mono text-red-300" data-testid="damage-total">{last.total}</b></span><button className="text-xs text-muted-foreground" onClick={() => setLast(null)} data-testid="damage-dismiss">✕</button></div>
+      <select className="sel h-8" value={target} onChange={(e) => setTarget(e.target.value)} data-testid="damage-target"><option value="">{L("Choose the target…", "Scegli il bersaglio…")}</option>{tokens.filter((t) => t.id !== selfId).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.hp}/{t.hp_max})</option>)}</select>
+      <div className="grid grid-cols-4 gap-1">{[["full", L("Apply", "Applica"), 1], ["half", L("Half", "Metà"), 0.5], ["double", L("Double", "Doppi"), 2], ["heal", L("Heal", "Cura"), -1]].map(([k, l, f]) => <Button key={k} size="sm" variant={k === "full" ? "default" : "outline"} className="h-7 px-1 text-xs" disabled={!target} data-testid={`damage-${k}`} onClick={() => onHit([{ id: target, n: Math.floor(last.total * Math.abs(f)) * Math.sign(f) }])}>{l}</Button>)}</div>
+    </div>
+  );
+}
+
+const Modes = ({ mode, setMode, L, pre }) => <div className="flex gap-1">{[["normal", L("Normal", "Normale")], ["adv", L("Advantage", "Vantaggio")], ["dis", L("Disadvantage", "Svantaggio")]].map(([k, l]) => <button key={k} onClick={() => setMode(k)} data-testid={`${pre}-mode-${k}`} className={`chip flex-1 justify-center normal-case ${mode === k ? "chip-on" : ""}`}>{l}</button>)}</div>;
+
+export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHit }) {
   const { L, N } = useL();
   const [mode, setMode] = useState("normal");
-  if (!monster) return <p className="text-sm text-muted-foreground" data-testid="monster-sheet-empty">{token ? L("This token has no creature sheet in the compendium.", "Questo segnalino non ha una scheda creatura nel compendio.") : L("Select a monster token to see its attacks and reactions.", "Seleziona il segnalino di un mostro per vedere attacchi e reazioni.")}</p>;
+  const [last, setLast] = useState(null);
+  if (!monster) return <p className="text-sm text-muted-foreground" data-testid="monster-sheet-empty">{token ? L("This token has no sheet.", "Questo segnalino non ha una scheda.") : L("Select a token to see its sheet, attacks and reactions.", "Seleziona un segnalino per vedere scheda, attacchi e reazioni.")}</p>;
   const say = (label, r) => r && update((p) => ({ chat: [...p.chat, makeMsg(`${token.name} · ${label}`, "", r)].slice(-200) }));
-  const apply = (f) => {
-    const n = Math.floor(last.total * Math.abs(f)) * Math.sign(f);
-    update((p) => { const t = p.tokens.find((x) => x.id === target); if (!t) return {}; const hp = Math.max(0, Math.min(t.hp_max || t.hp - n, t.hp - n));
-      return { tokens: p.tokens.map((x) => (x.id === target ? { ...x, hp } : x)), chat: [...p.chat, makeMsg("DM", `${t.name}: ${n >= 0 ? `-${n}` : `+${-n}`} ${L("HP", "PF")} (${hp}/${t.hp_max})${hp === 0 ? ` · ${L("down!", "a terra!")}` : ""}`)].slice(-200) }; });
-  };
   const blocks = [["traits", L("Traits", "Tratti")], ["actions", L("Actions", "Azioni")], ["bonus", L("Bonus actions", "Azioni bonus")], ["reactions", L("Reactions", "Reazioni")], ["legendary", L("Legendary actions", "Azioni leggendarie")]];
   return (
     <div className="space-y-4" data-testid="monster-sheet">
@@ -56,12 +86,8 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea }) {
       <div className="grid grid-cols-6 gap-1">{ABILITIES.map(([k, en, itn], i) => { const m = mod(monster.abilities[i]); return (
         <button key={k} className="rounded-md border bg-background/60 py-1 text-center transition-colors hover:border-amber-500/60" title={L("Roll check", "Tira la prova")} data-testid={`monster-ability-${k}`} onClick={async () => say(L(en, itn), await roll3d(`1d20${fmt(m)}`, mode))}>
           <div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(m)}</div></button>); })}</div>
-      <div className="flex gap-1">{[["normal", L("Normal", "Normale")], ["adv", L("Advantage", "Vantaggio")], ["dis", L("Disadvantage", "Svantaggio")]].map(([k, l]) => <button key={k} onClick={() => setMode(k)} data-testid={`monster-mode-${k}`} className={`chip flex-1 justify-center normal-case ${mode === k ? "chip-on" : ""}`}>{l}</button>)}</div>
-      {last && <div className="sticky top-0 z-10 space-y-2 rounded-md border border-red-400/50 bg-card p-2 text-sm shadow-lg" data-testid="damage-apply">
-        <div className="flex items-center justify-between gap-2"><span className="truncate">{last.label}: <b className="font-mono text-red-300" data-testid="damage-total">{last.total}</b></span><button className="text-xs text-muted-foreground" onClick={() => setLast(null)} data-testid="damage-dismiss">✕</button></div>
-        <select className="sel h-8" value={target} onChange={(e) => setTarget(e.target.value)} data-testid="damage-target"><option value="">{L("Choose the target…", "Scegli il bersaglio…")}</option>{tokens.filter((t) => t.id !== token.id).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.hp}/{t.hp_max})</option>)}</select>
-        <div className="grid grid-cols-4 gap-1">{[["full", L("Apply", "Applica"), 1], ["half", L("Half", "Metà"), 0.5], ["double", L("Double", "Doppi"), 2], ["heal", L("Heal", "Cura"), -1]].map(([k, l, f]) => <Button key={k} size="sm" variant={k === "full" ? "default" : "outline"} className="h-7 px-1 text-xs" disabled={!target} data-testid={`damage-${k}`} onClick={() => apply(f)}>{l}</Button>)}</div>
-      </div>}
+      <Modes mode={mode} setMode={setMode} L={L} pre="monster" />
+      {onHit && <DamageBox last={last} setLast={setLast} tokens={tokens} selfId={token.id} onHit={onHit} />}
       {blocks.map(([key, label]) => { const list = parseActions(N(monster.raw[key])); return list.length > 0 && (
         <div key={key} data-testid={`monster-${key}`}>
           <div className="eyebrow mb-1.5 text-amber-300/90">{label}</div>
@@ -78,5 +104,96 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea }) {
             </li>))}</ul>
         </div>); })}
     </div>
+  );
+}
+
+export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who }) {
+  const { L, N } = useL();
+  const [mode, setMode] = useState("normal");
+  const [last, setLast] = useState(null);
+  const d = derive(ch);
+  const say = (label, r) => r && update((p) => ({ chat: [...p.chat, makeMsg(`${who || token.name} · ${label}`, "", r)].slice(-200) }));
+  const d20 = async (label, bonus) => say(label, await roll3d(`1d20${fmt(bonus)}`, mode));
+  const attacks = (ch.inventory || []).map((i) => WEAPONS.find((w) => w.id === i.name)).filter((w, i, a) => w && a.indexOf(w) === i).map((w) => {
+    const am = w.category.includes("Ranged") ? d.mods.dex : /Finesse/.test(w.properties) ? Math.max(d.mods.str, d.mods.dex) : d.mods.str;
+    return { w, hit: am + d.pb, dmg: `${w.damage.split(" ")[0]}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "" };
+  });
+  const known = [...(ch.cantrips || []), ...(ch.spells || [])].map((id) => spells.find((x) => x.id === id)).filter(Boolean).sort((a, b) => a.level - b.level);
+  const cell = "rounded-md border bg-background/60 py-1 text-center transition-colors hover:border-amber-500/60";
+  return (
+    <div className="space-y-4" data-testid="char-sheet-panel">
+      <div className="flex gap-3">
+        <div className="min-w-0"><div className="font-display text-lg text-amber-100" data-testid="char-panel-name">{ch.name}</div><div className="eyebrow">{d.cls ? N(d.cls.n) : ""} · {L("Level", "Livello")} {d.lvl}</div>
+          <div className="mt-1 flex flex-wrap gap-1 text-xs"><span className="chip">CA {d.ac}</span><span className="chip" data-testid="char-panel-hp">PF {token.hp}/{token.hp_max}</span>{d.spell && <span className="chip">{L("Spell DC", "CD inc.")} {d.spell.dc}</span>}</div></div>
+      </div>
+      <Modes mode={mode} setMode={setMode} L={L} pre="char" />
+      <div><div className="eyebrow mb-1">{L("Checks", "Prove")}</div><div className="grid grid-cols-6 gap-1">{ABILITIES.map(([k, en, itn]) => <button key={k} className={cell} data-testid={`char-ability-${k}`} onClick={() => d20(L(en, itn), d.mods[k])}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(d.mods[k])}</div></button>)}</div></div>
+      <div><div className="eyebrow mb-1">{L("Saving throws", "Tiri salvezza")}</div><div className="grid grid-cols-6 gap-1">{d.saves.map((sv) => { const [, en, itn] = ABILITIES.find((a) => a[0] === sv.k); return <button key={sv.k} className={`${cell} ${sv.prof ? "border-amber-500/40" : ""}`} data-testid={`char-save-${sv.k}`} onClick={() => d20(`${L("Save", "TS")} ${L(en, itn)}`, sv.bonus)}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(sv.bonus)}</div></button>; })}</div></div>
+      <details><summary className="eyebrow cursor-pointer" data-testid="char-skills-toggle">{L("Skills", "Abilità")}</summary>
+        <div className="mt-2 grid grid-cols-2 gap-1">{d.skills.map((sk) => <button key={sk.k} className={`flex items-center justify-between rounded border px-2 py-1 text-xs hover:border-amber-500/60 ${sk.prof ? "border-amber-500/40 text-amber-100" : "text-muted-foreground"}`} data-testid={`char-skill-${sk.k}`} onClick={() => d20(N(sk.n), sk.bonus)}><span className="truncate">{N(sk.n)}</span><b className="font-mono">{fmt(sk.bonus)}</b></button>)}</div></details>
+      {onHit && <DamageBox last={last} setLast={setLast} tokens={tokens} selfId={token.id} onHit={onHit} />}
+      {attacks.length > 0 && <div data-testid="char-attacks"><div className="eyebrow mb-1.5 text-amber-300/90">{L("Attacks", "Attacchi")}</div>
+        <ul className="space-y-2">{attacks.map(({ w, hit, dmg, type }) => <li key={w.id} className="rounded-md border bg-background/50 p-2 text-sm">
+          <div className="font-medium text-slate-100">{N(w.n)}</div><div className="text-xs text-muted-foreground">{w.properties}</div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            <Button size="sm" className="h-7 px-2 text-xs" data-testid={`char-hit-${w.id}`} onClick={() => d20(`${N(w.n)} · ${L("attack", "attacco")}`, hit)}>{L("Hit", "Colpire")} {fmt(hit)}</Button>
+            <Button size="sm" variant="outline" className="h-7 px-2 font-mono text-xs" data-testid={`char-dmg-${w.id}`} onClick={async () => { const r = await roll3d(dmg); say(`${N(w.n)} · ${L("damage", "danni")}`, r); if (r) setLast({ total: r.total, label: N(w.n) }); }}>{dmg} {type}</Button>
+          </div></li>)}</ul></div>}
+      {known.length > 0 && <div data-testid="char-spells"><div className="eyebrow mb-1.5 text-amber-300/90">{L("Spells (click to aim)", "Incantesimi (clicca per mirare)")}</div>
+        <div className="flex flex-wrap gap-1.5">{known.map((x) => <button key={x.key} className="chip normal-case hover:text-amber-300" onClick={() => onCast(x)} data-testid={`char-spell-${x.id}`}>{x.level > 0 && <b>{x.level}</b>}{N(x.n)}</button>)}</div></div>}
+    </div>
+  );
+}
+
+export function AreaDamage({ s, job, characters, monsters, onHit, onClose, update }) {
+  const { L } = useL();
+  const fx = job.fx;
+  const [dice, setDice] = useState(fx.dice);
+  const [dc, setDc] = useState(fx.dc || 10);
+  const [ab, setAb] = useState(fx.ability);
+  const [half, setHalf] = useState(fx.half);
+  const [res, setRes] = useState(null);
+  const targets = tokensInArea(s, job.area).filter((t) => t.id !== job.casterId);
+  const [off, setOff] = useState({});
+  const bonus = (t) => {
+    if (!ab) return 0;
+    if (t.kind === "character") { const ch = characters.find((c) => c.id === t.ref); return ch ? derive(ch).saves.find((x) => x.k === ab)?.bonus || 0 : 0; }
+    const m = monsters.find((x) => x.key === t.ref);
+    return m ? mod(m.abilities[ABILITIES.findIndex((a) => a[0] === ab)]) : 0;
+  };
+  const roll = async () => {
+    const r = await roll3d(dice);
+    if (!r) return;
+    update((p) => ({ chat: [...p.chat, makeMsg(`${job.name} · ${L("damage", "danni")}`, "", r)].slice(-200) }));
+    setRes({ total: r.total, saves: Object.fromEntries(targets.map((t) => { const d = 1 + Math.floor(Math.random() * 20), b = bonus(t); return [t.id, { d, b, ok: !!ab && d + b >= dc }]; })) });
+  };
+  const dmgOf = (t) => (off[t.id] ? 0 : res.saves[t.id]?.ok ? (half ? Math.floor(res.total / 2) : 0) : res.total);
+  const apply = () => {
+    if (ab) update((p) => ({ chat: [...p.chat, makeMsg("DM", `${job.name} · ${L("saves", "tiri salvezza")} CD ${dc}: ${targets.filter((t) => !off[t.id]).map((t) => `${t.name} ${res.saves[t.id].d + res.saves[t.id].b} ${res.saves[t.id].ok ? "✓" : "✗"}`).join(", ")}`)].slice(-200) }));
+    onHit(targets.map((t) => ({ id: t.id, n: dmgOf(t) })).filter((x) => x.n > 0));
+    onClose();
+  };
+  return (
+    <Modal open onClose={onClose} title={`${job.name}: ${L("area damage", "danni ad area")}`} testid="area-damage">
+      <div className="grid grid-cols-4 gap-2 text-xs">
+        <label className="col-span-2"><span className="eyebrow">{L("Damage", "Danni")}</span><Input className="h-8 font-mono" value={dice} onChange={(e) => setDice(e.target.value)} data-testid="area-dice" /></label>
+        <label><span className="eyebrow">{L("Save", "TS")}</span><select className="sel h-8" value={ab} onChange={(e) => setAb(e.target.value)} data-testid="area-ability"><option value="">{L("None", "Nessuno")}</option>{ABILITIES.map(([k, en, itn]) => <option key={k} value={k}>{L(en, itn).slice(0, 3)}</option>)}</select></label>
+        <label><span className="eyebrow">CD</span><Input type="number" className="h-8" value={dc} onChange={(e) => setDc(Number(e.target.value) || 0)} data-testid="area-dc" /></label>
+      </div>
+      {ab && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-amber-500" checked={half} onChange={(e) => setHalf(e.target.checked)} data-testid="area-half" />{L("Half damage on a successful save", "Danni dimezzati se il tiro salvezza riesce")}</label>}
+      {!targets.length && <p className="text-sm text-muted-foreground" data-testid="area-empty">{L("No token inside the area.", "Nessun segnalino dentro l'area.")}</p>}
+      <ul className="space-y-1.5" data-testid="area-targets">{targets.map((t) => { const sv = res?.saves[t.id]; return (
+        <li key={t.id} className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm ${off[t.id] ? "opacity-40" : ""}`} data-testid={`area-target-${t.id}`}>
+          <input type="checkbox" className="accent-amber-500" checked={!off[t.id]} onChange={(e) => setOff({ ...off, [t.id]: !e.target.checked })} data-testid={`area-include-${t.id}`} />
+          <span className="min-w-0 flex-1 truncate">{t.name} <span className="text-xs text-muted-foreground">({t.hp}/{t.hp_max})</span></span>
+          {sv && ab && <button className={`chip normal-case ${sv.ok ? "border-emerald-400/60 text-emerald-300" : "border-red-400/60 text-red-300"}`} title={L("Click to flip", "Clicca per invertire")} data-testid={`area-save-${t.id}`}
+            onClick={() => setRes({ ...res, saves: { ...res.saves, [t.id]: { ...sv, ok: !sv.ok } } })}>{sv.d}{fmt(sv.b)} = {sv.d + sv.b} {sv.ok ? L("saved", "riuscito") : L("failed", "fallito")}</button>}
+          {res && <b className="w-10 text-right font-mono text-red-300" data-testid={`area-dmg-${t.id}`}>-{dmgOf(t)}</b>}
+        </li>); })}</ul>
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" disabled={!dice || !targets.length} onClick={roll} data-testid="area-roll">{res ? L("Roll again", "Ritira") : L("Roll damage and saves", "Tira danni e tiri salvezza")}</Button>
+        <Button disabled={!res} onClick={apply} data-testid="area-apply">{L("Apply damage", "Applica i danni")}</Button>
+      </div>
+    </Modal>
   );
 }

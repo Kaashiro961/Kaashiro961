@@ -22,14 +22,24 @@ def slug(s): return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 
 
 def generate(job):
+    for attempt in range(4):
+        try:
+            return _generate(job)
+        except Exception as e:  # transient proxy errors: retry
+            err = str(e)[:120]
+            time.sleep(5 * (attempt + 1))
+    return job[0], job[1], None, f"error {err}"
+
+
+def _generate(job):
     section, name, hint = job
     path = f"{OUT}/{section}-{slug(name)}.jpg"
     if os.path.exists(path):
         return section, name, path, "cached"
     body = {"prompt": KIND[section].format(name=name, hint=hint) + " " + STYLE, "aspect_ratio": "1:1", "num_images": 1, "output_format": "jpeg"}
     r = requests.post(f"{BASE}/proxy", headers={**H, "X-Fal-Target-Url": "https://queue.fal.run/fal-ai/nano-banana"}, json=body, timeout=60)
-    if r.status_code == 402:
-        return section, name, None, "NO CREDITS"
+    if r.status_code == 402 or "daily_limit" in r.text:
+        return section, name, None, "NO CREDITS OR DAILY LIMIT"
     r.raise_for_status()
     sub = r.json()
     end = time.time() + 300
@@ -55,7 +65,7 @@ def generate(job):
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     jobs = [tuple(j) for j in json.load(open(sys.argv[1]))]
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(6) as ex:
         for section, name, path, status in ex.map(generate, jobs):
             print(section, name, status, flush=True)
     index = {}

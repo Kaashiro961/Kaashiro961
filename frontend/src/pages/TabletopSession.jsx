@@ -11,7 +11,8 @@ import { replayRoll } from "@/lib/dice3d";
 import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { CallStrip, useCall } from "@/components/vtt/VttCall";
 import { CastBar, CastPicker } from "@/components/vtt/VttCast";
-import { MonsterSheet } from "@/components/vtt/MonsterSheet";
+import { AreaDamage, CharSheet, MonsterSheet, effectOf } from "@/components/vtt/MonsterSheet";
+import { derive } from "@/lib/charcalc";
 import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches, makeMsg } from "@/components/vtt/VttPanels";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
 import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
@@ -39,6 +40,8 @@ export default function TabletopSession() {
   const [pings, setPings] = useState([]);
   const [cast, setCast] = useState(null);
   const [picking, setPicking] = useState(false);
+  const [areaJob, setAreaJob] = useState(null);
+  const sheetSeen = useRef({}), tokSeen = useRef({});
   const [sound, setSound] = useState(audioOn());
   const [vol, setVol] = useState(localVolume());
   const latest = useRef(null), timer = useRef(null), seen = useRef(0), hold = useRef(0), castDone = useRef(false), seenPings = useRef(null), lastSfx = useRef(null);
@@ -137,7 +140,24 @@ export default function TabletopSession() {
   }, [audio, tracks, sound]);
   useEffect(() => () => stopAll(), []);
   const selId = selected?.kind === "token" ? selected.id : "";
-  useEffect(() => { if (selId && master && latest.current?.tokens.find((t) => t.id === selId)?.kind === "monster") setTab("sheet"); }, [selId, master]);
+  useEffect(() => { if (selId && master && ["monster", "character"].includes(latest.current?.tokens.find((t) => t.id === selId)?.kind)) setTab("sheet"); }, [selId, master]);
+  const tokensNow = s?.tokens;
+  useEffect(() => {
+    if (!master || !tokensNow) return;
+    const pull = {};
+    tokensNow.forEach((t) => {
+      const ch = t.kind === "character" && characters.find((c) => c.id === t.ref);
+      if (!ch) return;
+      const sheet = ch.hp_current ?? t.hp;
+      if (sheetSeen.current[ch.id] !== sheet) { sheetSeen.current[ch.id] = sheet; if (t.hp !== sheet) pull[t.id] = sheet; tokSeen.current[t.id] = sheet; return; }
+      if (tokSeen.current[t.id] !== undefined && tokSeen.current[t.id] !== t.hp) {
+        sheetSeen.current[ch.id] = t.hp;
+        api.put(`/characters/${ch.id}`, { ...ch, hp_current: t.hp }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => {});
+      }
+      tokSeen.current[t.id] = t.hp;
+    });
+    if (Object.keys(pull).length) update((p) => ({ tokens: p.tokens.map((t) => (t.id in pull ? { ...t, hp: pull[t.id] } : t)) }));
+  }, [tokensNow, characters, master, update, qc]);
   useEffect(() => () => { if (timer.current) flush(); qc.invalidateQueries({ queryKey: ["sessions", "list"] }); }, [flush, qc]);
 
   if (isError) return <p className="p-8 text-muted-foreground" data-testid="session-missing">{L("Scene not found.", "Scena non trovata.")}</p>;
@@ -145,7 +165,7 @@ export default function TabletopSession() {
   const shown = player ? s.handouts[0] && s.handouts[0].id !== dismissed && s.handouts[0] : handout;
   const closeHandout = () => { if (player) setDismissed(s.handouts[0]?.id || ""); else { setHandout(null); update({ shown_handout: "" }); } };
   const tools = [["select", MousePointer2, L("Select & move", "Seleziona e sposta")], ["pan", Hand, L("Pan", "Sposta la vista")], ["measure", Ruler, L("Measure", "Misura")], ["draw", Pencil, L("Draw", "Disegna")], ["erase", Eraser, L("Erase drawing", "Cancella disegno")], ["area", Shapes, L("Spell area", "Area incantesimo")], ["fog", CloudFog, L("Fog of war", "Nebbia di guerra")]].filter(([k]) => master || ["select", "pan", "measure"].includes(k));
-  const tabs = [["initiative", L("Initiative", "Iniziativa")], ["dice", L("Dice", "Dadi")], ["chat", "Chat"], ["sheet", L("Creature", "Creatura")], ["audio", "Audio"], ["map", L("Map", "Mappa")]].filter(([k]) => master || !["audio", "map", "sheet"].includes(k));
+  const tabs = [["initiative", L("Initiative", "Iniziativa")], ["dice", L("Dice", "Dadi")], ["chat", "Chat"], ["sheet", L("Sheet", "Scheda")], ["audio", "Audio"], ["map", L("Map", "Mappa")]].filter(([k]) => master || !["audio", "map"].includes(k));
   const selTok = selected?.kind === "token" ? s.tokens.find((t) => t.id === selected.id) : null;
   const g = s.map.grid, fighting = s.initiative.length > 0, active = fighting ? activeToken(s) : "", turns = s.turn_mode && fighting;
   const activeTok = s.tokens.find((t) => t.id === active);
@@ -173,9 +193,22 @@ export default function TabletopSession() {
     const text = spell.monster ? `${who} ${L("uses", "usa")} ${N(spell.n)}` : castMessage(who, spell, slot, law, L, N);
     const area = geo.area ? { id: uid(), ...geo.area, color: opts.color, label: N(spell.n) } : null;
     update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", text)].slice(-200), ...(area ? { areas: [...p.areas, area] } : {}) }));
+    const fx = effectOf([].concat(spell.desc).join(" "));
+    if (master && area && fx.dice) setAreaJob({ area, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });
     setCast(null);
     return undefined;
   };
+  const onHit = (list) => update((p) => {
+    const lines = [], tokens = p.tokens.map((t) => {
+      const h = list.find((x) => x.id === t.id);
+      if (!h) return t;
+      const hp = Math.max(0, Math.min(t.hp_max || t.hp - h.n, t.hp - h.n));
+      lines.push(`${t.name}: ${h.n >= 0 ? `-${h.n}` : `+${-h.n}`} ${L("HP", "PF")} (${hp}/${t.hp_max})${hp === 0 ? ` · ${L("down!", "a terra!")}` : ""}`);
+      return { ...t, hp };
+    });
+    return { tokens, chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) };
+  });
+  const selCh = selTok?.kind === "character" ? characters.find((c) => c.id === selTok.ref) : null;
 
   return (
     <div className="flex h-full flex-col" data-testid="vtt-session">
@@ -225,12 +258,15 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && <MonsterSheet tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
+            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
+              onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}
+            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet onHit={master ? onHit : null} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
             {tab === "map" && <MapPanel s={s} update={update} setHandout={(h) => { setHandout(h); update({ shown_handout: h.id }); }} />}
           </div>
         </aside>
       </div>
+      {areaJob && <AreaDamage s={s} job={areaJob} characters={characters} monsters={comp.monsters} onHit={onHit} update={update} onClose={() => setAreaJob(null)} />}
       {master && <AddTokenDialog cid={cid} open={adding} onClose={() => setAdding(false)} s={s} update={update} />}
       {picking && <CastPicker open onClose={() => setPicking(false)} s={s} characters={characters} spells={comp.spells} casters={casters} fallback={player ? characters.find((c) => mine.has(c.id)) : null} tokenId={cast?.tokenId || (selected?.kind === "token" && casters.some((t) => t.id === selected.id) ? selected.id : "")}
         onPick={(spell, tokenId, ch) => { setCast({ spell, tokenId, ch: ch || null, slot: "", pin: null }); setPicking(false); }} />}
