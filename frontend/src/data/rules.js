@@ -72,6 +72,10 @@ export const CLASSES = [
     "Abjurer;Diviner;Evoker;Illusionist", "full", "int", 3, "Z",
     "2 Dagger, Quarterstaff, Robe, Spellbook, Scholar's Pack", 5, 55, "Simple weapons",
     "1:Spellcasting, Ritual Adept, Arcane Recovery;2:Scholar;3:Subclass;4:ASI;5:Memorize Spell;6:Subclass feature;8:ASI;10:Subclass feature;12:ASI;14:Subclass feature;16:ASI;18:Spell Mastery;19:Epic Boon;20:Signature Spells"),
+  C("psion", "Psion", "Psion", 6, ["int"], ["int", "wis"], 2, "arcana,insight,intimidation,investigation,medicine,perception,persuasion",
+    "Metamorph;Psi Warper;Psykinetic;Telepath", "full", "int", 2, "A",
+    "Dagger, Light Crossbow, 20 Bolts, Leather Armor, Scholar's Pack", 6, 50, "Light armor, Simple weapons",
+    "1:Spellcasting, Psionic Power, Subtle Telekinesis;2:Psionic Discipline, Telepathic Connection;3:Subclass;4:ASI;5:Psionic Restoration;6:Subclass feature;7:Psionic Surge;8:ASI;10:Subclass feature;12:ASI;14:Subclass feature;16:ASI;19:Epic Boon;20:Psionic Paragon"),
 ];
 export const CLASS = Object.fromEntries(CLASSES.map((c) => [c.id, c]));
 

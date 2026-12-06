@@ -89,3 +89,10 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Token HP <-> character sheet HP kept in sync by the master's client (effect in `TabletopSession.jsx`, `sheetSeen`/`tokSeen`).
 - Area damage dialog (`AreaDamage`): after confirming an area with damage dice, lists tokens inside, rolls damage once + a save per token (character save bonus / monster ability modifier, no monster save proficiency), half on success by default, editable, applies to all.
 - Art batch 3: stopped by the Universal Key DAILY SPEND LIMIT. Done so far: see `frontend/public/art/index.json`. Remaining jobs in `scripts/art_jobs_left.json` (run `python3 scripts/gen_art.py scripts/art_jobs_left.json`, resumable). 3 monsters refused by the content filter (Flesh Golem, Swarm of Crawling Claws, Treant): need a reworded prompt.
+
+## Implemented (2026-12-06, iteration 10)
+- Investigator creator: all species (handbook notes kept on the 8 it describes), Psion class added to both rulesets (playtest-based approximation; uses the Wizard spell list; investigator gear = Wizard's).
+- Monster tokens without their own image show the compendium art (render-time fallback `artOf` in VttCanvas).
+- Illegal spells were never blocked: warning only (sheet, cast bar, chat tag).
+- PENDING: 16 equipment images + 293 spells blocked by Universal Key daily spend limit (`scripts/art_jobs_eq.json`, `scripts/art_jobs_left.json`).
+- OPEN QUESTION to user: which investigator skills are still wrong (creator list matches the handbook's 19).

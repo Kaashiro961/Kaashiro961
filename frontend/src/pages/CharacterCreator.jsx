@@ -108,7 +108,7 @@ export default function CharacterCreator() {
     catch { toast.error(L("Could not save", "Salvataggio non riuscito")); }
   };
 
-  const spellList = cls?.caster ? comp.spells.filter((s) => s.classes.includes(cls.id) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
+  const spellList = cls?.caster ? comp.spells.filter((s) => s.classes.includes(cls.id === "psion" ? "wizard" : cls.id) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
   const body = [
     <div className="space-y-5" key="0">
       <div className="grid gap-4 sm:grid-cols-3">
@@ -119,7 +119,7 @@ export default function CharacterCreator() {
       <div>
         <div className="eyebrow mb-2">{L("Species", "Specie")}</div>
         <div className="mb-3 flex flex-wrap gap-1.5">{R.groups.map((g) => <button type="button" key={g} onClick={() => setGroup(g)} data-testid={`species-group-${g}`} className={`chip ${group === g ? "chip-on" : ""}`}>{g}</button>)}</div>
-        <div className="grid gap-2 sm:grid-cols-3">{R.species.filter((s) => inv || s.group === group).map((s) => <Pick key={s.id} on={ch.species === s.id} onClick={() => set({ species: s.id, lineage: "" })} data-testid={`species-${s.id}`}>{N(s.n)}</Pick>)}</div>
+        <div className="grid gap-2 sm:grid-cols-3">{R.species.filter((s) => s.group === group).map((s) => <Pick key={s.id} on={ch.species === s.id} onClick={() => set({ species: s.id, lineage: "" })} data-testid={`species-${s.id}`}>{N(s.n)}</Pick>)}</div>
         {sp && <p className="mt-3 text-sm text-muted-foreground" data-testid="species-desc">{sp.note && <span className="mb-1 block text-slate-200">{sp.note}</span>}{sp.desc}</p>}
         {sp?.lin.length > 0 && <Field label={L("Lineage / ancestry", "Lignaggio / ascendenza")} className="mt-3 max-w-xs"><select className="sel" value={ch.lineage} onChange={(e) => set({ lineage: e.target.value })} data-testid="char-lineage-select"><option value="">—</option>{sp.lin.map((l) => <option key={l}>{l}</option>)}</select></Field>}
       </div>

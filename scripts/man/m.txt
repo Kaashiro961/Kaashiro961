@@ -1,0 +1,307 @@
+          MANUALE DELL’INVESTIGATORE
+                Guida all'Ambientazione Urban Fantasy & Regolamento Unificato
+
+
+Vi do il benvenuto in un mondo dove la magia antica convive insieme ai primi treni e macchinari. In
+questo mondo potete trovare molte creature umanoidi, ostili (ghoul, zombie, vampiri. licantropi ecc.)
+ma anche non ostili (elfi, nani, umani, tiefling ecc.). una specie però è l’esatta evoluzione ed
+adattamento di una delle creature più famigerate ovvero i draghi, molti sono scettici del fatto che i
+draghi siano veramente esistiti. Però comunque esiste la remota e piccola probabilità di incontrarsi in
+dei resti di un drago o addirittura di un serpente marino.
+
+
+
+Le leggi sulla magia, il “porto di magia” e le restrizioni
+
+Tutti conoscono cosa sia la magia, e da molti viene praticata, ma per fare in modo di convivere appieno con
+magia e tecnologia e non avere il rischio che la città si distruggano ogni 2 per 3. Si sono Istituite delle norme e
+leggi:
+
+   ●​ Le scuole proibite in città: è illegale lanciare incantesimi di Invocazione, Illusione, Ammaliamento e
+      Trasmutamento per la città. Tuttavia nelle apposite strutture apposite per l’insegnamento è possibile
+      praticarla. Ciononostante le forze dell’ordine potranno usarle per far rispettare la legge.
+   ●​ La Magia Nera: una scuola di magia è stata proibita in tutto il mondo ovvero la Necromanzia.
+   ●​ Praticare la magia: per poterla usare servirà:
+         1.​ Il porto di magia: il documento magico che permette a chi ce l’ha di avere la licenza ufficiale di
+             poterla usare.
+         2.​ Giusta Causa: non basta avere il porto per destreggiarti con la magia di qua e di là, ti servirà un
+             ottimo motivo per usare qualsiasi incantesimo. (Devi salvare quel bambino che si è arrampicato
+             su un albero e non riesce più a scendere? la puoi usare. Devi fare uno spettacolo e vuoi che ci sia
+             un po’ di magia? Va bene ma dipende da che magia e devi specificare e chiedere un permesso.
+             Vuoi ammazzare quella persona la? Assolutamente no, anche se ha rubato da chiunque.)
+
+Peraltro usare la magia provoca un campo magico (più è potente la magia maggiore saranno gli effetti e più
+grande il campo) dove provocherà interruzioni ai macchinari vicini all’utilizzatore.
+Le Specie e i background
+                 SPECIE                                DESCRIZIONE
+
+                 UMANI           Aspetto vario e familiare, adattabile a ogni ambiente e cultura
+
+             ELFI / MEZZELFI    Lineamenti raffinati, orecchie appuntite e movimenti aggraziati
+
+                   NANI            Corporatura robusta, statura bassa e barbe spesso curate o
+                                                          intrecciate
+
+                HALFLING              Piccola statura, lineamenti dolci e piedi spesso pelosi
+
+                 GNOMI             Piccola statura, occhi vivaci e lineamenti espressivi, spesso
+                                                accompagnati da capelli eccentrici
+
+                TIEFLING           Corna, occhi insoliti e tratti segnati da un'eredità infernale
+
+               DRAGONIDI          Scaglie, muso draconico e corporatura imponente, con tratti
+                                                        simili ai draghi
+
+            ORCHI / MEZZORCHI     Corporatura possente, mascella prominente e zanne evidenti
+
+
+
+
+               Background                                Descrizione
+                                 Devoto di una fede o istituzione religiosa, cresciuto tra rituali e
+                 Accolito                                   tradizioni.
+
+                 Artigiano        Abile lavoratore, maestro di un mestiere e delle sue tecniche.
+
+                                Imbroglione carismatico, esperto di inganni, travestimenti e false
+                Ciarlatano                                 identità.
+
+                 Criminale      Abituato ai bassifondi, conosce i segreti e i traffici della malavita.
+
+               Intrattenitore    Artista di strada o di teatro, vive di talento, fascino e applausi.
+
+                Contadino       Cresciuto tra campi e fatica, temprato dal lavoro e dalle stagioni.
+
+                                  Custode dell'ordine, addestrato a sorvegliare strade, edifici e
+                 Guardia                                   persone.
+
+                                   Solitario in cerca di verità, segnato da anni di isolamento e
+                  Guida                                      riflessione.
+                                             Commerciante navigato, abile nelle trattative, nei contatti e negli
+                  Mercante                                               affari.
+
+                                                Aristocratico di lignaggio o ricchezza, educato tra privilegi,
+                   Nobile                                            etichetta e intrighi.
+
+                                                Studioso metodico, dedito alla ricerca, alla conoscenza e ai
+                  Sapiente                                              misteri.
+
+                  Marinaio                     Uomo di mare, temprato da tempeste, viaggi e porti lontani.
+
+                                                 Esperto di documenti, archivi e corrispondenza, preciso e
+                  Scrivano                                               istruito.
+
+                                                 Veterano o recluta, formato dalla disciplina militare e dal
+                   Soldato                                            combattimento.
+
+                                                  Anima errante, abituata alla strada, all'imprevisto e alla
+                  Viandante                                           sopravvivenza.
+
+
+
+
+Le Classi e piccola spiegazione nel ruolo investigativo
+
+                  CLASSE                                             DESCRIZIONE
+                                               L'Investigatore Tattico: Esperto nello spionaggio, scassinaggio e
+               LADRO (ROGUE)                                 maggiore conoscenza dei bassifondi
+
+                                             Perito Scientifico / Arcanista: Esamina le tracce magiche sui luoghi
+               MAGO (WIZARD)                       del delitto attingendo ai suoi studi e/o al suo libro magico
+
+                                               Medico Legale Forense: Utilizza la magia divina e Medicina per
+              CHIERICO (CLERIC)                 interrogare i cadaveri ed analizzare le cause esatte del decesso.
+
+                                             Ex Poliziotto / Guardia: Specializzato nell'uso di armi da fuoco e nel
+            GUERRIERO (FIGHTER)                  bloccare i sospettati durante i blitz e gli inseguimenti a piedi.
+
+                                             Specialista in Interrogatori: Padrone della parola. Si infiltra nei gala
+                BARDO (BARD)                                  dei nobili per estorcere confessioni.
+
+                                                Cacciatore di Taglie Urbano. Specializzato nel pedinamento di
+              RANGER (RANGER)                              fuggitivi nei vicoli e nei condotti fognari.
+
+            STREGONE (SORCERER)                    Catalizzatore d'Impulsi: Usa la magia innata per aiutare
+
+                                             Informatore Occulto: Attinge a segreti proibiti ed entità sotterranee
+             WARLOCK (WARLOCK)                          per svelare cospirazioni non rintracciabili.
+
+                                              Agente Sotto Copertura. disciplinato e buoni riflessi, che combina
+               MONACO (MONK)                         lucidità, intuito e arti marziali per scoprire la verità.
+
+                                              Inquisitore della Legge: Tutore dell'ordine intransigente. Infallibile
+             PALADINO (PALADIN)                           nel far rispettare patti e confessioni legali.
+
+                                             Picchiatore dei Moli: Proveniente dalle banchine portuali, usa la forza
+            BARBARO (BARBARIAN)                         bruta per sfondare porte e intimidire i reticenti.
+L’attrezzatura per ogni classe
+Ogni classe inizierà con un kit da Investigatore che comprende: un taccuino, una lente d'ingrandimento, fiale
+per campioni, gessetti.
+
+Invece per ogni classe
+
+
+
+             CLASSE                                OPZIONE (A)                            OPZIONE (B)
+                                      Sciabola Moderna o Revolver Apache, Corazza
+              Barbaro                          di cuoio da frontiera + 15 gp                 75 gp
+
+                                      Derringer, Pugnale, Giacca rinforzata con rivetti
+               Bardo                                      + 20 gp                            100 gp
+
+                                         Revolver d'Ordinanza, Sciabola Moderna,
+              Chierico                  Focus Arcano, Corazza di cuoio da frontiera          125 gp
+                                                         + 15 gp
+
+                                       Derringer o Antico Bastone, Pugnale, Giacca
+              Druido                          rinforzata con rivetti + 10 gp
+                                                                                              50 gp
+
+                                         Revolver d'Ordinanza, Sciabola Moderna,
+             Guerriero                     Armatura Militare o Corazza + 15 gp
+                                                                                             150 gp
+
+                                         Revolver Apache, Giubba da Esploratore
+               Ladro                                    + 15 gp
+                                                                                             110 gp
+
+                                       Focus Arcano, Pugnale, Giacca rinforzata con
+               Mago                                   rivetti + 20 gp
+                                                                                              95 gp
+
+                                         Revolver Apache, Giubba da Esploratore
+              Monaco                                    + 15 gp
+                                                                                              65 gp
+
+                                         Revolver d'Ordinanza, Sciabola Moderna,
+             Paladino                    Maglia protettiva sotto l'uniforme + 20gp
+                                                                                             135 gp
+
+                                        Derringer + Pugnale o 2 Derringer , Giacca
+              Ranger                           rinforzata con rivetti + 10gp
+                                                                                             100 gp
+
+                                       Focus Arcano, Pugnale, Giacca rinforzata con
+             Stregone                                 rivetti + 25 gp
+                                                                                             100 gp
+
+                                        Focus Arcano, Pugnale o Sciabola Moderna,
+              Warlock                      Giacca rinforzata con rivetti + 15 gp
+                                                                                             110 gp
+La lista completa delle abilità
+
+                                                            DESCRIZIONE E
+      CARATTERISTICA                ABILITÀ
+                                                        APPLICAZIONE IN GIOCO
+                                                      Sfondare porte nelle retate, inseguimenti e
+            FORZA                      Atletica
+                                                      trattenere sospettati.
+
+                                                      Equilibrio sui treni in corsa e schivare trappole
+                                      Acrobazia
+                                                      o ostacoli.
+
+          DESTREZZA                                   Pedinare indiziati nei vicoli ed infiltrarsi in covi
+                                      Furtività
+                                                      senza fare rumore.
+
+                                                      Borseggiare chiavi o prove e nascondere armi
+                                  Rapidità di Mano
+                                                      alle perquisizioni.
+
+                                                      Analizzare, comprendere e identificare
+                                       Arcano
+                                                      fenomeni arcani, magie ed artefatti.
+
+                                                      Ricordare leggi, norme cittadine, regolamenti
+                                     Burocrazia
+                                                      ufficiali, licenze e contratti.
+
+                                                      Analisi della scena del crimine, perizia sulle
+                                    Criminologia
+                                                      ferite, balistica e orario decesso.
+         INTELLIGENZA
+                                                      Cercare indizi nascosti, collegare prove,
+                                      Indagare
+                                                      dedurre dinamiche e decifrare codici.
+
+                                                      Comprendere e riparare macchinari, treni a
+                                     Ingegneria
+                                                      vapore e rilevare sabotaggi.
+
+                                                      Ricordare e identificare le varie religioni, fedi,
+                                      Religione
+                                                      culti e simboli sacri/eretici.
+
+                                                      Muoversi nel sottomondo, contattare
+                                  Conoscenza Strada
+                                                      informatori, bische e covi criminali
+
+                                                      Capire se un testimone sta mentendo o
+                                     Intuizione
+                                                      nasconde un alibi durante l'interrogatorio.
+
+                                                      Primo soccorso, stabilizzare feriti, autopsia ed
+           SAGGEZZA                   Medicina
+                                                      identificare veleni.
+
+                                                      Notare piccoli dettagli a vista o udito: rumori,
+                                     Percezione
+                                                      odori o oggetti nascosti.
+
+                                                      Tracciare fuggitivi nei condotti fognari della
+                                    Sopravvivenza
+                                                      città o sui moli portuali.
+
+                                                      Usare travestimenti, alibi falsi o spacciarsi per
+                                      Inganno
+                                                      agenti statali/polizia.
+
+                                                      Far pressione sui criminali omertosi e
+                                     Intimidire
+                                                      costringere testimoni a parlare.
+           CARISMA
+                                                      Creare diversivi nei pub o integrarsi nelle feste
+                                     Intrattenere
+                                                      per ascoltare pettegolezzi.
+
+                                                      Convincere la polizia a collaborare, trattare
+                                     Persuasione
+                                                      compensi ed ingaggiare clienti.
+I passaggi per la creazione del vostro personaggio
+
+Ora che abbiamo bene o male chiaro come andrà strutturata la scheda personaggio arriviamo ai passaggi per la creazione
+effettiva del vostro personaggio.
+
+    1.​ Iniziate da un concetto. Che cosa voglio dire con questo? Semplicemente questo: voglio creare un personaggio che
+        ha un debole nel salvare le persone; oppure voglio creare un personaggio che vuole far soffrire i suoi avversari; o
+        un’altra idea è voglio creare un personaggio che voglia ribaltare il mondo.
+
+    2.​ Dopo avere il concetto, si passa alla motivazione del perché vuole fare quella determinata cosa. Per cui perchè
+        vuole avere un debole nel salvare le persone? E una risposta potrebbe essere perchè in passato è stato anche lui
+        salvato e vuole riproporlo agli altri.
+
+    3.​ Bene ora che abbiamo più o meno un’idea di questo personaggio. E dovreste già avere un’idea in mente, decidete
+        che cosa gli piace, e cosa no.
+
+    4.​ Dopo tutto ciò arriviamo a definire l’aspetto quindi che aspetto ha lui, e quindi anche la sua famiglia.
+
+    5.​ Dopo l’aspetto definite quale classe è la più adatta a lui. Tipo: un elfa che salva la gente la sua classe potrebbe
+        essere il paladino, perchè quel giorno ha fatto un giuramento che vuole salvare tutti; oppure il mago perchè la
+        proprio la persona che lo ha salvato era un mago e dopodichè le ha insegnato la basi della magia.
+
+    6.​ Come penultima cosa scegliere il background che secondo voi è il più adatto da quelli sopra.
+
+    7.​ Ora che avete un quadro generale del vostro personaggio tocca alla parte più bella e intrigante (secondo me)
+        ovvero alla creazione del background. E a primo impatto sembra una cosa enorme, vero? Però se avete risposto
+        bene ai punti prima avete già un ottima partenza per la creazione. Basta semplicemente poi ampliarla quindi: chi
+        è la sua famiglia, che ruolo hanno loro nel luogo dove abitano; descrivere un po’ di aneddoti che ha fatto durante
+        la gioventù, quelli più importanti, più significativi; e mi raccomando scrivete perchè vuole creare con i suoi (nuovi
+        o vecchi) amici una nuova gilda di avventurieri che però si concentreranno più sul risolvere casi che affrontare
+        mostri, e perchè proprio quella piuttosto che unirsi alla polizia o addirittura in una delle gilde di avventurieri già
+        create. E voilà ecco il vostro primo personaggio fatto.
+
+
+
+piccola tips per aiutarvi: ciedetevi anche cosa rischierebbe la vita il vostro personaggio
+

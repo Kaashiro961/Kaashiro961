@@ -14,7 +14,7 @@ function AreaShape({ a, g, ghost }) {
   return <rect x={0} y={-g / 2} width={L} height={g} {...common} />;
 }
 
-export function VttCanvas({ s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active }) {
+export function VttCanvas({ artOf, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active }) {
   const svg = useRef(null);
   const [view, setView] = useState({ x: 24, y: 24, k: 1 });
   const [drag, setDrag] = useState(null);
@@ -125,7 +125,7 @@ export function VttCanvas({ s, update, tool, opts, gm, selected, setSelected, ca
                 <clipPath id={`clip-${t.id}`}><circle cx={size / 2} cy={size / 2} r={r} /></clipPath>
                 {active === t.id && <circle className="turn-ring" cx={size / 2} cy={size / 2} r={r + 6} fill="none" stroke="#fbbf24" strokeWidth="4" pointerEvents="none" data-testid="vtt-turn-ring" />}
                 <circle cx={size / 2} cy={size / 2} r={r} fill={t.color} stroke={isSel("token", t.id) ? "#fbbf24" : "#0b0f15"} strokeWidth={isSel("token", t.id) ? 4 : 2} />
-                {t.image ? <image href={fileUrl(t.image)} width={size} height={size} clipPath={`url(#clip-${t.id})`} preserveAspectRatio="xMidYMid slice" />
+                {(t.image || artOf?.(t)) ? <image href={fileUrl(t.image || artOf(t))} width={size} height={size} clipPath={`url(#clip-${t.id})`} preserveAspectRatio="xMidYMid slice" />
                   : <text x={size / 2} y={size / 2 + 6} textAnchor="middle" fontSize={size / 2.6} fontWeight="700" fill="#0b0f15">{t.name.slice(0, 2).toUpperCase()}</text>}
                 {t.hp_max > 0 && <><rect x={4} y={-7} width={size - 8} height={5} rx={2} fill="#1e293b" /><rect x={4} y={-7} width={(size - 8) * clamp(t.hp / t.hp_max, 0, 1)} height={5} rx={2} fill={t.hp / t.hp_max > 0.5 ? "#10b981" : t.hp / t.hp_max > 0.25 ? "#f59e0b" : "#ef4444"} /></>}
                 {t.conditions?.length > 0 && <g><circle cx={size - 6} cy={6} r={9} fill="#7c3aed" stroke="#0b0f15" /><text x={size - 6} y={10} textAnchor="middle" fontSize="11" fill="#fff" fontWeight="700">{t.conditions.length}</text><title>{t.conditions.join(", ")}</title></g>}

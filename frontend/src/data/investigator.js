@@ -53,6 +53,7 @@ const GEAR = {
   fighter: ["Revolver d'Ordinanza, Sciabola Moderna", ["Armatura Militare", "Corazza"], 15, 150],
   rogue: ["Revolver Apache, Giubba da Esploratore", null, 15, 110],
   wizard: ["Focus Arcano, Pugnale, Giacca rinforzata con rivetti", null, 20, 95],
+  psion: ["Focus Arcano, Pugnale, Giacca rinforzata con rivetti", null, 20, 95],
   monk: ["Revolver Apache, Giubba da Esploratore", null, 15, 65],
   paladin: ["Revolver d'Ordinanza, Sciabola Moderna, Maglia protettiva sotto l'uniforme", null, 20, 135],
   ranger: ["Giacca rinforzata con rivetti", ["Derringer, Pugnale", "2 Derringer"], 10, 100],
@@ -116,7 +117,7 @@ const INV = pack(
     return { ...c, skills, role: r ? [r[0], r[1]] : null, roleDesc: r?.[2] || "", gear: { fixed, pick, gold, alt } };
   }),
   BACKGROUNDS.filter((b) => BG_NOTE[b.id]).map((b) => ({ ...b, n: b.id === "scribe" ? ["Scribe", "Scrivano"] : b.n, skills: swap(b.skills), note: BG_NOTE[b.id] })),
-  Object.keys(SP_NOTE).map((id) => { const [n, note, lin] = SP_NOTE[id]; return { ...SPECIE[id], n: n || SPECIE[id].n, note, lin: [...SPECIE[id].lin, ...(lin || [])] }; }),
-  [],
+  SPECIES.map((sp) => { const [n, note, lin] = SP_NOTE[sp.id] || []; return note ? { ...sp, n: n || sp.n, note, lin: [...sp.lin, ...(lin || [])] } : sp; }),
+  SPECIES_GROUPS,
 );
 export const rulesOf = (ruleset) => (ruleset === "investigator" ? INV : STD);
