@@ -108,3 +108,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Creator: level and manual ability inputs can be cleared and typed freely (clamped to >=1 on blur/save, abilities up to 30).
 - Table character sheet: Psionic energy dice + chosen disciplines usable (spend, roll to chat). Metamorph organic weapons in attacks (sheet + table) via `attacksOf()`.
 - Resistances for characters: auto from species/lineage (`charResist` in ResistChips.jsx), manual on sheet (`extra.resist/immune`), temporary per token on the table (`token.resist/immune`); applied in `onHit`.
+
+## Implemented (2026-12-07, iteration 13)
+- Multiclass prerequisites: `multiclassIssues()` + `MulticlassWarn.jsx` (13+ in primary abilities, Fighter Str or Dex); non-blocking warning in creator and LevelUp.
+- Creator HP: automatic (average) or manual (`extra.hp_manual`, with "roll hit dice"); LevelUp adds to hp_manual when set.
+- Background origin feat is selectable (`extra.bg_feat` overrides `bg.feat`).
+- Auto resistances on cast: `wardOf()` in lib/cast.js (Protection from Energy, Absorb Elements, Fire Shield, Stoneskin, Intellect Fortress, Protection from Poison, Primordial Ward, Warding Bond). CastBar picks target/type; master applies to token.resist, players go through POST /api/sessions/{sid}/ward (inbox.wards). Not removed automatically when the spell ends. Player path NOT tested.

@@ -373,6 +373,8 @@ def with_inbox(out: dict) -> dict:
     out["chat"] = out["chat"] + sorted((m for m in (inbox.get("chat") or {}).values() if m["id"] not in known), key=lambda m: m["ts"])
     have = {a.get("id") for a in out["areas"]}
     out["areas"] = out["areas"] + [a for a in (inbox.get("areas") or {}).values() if a["id"] not in have]
+    for w in (inbox.get("wards") or {}).values():
+        out["tokens"] = [{**t, "resist": sorted({*(t.get("resist") or []), *w["resist"]})} if t.get("id") == w["token_id"] else t for t in out["tokens"]]
     key = turn_key(out)
     moved = out.get("moved") or {}
     moved = {**moved} if moved.get("key") == key else {"key": key}
@@ -495,7 +497,7 @@ def register(name: str, Model: type[Scoped]) -> None:
         if name == "sessions":
             inbox = old.get("inbox") or {}
             data.pop("inbox", None)
-            seen = [f"inbox.{kind}.{k}" for kind in ("moves", "chat", "areas") for k, v in (inbox.get(kind) or {}).items() if v.get("ts", 0) <= body.inbox_seen]
+            seen = [f"inbox.{kind}.{k}" for kind in ("moves", "chat", "areas", "wards") for k, v in (inbox.get(kind) or {}).items() if v.get("ts", 0) <= body.inbox_seen]
             seen += [f"inbox.pings.{k}" for k, v in (inbox.get("pings") or {}).items() if v.get("ts", 0) < time.time() * 1000 - 15000]
             if seen:
                 update["$unset"] = dict.fromkeys(seen, "")
@@ -619,6 +621,28 @@ async def place_area(sid: str, body: AreaIn, user: User):
         raise HTTPException(429, "Too many pending areas")
     entry = {**body.model_dump(), "by": user["name"], "ts": time.time() * 1000}
     await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.areas.{body.id}": entry}})
+    return entry
+
+
+DamageType = Literal["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"]
+
+
+class WardIn(BaseModel):
+    id: TokenId
+    token_id: TokenId
+    resist: list[DamageType] = Field(min_length=1, max_length=13)
+
+
+@api.post("/sessions/{sid}/ward")
+async def ward_token(sid: str, body: WardIn, user: User):
+    doc, ctx = await load("sessions", sid, user)
+    visible = (await present("sessions", [Session.from_mongo(doc).out()], ctx))[0]["tokens"]
+    if not any(t.get("id") == body.token_id for t in visible):
+        raise HTTPException(404, "Not found")
+    if len((doc.get("inbox") or {}).get("wards") or {}) >= 20:
+        raise HTTPException(429, "Too many pending wards")
+    entry = {**body.model_dump(), "by": user["name"], "ts": time.time() * 1000}
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.wards.{body.id}": entry}})
     return entry
 
 

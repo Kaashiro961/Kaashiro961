@@ -44,6 +44,12 @@ export function spellLimits(ch) {
   return { maxLevel: parts.length > 1 ? Math.max(maxLevel, list.length) : maxLevel, cantrips: sum("cantrips"), prepared: sum("prepared"), abil, classes, slots: { list } };
 }
 
+// Multiclass prerequisites: 13+ in the primary abilities of every class (Fighter: Strength or Dexterity).
+export function multiclassIssues(ids, scores) {
+  if (ids.length < 2) return [];
+  return ids.map((id) => { const prim = CLASS[id]?.prim || []; const ok = id === "fighter" ? prim.some((a) => scores[a] >= 13) : prim.every((a) => scores[a] >= 13); return ok ? null : { id, prim, any: id === "fighter" }; }).filter(Boolean);
+}
+
 export function featSlots(ch) {
   let n = ch.species === "Human" ? 1 : 0;
   classesOf(ch).forEach((c) => { const cls = CLASS[c.id]; if (cls) for (let l = 1; l <= c.level; l++) (cls.features[l] || []).forEach((f) => { if (f === "ASI" || f === "Fighting Style" || f === "Epic Boon") n++; }); });
@@ -56,14 +62,15 @@ export function derive(ch) {
   const lvl = Number(ch.level) || 1, pb = profBonus(lvl);
   const scores = {}, mods = {};
   ABILITIES.forEach(([k]) => { scores[k] = Math.min(20, (Number(ch.abilities?.[k] ?? 10) || 0) + (ch.bg_bonus?.[k] ?? 0)); mods[k] = mod(scores[k]); });
-  const feats = [...(bg ? [bg.feat] : []), ...(ch.feats || [])];
+  const feats = [...(bg ? [ch.extra?.bg_feat || bg.feat] : []), ...(ch.feats || [])];
   const parts = classesOf(ch);
   let hp = cls ? cls.hd + mods.con + (parts[0].level - 1) * (cls.hd / 2 + 1 + mods.con) : 0;
   if (cls) parts.slice(1).forEach((c) => { hp += c.level * (CLASS[c.id].hd / 2 + 1 + mods.con); });
   if (ch.species === "Dwarf") hp += lvl;
   if (feats.includes("Tough")) hp += 2 * lvl;
   hp += ch.extra?.hp_bonus || 0;
-  hp = Math.max(hp, cls ? 1 : 0);
+  const hpAuto = Math.max(hp, cls ? 1 : 0);
+  hp = Number(ch.extra?.hp_manual) > 0 ? Math.floor(Number(ch.extra.hp_manual)) : hpAuto;
   const worn = (ch.inventory || []).filter((i) => i.equipped).map((i) => ARMOR.find((a) => a.id === (i.as || i.name))).filter(Boolean);
   const body = worn.find((a) => a.category !== "Shield"), shield = worn.find((a) => a.category === "Shield");
   let ac = 10 + mods.dex;
@@ -78,7 +85,7 @@ export function derive(ch) {
   if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; for (let l = 1; l <= c.level; l++) (k.features[l] || []).forEach((f) => features.push({ level: l, name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` })); });
   const sl = spellLimits(ch);
   return {
-    cls, sp, bg, lvl, pb, parts, scores, mods, hp, ac, feats, skills, saves, features,
+    cls, sp, bg, lvl, pb, parts, scores, mods, hp, hpAuto, ac, feats, skills, saves, features,
     init: mods.dex + (feats.includes("Alert") ? pb : 0),
     speed: sp?.speed ?? 9,
     passive: 10 + skills.find((s) => s.k === "perception").bonus,

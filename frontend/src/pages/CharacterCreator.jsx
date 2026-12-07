@@ -14,6 +14,7 @@ import { useCompendium } from "@/lib/compendium";
 import { useCamp, useDoc, useMutate } from "@/lib/api";
 import { derive, featSlots, fmt, parseEquip } from "@/lib/charcalc";
 import { useL } from "@/lib/i18n";
+import { MulticlassWarn } from "@/components/MulticlassWarn";
 
 const BLANK = {
   name: "", level: 1, species: "Human", lineage: "", cls: "", subclass: "", background: "", alignment: "",
@@ -83,6 +84,14 @@ export default function CharacterCreator() {
   const goto = (k) => setStep(order.indexOf(k));
   const points = 27 - ABILITIES.reduce((s, [k]) => s + (POINT_COST[ch.abilities[k]] ?? 99), 0);
   const nFeats = featSlots(ch);
+  const bgFeat = bg ? ch.extra.bg_feat || bg.feat : "";
+  const hpManual = ch.extra.hp_manual !== undefined && ch.extra.hp_manual !== null;
+  const rollHp = () => {
+    const die = (n) => 1 + Math.floor(Math.random() * n);
+    let tot = 0;
+    d.parts.forEach((p, i) => { const hd = R.CLASS[p.id].hd; for (let l = 1; l <= p.level; l++) tot += Math.max(1, (i === 0 && l === 1 ? hd : die(hd)) + d.mods.con); });
+    setExtra({ hp_manual: tot + (ch.species === "Dwarf" ? d.lvl : 0) + (d.feats.includes("Tough") ? 2 * d.lvl : 0) });
+  };
 
   const setMethod = (method) => { setExtra({ method }); if (method === "standard") set({ abilities: BLANK.abilities }); if (method === "pointbuy") set({ abilities: Object.fromEntries(ABILITIES.map(([k]) => [k, 8])) }); };
   const assign = (k, v) => setCh((p) => { const other = Object.keys(p.abilities).find((a) => p.abilities[a] === v); return { ...p, abilities: { ...p.abilities, ...(other ? { [other]: p.abilities[k] } : {}), [k]: v } }; });
@@ -147,6 +156,7 @@ export default function CharacterCreator() {
               <select className="sel h-9" value={m.subclass || ""} onChange={(e) => upd({ subclass: e.target.value })} data-testid={`multiclass-sub-${i}`}><option value="">{L("Subclass —", "Sottoclasse —")}</option>{(R.CLASS[m.cls]?.subs || []).map((x) => <option key={x}>{x}</option>)}</select>
               <button type="button" className="text-muted-foreground hover:text-red-400" onClick={() => setExtra({ multiclass: mc.filter((_, j) => j !== i) })} data-testid={`multiclass-remove-${i}`} aria-label="remove">✕</button>
             </div>); })}
+          <MulticlassWarn ids={d.parts.map((p) => p.id)} scores={d.scores} />
           <p className="text-xs text-muted-foreground">{L("The level at the top is the total. Levels given here are taken from the main class (which keeps at least 1). Skills and saving throws come from the main class only.", "Il livello in alto è quello totale. I livelli messi qui vengono tolti alla classe principale (che ne tiene almeno 1). Abilità e tiri salvezza vengono solo dalla classe principale.")}</p>
         </div>
         {ch.level >= 3 && <Field label={L("Subclass", "Sottoclasse")} className="max-w-sm"><select className="sel" value={ch.subclass} onChange={(e) => set({ subclass: e.target.value })} data-testid="char-subclass-select"><option value="">—</option>{cls.subs.map((s) => <option key={s}>{s}</option>)}</select></Field>}
@@ -167,13 +177,27 @@ export default function CharacterCreator() {
           {ch.extra.method === "pointbuy" && <div className="flex items-center justify-between"><Button type="button" size="icon" variant="outline" onClick={() => bump(k, -1)} data-testid={`ability-${k}-minus`}><Minus className="h-4 w-4" /></Button><span className="font-mono text-xl" data-testid={`ability-${k}`}>{ch.abilities[k]}</span><Button type="button" size="icon" variant="outline" onClick={() => bump(k, 1)} data-testid={`ability-${k}-plus`}><Plus className="h-4 w-4" /></Button></div>}
           {ch.extra.method === "manual" && <Input type="number" max={30} value={ch.abilities[k]} onChange={(e) => set({ abilities: { ...ch.abilities, [k]: e.target.value === "" ? "" : Math.min(30, Math.max(0, Math.floor(Number(e.target.value) || 0))) } })} onBlur={() => set({ abilities: { ...ch.abilities, [k]: Math.max(1, Number(ch.abilities[k]) || 1) } })} data-testid={`ability-${k}`} />}
         </div>))}</div>
+      {cls && <div className="space-y-2 rounded-md border bg-background/50 p-3" data-testid="hp-box">
+        <div className="eyebrow">{L("Hit points", "Punti ferita")}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Pick on={!hpManual} onClick={() => setExtra({ hp_manual: null })} data-testid="hp-mode-auto">{L("Automatic (average)", "Automatica (media)")} · {d.hpAuto}</Pick>
+          <Pick on={hpManual} onClick={() => !hpManual && setExtra({ hp_manual: d.hpAuto })} data-testid="hp-mode-manual">{L("Manual", "Manuale")}</Pick>
+          {hpManual && <><Input type="number" className="h-9 w-24" value={ch.extra.hp_manual} onChange={(e) => setExtra({ hp_manual: e.target.value === "" ? "" : Math.max(0, Math.floor(Number(e.target.value) || 0)) })} data-testid="hp-manual-input" />
+            <Button type="button" size="sm" variant="outline" onClick={rollHp} data-testid="hp-roll">{L("Roll hit dice", "Tira i dadi vita")}</Button></>}
+        </div>
+        <p className="text-xs text-muted-foreground">{hpManual ? L("Write the total you want, or roll: maximum at 1st level, then one hit die per level, plus Constitution.", "Scrivi il totale che vuoi, oppure tira: massimo al 1° livello, poi un dado vita per livello, più Costituzione.") : L("Maximum at 1st level, then the average of the hit die, plus Constitution. Updates by itself.", "Massimo al 1° livello, poi la media del dado vita, più Costituzione. Si aggiorna da sola.")}</p>
+      </div>}
       <p className="text-xs text-muted-foreground">{L("Background bonuses are added in the next step. For ability increases from higher levels, use Manual.", "I bonus del background si aggiungono al passo successivo. Per gli aumenti dei livelli alti usa Manuale.")}</p>
     </div>,
     <div className="space-y-5" key="3">
-      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{R.backgrounds.map((b) => <Pick key={b.id} on={ch.background === b.id} onClick={() => set({ background: b.id, bg_bonus: { [b.abil[0]]: 2, [b.abil[1]]: 1 }, skills: ch.skills.filter((s) => !b.skills.includes(s)) })} data-testid={`background-${b.id}`}>{N(b.n)}</Pick>)}</div>
+      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{R.backgrounds.map((b) => <Pick key={b.id} on={ch.background === b.id} onClick={() => set({ background: b.id, bg_bonus: { [b.abil[0]]: 2, [b.abil[1]]: 1 }, skills: ch.skills.filter((s) => !b.skills.includes(s)), extra: { ...ch.extra, bg_feat: "" } })} data-testid={`background-${b.id}`}>{N(b.n)}</Pick>)}</div>
       {bg && <div className="space-y-4 rounded-md border bg-background/50 p-4">
         {bg.note && <p className="text-sm text-slate-200" data-testid="background-note">{bg.note}</p>}
-        <p className="text-sm text-muted-foreground"><b className="text-slate-200">{L("Feat", "Talento")}:</b> {bg.feat} · <b className="text-slate-200">{L("Skills", "Abilità")}:</b> {bg.skills.map((s) => N(SKILL[s])).join(", ")} · <b className="text-slate-200">{L("Tool", "Strumento")}:</b> {bg.tool}</p>
+        <p className="text-sm text-muted-foreground"><b className="text-slate-200">{L("Skills", "Abilità")}:</b> {bg.skills.map((s) => N(SKILL[s])).join(", ")} · <b className="text-slate-200">{L("Tool", "Strumento")}:</b> {bg.tool}</p>
+        <Field label={L("Origin feat (the background suggests one, pick any)", "Talento d'origine (il background ne propone uno, puoi cambiarlo)")} className="max-w-md">
+          <select className="sel" value={bgFeat} onChange={(e) => setExtra({ bg_feat: e.target.value === bg.feat ? "" : e.target.value })} data-testid="background-feat">{FEATS.filter((f) => f.category === "Origin" || f.id === bg.feat).map((f) => <option key={f.id} value={f.id}>{N(f.n)}{f.id === bg.feat ? ` (${L("suggested", "proposto")})` : ""}</option>)}</select>
+          <p className="mt-1 text-xs text-muted-foreground" data-testid="background-feat-desc">{FEATS.find((f) => f.id === bgFeat)?.desc}</p>
+        </Field>
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex gap-2"><Pick on={bonusMode === "21"} onClick={() => set({ bg_bonus: { [bg.abil[0]]: 2, [bg.abil[1]]: 1 } })} data-testid="bonus-mode-21">+2 / +1</Pick><Pick on={bonusMode === "111"} onClick={() => set({ bg_bonus: Object.fromEntries(bg.abil.map((a) => [a, 1])) })} data-testid="bonus-mode-111">+1 / +1 / +1</Pick></div>
           {bonusMode === "21" && <>
@@ -206,7 +230,7 @@ export default function CharacterCreator() {
       </div>}
       <div>
         <div className="eyebrow mb-2">{L("Extra feats", "Talenti aggiuntivi")} · <span data-testid="feats-count">{ch.feats.length}/{nFeats}</span></div>
-        <p className="mb-2 text-xs text-muted-foreground">{bg ? `${L("From background", "Dal background")}: ${bg.feat}. ` : ""}{L("Slots come from Human (origin feat), Fighting Style, level 4+ improvements and the level 19 Epic Boon.", "Gli slot arrivano da Umano (talento d'origine), Stile di Combattimento, aumenti dal 4° livello e Dono Epico al 19°.")}</p>
+        <p className="mb-2 text-xs text-muted-foreground">{bg ? `${L("From background", "Dal background")}: ${bgFeat}. ` : ""}{L("Slots come from Human (origin feat), Fighting Style, level 4+ improvements and the level 19 Epic Boon.", "Gli slot arrivano da Umano (talento d'origine), Stile di Combattimento, aumenti dal 4° livello e Dono Epico al 19°.")}</p>
         {nFeats > 0 && <div className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto rounded-md border p-3">{FEATS.map((f) => <button type="button" key={f.id} title={f.desc} onClick={() => toggle("feats", f.id, nFeats)} data-testid={`feat-${f.id}`} className={`chip normal-case ${ch.feats.includes(f.id) ? "chip-on" : ""}`}>{N(f.n)}</button>)}</div>}
       </div>
       {d.spell && <div className="flex flex-wrap items-center gap-1.5" data-testid="spell-school-filter">

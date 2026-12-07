@@ -9,6 +9,7 @@ import { ABILITIES, CLASS, CLASSES } from "@/data/rules";
 import { FEATS } from "@/data/catalog";
 import { derive, spellLimits } from "@/lib/charcalc";
 import { useL } from "@/lib/i18n";
+import { MulticlassWarn } from "@/components/MulticlassWarn";
 import { FORBIDDEN, SCHOOL_IT } from "@/data/investigator";
 
 export function SpellSlots({ ch, d, save }) {
@@ -57,7 +58,7 @@ export function LevelUp({ ch, open, onClose, onApply }) {
     if (featId === "Ability Score Improvement") [a1, a2].forEach((a) => { abilities[a] = Math.min(20, abilities[a] + 1); });
     const mc = ch.extra?.multiclass || [];
     const multiclass = main ? mc : mc.some((m) => m.cls === target) ? mc.map((m) => (m.cls === target ? { ...m, level: clsLvl } : m)) : [...mc, { cls: target, level: 1, subclass: "" }];
-    const body = { ...ch, level: lvl, subclass, abilities, feats: choice ? [...ch.feats, featId] : ch.feats, extra: { ...ch.extra, multiclass, hp_bonus: (ch.extra?.hp_bonus || 0) + (hpDie - avg) } };
+    const body = { ...ch, level: lvl, subclass, abilities, feats: choice ? [...ch.feats, featId] : ch.feats, extra: { ...ch.extra, multiclass, ...(Number(ch.extra?.hp_manual) > 0 ? { hp_manual: Number(ch.extra.hp_manual) + Math.max(1, hpDie + d.mods.con) + (ch.species === "Dwarf" ? 1 : 0) + (d.feats.includes("Tough") ? 2 : 0) } : { hp_bonus: (ch.extra?.hp_bonus || 0) + (hpDie - avg) }) } };
     body.hp_current = (ch.hp_current ?? d.hp) + (derive(body).hp - d.hp);
     onApply(body);
   };
@@ -67,6 +68,7 @@ export function LevelUp({ ch, open, onClose, onApply }) {
       <div className="space-y-5">
         <Field label={L("Class to advance (pick another one to multiclass)", "Classe in cui salire (scegline un'altra per multiclassare)")}>
           <select className="sel" value={target} onChange={(e) => { setTarget(e.target.value); setMode("avg"); }} data-testid="levelup-class">{CLASSES.map((c) => { const has = d.parts.find((p) => p.id === c.id); return <option key={c.id} value={c.id}>{N(c.n)}{has ? ` (${has.level} → ${has.level + 1})` : ` (${L("new", "nuova")})`}</option>; })}</select></Field>
+        <MulticlassWarn ids={[...new Set([...d.parts.map((p) => p.id), target])]} scores={d.scores} />
         <section><div className="eyebrow mb-2">{L("Hit points", "Punti ferita")} · d{cls.hd}</div>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant={mode === "avg" ? "default" : "outline"} onClick={() => setMode("avg")} data-testid="levelup-hp-avg">{L("Average", "Media")} (+{avg})</Button>

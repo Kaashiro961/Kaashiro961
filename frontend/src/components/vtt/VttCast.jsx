@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/common";
 import { derive } from "@/lib/charcalc";
-import { castGeometry, castLaw, slotOptions, spellArea, spellRange } from "@/lib/cast";
+import { castGeometry, castLaw, slotOptions, spellArea, spellRange, wardOf } from "@/lib/cast";
+import { DMG_TYPES } from "@/components/ResistChips";
 import { useL } from "@/lib/i18n";
 
 const SHAPE = { circle: ["sphere", "sfera"], cone: ["cone", "cono"], square: ["cube", "cubo"], line: ["line", "linea"] };
@@ -46,6 +47,7 @@ export function CastBar({ s, cast, setCast, onConfirm, onChange, canSpend }) {
   const law = castLaw(cast.ch, cast.spell, L);
   const noSlot = canSpend && cast.ch && cast.spell.level > 0 && !options.length;
   const waiting = geo.needsPoint && !cast.pin;
+  const ward = wardOf(cast.spell), IT = Object.fromEntries(DMG_TYPES);
   return (
     <div className="absolute left-1/2 top-3 z-10 w-[26rem] max-w-[90%] -translate-x-1/2 space-y-2 rounded-xl border border-amber-400/60 bg-card/95 p-3 shadow-xl backdrop-blur" data-testid="cast-bar">
       <div className="flex items-baseline justify-between gap-2"><span className="font-display text-amber-200" data-testid="cast-bar-name">{N(cast.spell.n)}</span><span className="eyebrow">{cast.spell.monster ? L("Creature attack", "Attacco di creatura") : cast.spell.level === 0 ? L("Cantrip", "Trucchetto") : `${L("Level", "Livello")} ${cast.spell.level}`}</span></div>
@@ -56,6 +58,13 @@ export function CastBar({ s, cast, setCast, onConfirm, onChange, canSpend }) {
       </div>
       {law.alerts.length > 0 && <ul className={`space-y-0.5 text-xs ${law.illegal ? "text-red-300" : "text-muted-foreground"}`} data-testid="cast-bar-law">{law.alerts.map((x) => <li key={x}>{law.illegal ? "⚠ " : ""}{x}</li>)}</ul>}
       {options.length > 0 && <select className="sel h-8" value={cast.slot || options[0][0]} onChange={(e) => setCast({ ...cast, slot: e.target.value })} data-testid="cast-bar-slot">{options.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>}
+      {ward && <div className="space-y-1 rounded-md border border-emerald-500/40 bg-emerald-500/5 p-2" data-testid="cast-bar-ward">
+        <div className="eyebrow">{L("Grants resistance to", "Dà resistenza a")} {ward.types ? (ward.types.length > 5 ? L("all damage", "tutti i danni") : ward.types.map((k) => L(k, IT[k].toLowerCase())).join(", ")) : ""}</div>
+        <div className="flex gap-2">
+          <select className="sel h-8" value={cast.wardTarget || cast.tokenId} onChange={(e) => setCast({ ...cast, wardTarget: e.target.value })} data-testid="cast-bar-ward-target">{s.tokens.filter((t) => !t.hidden || t.id === cast.tokenId).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+          {ward.pick && <select className="sel h-8" value={cast.wardType || ward.pick[0]} onChange={(e) => setCast({ ...cast, wardType: e.target.value })} data-testid="cast-bar-ward-type">{ward.pick.map((k) => <option key={k} value={k}>{L(k, IT[k])}</option>)}</select>}
+        </div>
+      </div>}
       {noSlot && <p className="text-xs text-red-300" data-testid="cast-bar-noslot">{L("No spell slots left for this level.", "Nessuno slot disponibile per questo livello.")}</p>}
       <p className="text-xs text-muted-foreground">{waiting ? L("Move the mouse to aim, click on the map to fix the point.", "Muovi il mouse per mirare, clicca sulla mappa per fissare il punto.") : geo.needsPoint ? L("Point fixed: click again to move it.", "Punto fissato: clicca di nuovo per spostarlo.") : L("Check the range, then confirm.", "Controlla la gittata, poi conferma.")}</p>
       <div className="flex flex-wrap justify-end gap-2">

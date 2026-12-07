@@ -45,6 +45,15 @@ export function castLaw(ch, spell, L) {
   return { alerts, illegal: !!(ban || !permit), tag };
 }
 
+const ENERGY = ["acid", "cold", "fire", "lightning", "thunder"];
+const WARDS = {
+  "Protection from Energy": { pick: ENERGY }, "Absorb Elements": { pick: ENERGY }, "Fire Shield": { pick: ["fire", "cold"] },
+  Stoneskin: { types: ["bludgeoning", "piercing", "slashing"] }, "Intellect Fortress": { types: ["psychic"] }, "Protection from Poison": { types: ["poison"] },
+  "Primordial Ward": { types: ENERGY }, "Warding Bond": { types: ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"] },
+};
+// Spells that grant damage resistance: fixed `types`, or one to `pick`.
+export const wardOf = (spell) => (spell && !spell.monster ? WARDS[[].concat(spell.n)[0]] || null : null);
+
 export const castMessage = (who, spell, slotKey, law, L, N) =>
   `${who} ${L("casts", "lancia")} ${N(spell.n)}${slotKey && slotKey !== "pact" ? ` (${L("level", "livello")} ${slotKey})` : ""}${law.illegal ? ` ⚠ ${law.tag}` : ""}`;
 
