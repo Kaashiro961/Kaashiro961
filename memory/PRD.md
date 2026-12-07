@@ -96,3 +96,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Illegal spells were never blocked: warning only (sheet, cast bar, chat tag).
 - PENDING: 16 equipment images + 293 spells blocked by Universal Key daily spend limit (`scripts/art_jobs_eq.json`, `scripts/art_jobs_left.json`).
 - OPEN QUESTION to user: which investigator skills are still wrong (creator list matches the handbook's 19).
+
+## Implemented (2026-12-07, iteration 11)
+- Psion from UA 2025 "Psion Update" (`data/psion.js`, `components/Psionics.jsx`): core traits, feature table, Psionic Energy Dice tracker (short rest +1, long rest all), 11 disciplines with level limits, Metamorph/Psykinetic/Telepath features and always-prepared spells, Psion spell list (tags existing spells + 18 UA-only spells, summarised). Psi Warper kept as a name only (not in this UA).
+- Investigator Psion: role "Profiler / Sensitivo" and gear (A: Pugnale o Antico Bastone, Focus Arcano, Derringer, Giubba da Esploratore + 15 gp; B: 90 gp) are agent inventions, not from the user's handbook.
+- Resistances/immunities: damage applied on the table to a monster is halved/zeroed by its SRD `resist`/`immune` for the damage type (single target and area), with a note in chat. Not browser-tested. No vulnerabilities in data; characters not covered.
+- Art: equipment complete (112/112), monsters 332/332, skills 22, spells 68. Remaining spells in `scripts/art_jobs_left.json` (daily Universal Key limit hit again).

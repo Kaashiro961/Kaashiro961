@@ -73,9 +73,9 @@ export const CLASSES = [
     "2 Dagger, Quarterstaff, Robe, Spellbook, Scholar's Pack", 5, 55, "Simple weapons",
     "1:Spellcasting, Ritual Adept, Arcane Recovery;2:Scholar;3:Subclass;4:ASI;5:Memorize Spell;6:Subclass feature;8:ASI;10:Subclass feature;12:ASI;14:Subclass feature;16:ASI;18:Spell Mastery;19:Epic Boon;20:Signature Spells"),
   C("psion", "Psion", "Psion", 6, ["int"], ["int", "wis"], 2, "arcana,insight,intimidation,investigation,medicine,perception,persuasion",
-    "Metamorph;Psi Warper;Psykinetic;Telepath", "full", "int", 2, "A",
-    "Dagger, Light Crossbow, 20 Bolts, Leather Armor, Scholar's Pack", 6, 50, "Light armor, Simple weapons",
-    "1:Spellcasting, Psionic Power, Subtle Telekinesis;2:Psionic Discipline, Telepathic Connection;3:Subclass;4:ASI;5:Psionic Restoration;6:Subclass feature;7:Psionic Surge;8:ASI;10:Subclass feature;12:ASI;14:Subclass feature;16:ASI;19:Epic Boon;20:Psionic Paragon"),
+    "Metamorph;Psykinetic;Telepath;Psi Warper", "full", "int", 2, "A",
+    "Spear, 2 Dagger, Light Crossbow, 20 Bolts, Dungeoneer's Pack", 6, 50, "Simple weapons",
+    "1:Psionic Power, Spellcasting, Subtle Telekinesis;2:Psionic Discipline;3:Subclass;4:ASI;5:Psionic Discipline, Psionic Restoration;6:Subclass feature;7:Psionic Surge;8:ASI;10:Psionic Discipline, Subclass feature;12:ASI;13:Psionic Discipline;14:Subclass feature;16:ASI;17:Psionic Discipline;18:Psionic Reserves;19:Epic Boon;20:Enkindled Life Force"),
 ];
 export const CLASS = Object.fromEntries(CLASSES.map((c) => [c.id, c]));
 

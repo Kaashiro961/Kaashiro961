@@ -17,6 +17,7 @@ import { ArrowUpCircle, Coffee, Moon } from "lucide-react";
 import { roll3d } from "@/lib/dice3d";
 import { WEAPONS } from "@/data/catalog";
 import { FORBIDDEN } from "@/data/investigator";
+import { Psionics } from "@/components/Psionics";
 import { Switch } from "@/components/ui/switch";
 import { useL } from "@/lib/i18n";
 
@@ -69,7 +70,7 @@ export default function CharacterSheet() {
         {canEdit && <div className="flex flex-wrap gap-2">
           {gm && people.length > 1 && <select className="sel h-8 w-44" value={ch.owner_id} onChange={(e) => save({ owner_id: e.target.value })} data-testid="sheet-owner" title={L("Player who controls this character", "Giocatore che controlla il personaggio")}>{people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name}</option>)}</select>}
           {ch.level < 20 && d.cls && <Button size="sm" onClick={() => setLeveling(true)} data-testid="sheet-levelup"><ArrowUpCircle className="mr-1 h-4 w-4" />{L("Level up", "Sali di livello")}</Button>}
-          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0 } }); toast.success(L("Long rest: hit points and spell slots restored", "Riposo lungo: punti ferita e slot ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
+          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0 } }); toast.success(L("Long rest: hit points and spell slots restored", "Riposo lungo: punti ferita e slot ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
           {d.cls && <Button size="sm" variant="secondary" onClick={() => setResting(true)} data-testid="sheet-short-rest"><Coffee className="mr-1 h-4 w-4" />{L("Short rest", "Riposo breve")}</Button>}
           <Button asChild variant="secondary" size="sm" data-testid="sheet-edit"><Link to="edit"><Pencil className="mr-1 h-4 w-4" />{L("Edit", "Modifica")}</Link></Button>
           <DangerButton testid="sheet-delete" onConfirm={() => m.remove.mutateAsync(id).then(() => nav(`/c/${cid}/characters`))}>{L("Delete", "Elimina")}</DangerButton>
@@ -106,6 +107,7 @@ export default function CharacterSheet() {
             </button>))}</div>
         </Box>
         <div className="space-y-5">
+          {ch.cls === "psion" && <Psionics ch={ch} d={d} save={save} canEdit={canEdit} />}
           <Box title={L("Class features", "Privilegi di classe")}>
             <ul className="space-y-1 text-sm">{d.features.map((f, i) => <li key={i} className="flex justify-between gap-2"><span>{f.name === "Subclass" && ch.subclass ? ch.subclass : f.name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></li>)}</ul>
           </Box>

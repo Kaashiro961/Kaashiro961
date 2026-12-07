@@ -108,7 +108,7 @@ export default function CharacterCreator() {
     catch { toast.error(L("Could not save", "Salvataggio non riuscito")); }
   };
 
-  const spellList = cls?.caster ? comp.spells.filter((s) => s.classes.includes(cls.id === "psion" ? "wizard" : cls.id) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
+  const spellList = cls?.caster ? comp.spells.filter((s) => s.classes.includes(cls.id) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
   const body = [
     <div className="space-y-5" key="0">
       <div className="grid gap-4 sm:grid-cols-3">

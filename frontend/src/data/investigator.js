@@ -41,6 +41,7 @@ const ROLE = {
   warlock: ["Occult Informant", "Informatore Occulto", "Attinge a segreti proibiti ed entità sotterranee per svelare cospirazioni non rintracciabili."],
   monk: ["Undercover Agent", "Agente Sotto Copertura", "Disciplinato e con buoni riflessi, combina lucidità, intuito e arti marziali per scoprire la verità."],
   paladin: ["Inquisitor of the Law", "Inquisitore della Legge", "Tutore dell'ordine intransigente. Infallibile nel far rispettare patti e confessioni legali."],
+  psion: ["Profiler / Sensitive", "Profiler / Sensitivo", "Legge le menti e le tracce psichiche lasciate sulla scena: interroga senza parlare e ricostruisce ciò che i testimoni non vogliono o non sanno dire."],
   barbarian: ["Dockside Bruiser", "Picchiatore dei Moli", "Proveniente dalle banchine portuali, usa la forza bruta per sfondare porte e intimidire i reticenti."],
 };
 
@@ -53,7 +54,7 @@ const GEAR = {
   fighter: ["Revolver d'Ordinanza, Sciabola Moderna", ["Armatura Militare", "Corazza"], 15, 150],
   rogue: ["Revolver Apache, Giubba da Esploratore", null, 15, 110],
   wizard: ["Focus Arcano, Pugnale, Giacca rinforzata con rivetti", null, 20, 95],
-  psion: ["Focus Arcano, Pugnale, Giacca rinforzata con rivetti", null, 20, 95],
+  psion: ["Focus Arcano, Derringer, Giubba da Esploratore", ["Pugnale", "Antico Bastone"], 15, 90],
   monk: ["Revolver Apache, Giubba da Esploratore", null, 15, 65],
   paladin: ["Revolver d'Ordinanza, Sciabola Moderna, Maglia protettiva sotto l'uniforme", null, 20, 135],
   ranger: ["Giacca rinforzata con rivetti", ["Derringer, Pugnale", "2 Derringer"], 10, 100],

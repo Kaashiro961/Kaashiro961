@@ -4,6 +4,7 @@ import { useList } from "@/lib/api";
 import { ARMOR, CONDITIONS, EQUIPMENT, FEATS, MAGIC_ITEMS, MONSTERS, SPELLS } from "@/data/catalog";
 import { ABIL, BACKGROUNDS, CLASS, CLASSES, SKILLS, SPECIES } from "@/data/rules";
 import { rulesOf } from "@/data/investigator";
+import { PSION_NEW_SPELLS, PSION_SPELLS } from "@/data/psion";
 
 export const SECTIONS = [
   ["spells", "Spells", "Incantesimi"], ["equipment", "Equipment", "Equipaggiamento"], ["magic", "Magic Items", "Oggetti Magici"],
@@ -20,7 +21,7 @@ const monster = (m, hb, c) => it("monsters", m.id, c?.n || m.n || [m.id, m.id], 
     R("Immunities", "Immunità", m.immune), R("Resistances", "Resistenze", m.resist), R("Traits", "Tratti", P(m.traits, c?.traits)), R("Actions", "Azioni", P(m.actions, c?.actions)),
     R("Bonus actions", "Azioni bonus", m.bonus), R("Reactions", "Reazioni", m.reactions), R("Legendary actions", "Azioni leggendarie", m.legendary)],
   m.desc || "", { abilities: m.abilities, hp: m.hp, ac: m.ac, init: m.init, homebrew: hb, cr: m.cr, kind: m.type,
-    raw: { speed: P(m.speed, c?.speed), traits: P(m.traits, c?.traits), actions: P(m.actions, c?.actions), bonus: P(m.bonus), reactions: P(m.reactions), legendary: P(m.legendary) } });
+    raw: { immune: m.immune || "", resist: m.resist || "", speed: P(m.speed, c?.speed), traits: P(m.traits, c?.traits), actions: P(m.actions, c?.actions), bonus: P(m.bonus), reactions: P(m.reactions), legendary: P(m.legendary) } });
 const spell = (s, c) => it("spells", s.id, c?.n || s.n || [s.id, s.id], s.level === 0 ? "Cantrip" : `Lv ${s.level}`, `${s.level === 0 ? "Cantrip" : `Level ${s.level}`} · ${s.school}${s.ritual ? " · Ritual" : ""}`,
   [R("Casting time", "Lancio", P(s.cast, c?.cast)), R("Range", "Gittata", P(s.range, c?.range)), R("Duration", "Durata", P(`${s.conc ? "Concentration, " : ""}${s.duration}`, c?.duration)),
     R("Components", "Componenti", s.comp), R("Classes", "Classi", s.classes.filter((k) => CLASS[k]).map((k) => CLASS[k].n))],
@@ -33,7 +34,7 @@ const merge = (base, full, make) => {
 
 export function buildCompendium(homebrew = [], srd = null) {
   const out = {
-    spells: merge(SPELLS, srd?.spells, spell),
+    spells: [...merge(SPELLS, srd?.spells, spell), ...PSION_NEW_SPELLS.filter((x) => !srd?.spells.some((y) => y.id === x.id)).map((x) => spell(x))].map((x) => (PSION_SPELLS.has(x.id) && !x.classes.includes("psion") ? { ...x, classes: [...x.classes, "psion"] } : x)),
     equipment: EQUIPMENT.map((e) => it("equipment", e.id, e.n, e.category.split(" ")[0], e.category,
       [R("Cost", "Costo", e.cost), R("Damage", "Danni", e.damage), R("Properties", "Proprietà", e.properties), R("Mastery", "Maestria", e.mastery),
         R("Armor Class", "Classe Armatura", e.kind === "armor" ? (e.category === "Shield" ? "+2" : `${e.ac}${e.cap < 0 ? " + Des" : e.cap > 0 ? " + Des (max 2)" : ""}`) : "")], e.desc || e.notes || "")),

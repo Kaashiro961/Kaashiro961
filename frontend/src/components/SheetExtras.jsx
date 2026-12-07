@@ -92,7 +92,7 @@ export function ShortRest({ ch, d, open, onClose, save }) {
     for (let i = 0; i < n; i++) heal += Math.max(1, 1 + Math.floor(Math.random() * d.cls.hd) + d.mods.con);
     const used = { ...(ch.extra?.slots_used || {}) };
     if (d.spell?.slots.pact) used.pact = 0;
-    save({ hp_current: Math.min(d.hp, hp + heal), extra: { ...ch.extra, hd_used: (ch.extra?.hd_used || 0) + n, slots_used: used } });
+    save({ hp_current: Math.min(d.hp, hp + heal), extra: { ...ch.extra, hd_used: (ch.extra?.hd_used || 0) + n, slots_used: used, psi_used: Math.max(0, (ch.extra?.psi_used || 0) - 1) } });
     toast.success(`${L("Short rest", "Riposo breve")}: +${Math.min(heal, d.hp - hp)} ${L("HP", "PF")}${d.spell?.slots.pact ? L(", pact slots restored", ", slot del patto ripristinati") : ""}`);
     onClose();
   };

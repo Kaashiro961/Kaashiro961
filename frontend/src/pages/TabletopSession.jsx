@@ -11,7 +11,7 @@ import { replayRoll } from "@/lib/dice3d";
 import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { CallStrip, useCall } from "@/components/vtt/VttCall";
 import { CastBar, CastPicker } from "@/components/vtt/VttCast";
-import { AreaDamage, CharSheet, MonsterSheet, effectOf } from "@/components/vtt/MonsterSheet";
+import { AreaDamage, CharSheet, MonsterSheet, effectOf, resistFactor } from "@/components/vtt/MonsterSheet";
 import { derive } from "@/lib/charcalc";
 import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches, makeMsg } from "@/components/vtt/VttPanels";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
@@ -202,8 +202,9 @@ export default function TabletopSession() {
     const lines = [], tokens = p.tokens.map((t) => {
       const h = list.find((x) => x.id === t.id);
       if (!h) return t;
-      const hp = Math.max(0, Math.min(t.hp_max || t.hp - h.n, t.hp - h.n));
-      lines.push(`${t.name}: ${h.n >= 0 ? `-${h.n}` : `+${-h.n}`} ${L("HP", "PF")} (${hp}/${t.hp_max})${hp === 0 ? ` · ${L("down!", "a terra!")}` : ""}`);
+      const f = h.n > 0 && t.kind === "monster" ? resistFactor(comp.monsters.find((m) => m.key === t.ref), h.type) : 1, n = Math.floor(h.n * f);
+      const hp = Math.max(0, Math.min(t.hp_max || t.hp - n, t.hp - n));
+      lines.push(`${t.name}: ${n >= 0 ? `-${n}` : `+${-n}`} ${L("HP", "PF")} (${hp}/${t.hp_max})${f === 0 ? ` · ${L("immune to", "immune a")} ${h.type}` : f < 1 ? ` · ${L("resistant to", "resistente a")} ${h.type}` : ""}${hp === 0 ? ` · ${L("down!", "a terra!")}` : ""}`);
       return { ...t, hp };
     });
     return { tokens, chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) };
