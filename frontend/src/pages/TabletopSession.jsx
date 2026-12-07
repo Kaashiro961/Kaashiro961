@@ -13,6 +13,7 @@ import { CallStrip, useCall } from "@/components/vtt/VttCall";
 import { CastBar, CastPicker } from "@/components/vtt/VttCast";
 import { AreaDamage, CharSheet, MonsterSheet, effectOf, resistFactor } from "@/components/vtt/MonsterSheet";
 import { derive } from "@/lib/charcalc";
+import { charResist } from "@/components/ResistChips";
 import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches, makeMsg } from "@/components/vtt/VttPanels";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
 import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
@@ -202,7 +203,8 @@ export default function TabletopSession() {
     const lines = [], tokens = p.tokens.map((t) => {
       const h = list.find((x) => x.id === t.id);
       if (!h) return t;
-      const f = h.n > 0 && t.kind === "monster" ? resistFactor(comp.monsters.find((m) => m.key === t.ref), h.type) : 1, n = Math.floor(h.n * f);
+      const cr = t.kind === "character" ? charResist(characters.find((c) => c.id === t.ref)) : {};
+      const f = h.n > 0 ? resistFactor(t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref) : null, h.type, { resist: [...(cr.resist || []), ...(t.resist || [])], immune: [...(cr.immune || []), ...(t.immune || [])] }) : 1, n = Math.floor(h.n * f);
       const hp = Math.max(0, Math.min(t.hp_max || t.hp - n, t.hp - n));
       lines.push(`${t.name}: ${n >= 0 ? `-${n}` : `+${-n}`} ${L("HP", "PF")} (${hp}/${t.hp_max})${f === 0 ? ` · ${L("immune to", "immune a")} ${h.type}` : f < 1 ? ` · ${L("resistant to", "resistente a")} ${h.type}` : ""}${hp === 0 ? ` · ${L("down!", "a terra!")}` : ""}`);
       return { ...t, hp };
@@ -259,7 +261,7 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
+            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
               onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}
             {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet onHit={master ? onHit : null} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}

@@ -5,8 +5,8 @@ import { useL } from "@/lib/i18n";
 
 export function Psionics({ ch, d, save, canEdit }) {
   const { L } = useL();
-  const { n, die } = psiDice(d.lvl), used = Math.min(n, ch.extra?.psi_used || 0), left = n - used;
-  const max = disciplineCount(d.lvl), picked = ch.extra?.disciplines || [];
+  const { n, die } = psiDice(d.parts[0].level), used = Math.min(n, ch.extra?.psi_used || 0), left = n - used;
+  const max = disciplineCount(d.parts[0].level), picked = ch.extra?.disciplines || [];
   const sub = PSI_SUBCLASS[ch.subclass];
   const setUsed = (v) => canEdit && save({ extra: { ...ch.extra, psi_used: Math.max(0, Math.min(n, v)) } });
   const roll = async (spend) => {

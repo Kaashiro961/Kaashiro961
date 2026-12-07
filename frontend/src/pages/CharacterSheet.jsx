@@ -10,13 +10,15 @@ import { DangerButton, Modal } from "@/components/common";
 import { Portrait } from "@/pages/Characters";
 import { ABILITIES } from "@/data/rules";
 import { uid, useCamp, useDoc, useMutate } from "@/lib/api";
-import { derive, fmt } from "@/lib/charcalc";
+import { attacksOf, derive, fmt } from "@/lib/charcalc";
 import { useCompendium } from "@/lib/compendium";
 import { CastSpell, LevelUp, ShortRest, SpellSlots } from "@/components/SheetExtras";
 import { ArrowUpCircle, Coffee, Moon } from "lucide-react";
 import { roll3d } from "@/lib/dice3d";
 import { WEAPONS } from "@/data/catalog";
 import { FORBIDDEN } from "@/data/investigator";
+import { ResistChips, charResist } from "@/components/ResistChips";
+import { CLASS } from "@/data/rules";
 import { Psionics } from "@/components/Psionics";
 import { Switch } from "@/components/ui/switch";
 import { useL } from "@/lib/i18n";
@@ -47,11 +49,7 @@ export default function CharacterSheet() {
   const roll = async (label, bonus) => { const r = await roll3d(`1d20${fmt(bonus)}`); toast(`${label}: ${r.total}`, { description: r.detail }); };
   const inv = ch.extra?.ruleset === "investigator";
   const rollDmg = async (label, expr) => { const r = await roll3d(expr); toast(`${label}: ${r.total}`, { description: r.detail }); };
-  const attacks = ch.inventory.map((i) => WEAPONS.find((w) => w.id === i.name)).filter((w, i, a) => w && a.indexOf(w) === i).map((w) => {
-    const ranged = w.category.includes("Ranged"), fin = /Finesse/.test(w.properties);
-    const am = ranged ? d.mods.dex : fin ? Math.max(d.mods.str, d.mods.dex) : d.mods.str;
-    return { w, hit: am + d.pb, dmg: `${w.damage.split(" ")[0]}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "" };
-  });
+  const attacks = attacksOf(ch, d);
   const lookup = (section, name) => comp[section].find((i) => i.id === name);
   const setInv = (inventory) => save({ inventory });
   const t = q.trim().toLowerCase();
@@ -64,7 +62,7 @@ export default function CharacterSheet() {
         <div className="min-w-0 flex-1">
           <div className="eyebrow text-amber-500/80">{L("Level", "Livello")} {ch.level}{ch.alignment ? ` · ${ch.alignment}` : ""}</div>
           <h1 className="text-3xl text-amber-50" data-testid="sheet-name">{ch.name}</h1>
-          <p className="text-sm text-muted-foreground">{d.sp ? N(d.sp.n) : ""}{ch.lineage ? ` (${ch.lineage})` : ""} · {d.cls ? N(d.cls.n) : ""}{d.cls?.role ? ` (${N(d.cls.role)})` : ""}{ch.subclass ? ` — ${ch.subclass}` : ""}{d.bg ? ` · ${N(d.bg.n)}` : ""}</p>
+          <p className="text-sm text-muted-foreground">{d.sp ? N(d.sp.n) : ""}{ch.lineage ? ` (${ch.lineage})` : ""} · {d.cls ? N(d.cls.n) : ""}{d.cls?.role ? ` (${N(d.cls.role)})` : ""}{d.parts.length > 1 ? ` ${d.parts[0].level}${d.parts.slice(1).map((c) => ` / ${N(CLASS[c.id].n)} ${c.level}`).join("")}` : ""}{ch.subclass ? ` — ${ch.subclass}` : ""}{d.bg ? ` · ${N(d.bg.n)}` : ""}</p>
         </div>
         {!canEdit && <span className="chip" data-testid="sheet-readonly">{L("Read only", "Sola lettura")}</span>}
         {canEdit && <div className="flex flex-wrap gap-2">
@@ -107,6 +105,9 @@ export default function CharacterSheet() {
             </button>))}</div>
         </Box>
         <div className="space-y-5">
+          <Box title={L("Resistances and immunities", "Resistenze e immunità")}>
+            <ResistChips resist={charResist(ch).resist} immune={charResist(ch).immune} locked={charResist(ch).auto} onChange={canEdit ? (v) => save({ extra: { ...ch.extra, resist: v.resist.filter((k) => !charResist(ch).auto.includes(k)), immune: v.immune.filter((k) => !charResist(ch).auto.includes(k)) } }) : null} />
+          </Box>
           {ch.cls === "psion" && <Psionics ch={ch} d={d} save={save} canEdit={canEdit} />}
           <Box title={L("Class features", "Privilegi di classe")}>
             <ul className="space-y-1 text-sm">{d.features.map((f, i) => <li key={i} className="flex justify-between gap-2"><span>{f.name === "Subclass" && ch.subclass ? ch.subclass : f.name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></li>)}</ul>
@@ -120,11 +121,11 @@ export default function CharacterSheet() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         {attacks.length > 0 && <div className="lg:col-span-2"><Box title={L("Attacks", "Attacchi")}>
-          <ul className="grid gap-2 sm:grid-cols-2" data-testid="attack-list">{attacks.map(({ w, hit, dmg, type }) => (
-            <li key={w.id} className="flex flex-wrap items-center gap-2 rounded-md border bg-background/50 px-3 py-2 text-sm" data-testid={`attack-${w.id}`}>
-              <div className="min-w-0 flex-1"><div>{N(w.n)}</div><div className="text-xs text-muted-foreground">{w.properties}</div></div>
-              <button className="chip chip-on" onClick={() => roll(`${N(w.n)} · ${L("attack", "attacco")}`, hit)} data-testid={`attack-hit-${w.id}`}>{L("Hit", "Colpire")} {fmt(hit)}</button>
-              <button className="chip normal-case hover:text-amber-300" onClick={() => rollDmg(`${N(w.n)} · ${L("damage", "danni")}`, dmg)} data-testid={`attack-dmg-${w.id}`}>{dmg} {type}</button>
+          <ul className="grid gap-2 sm:grid-cols-2" data-testid="attack-list">{attacks.map(({ id: wid, n: wn, props, hit, dmg, type }) => (
+            <li key={wid} className="flex flex-wrap items-center gap-2 rounded-md border bg-background/50 px-3 py-2 text-sm" data-testid={`attack-${wid}`}>
+              <div className="min-w-0 flex-1"><div>{N(wn)}</div><div className="text-xs text-muted-foreground">{props}</div></div>
+              <button className="chip chip-on" onClick={() => roll(`${N(wn)} · ${L("attack", "attacco")}`, hit)} data-testid={`attack-hit-${wid}`}>{L("Hit", "Colpire")} {fmt(hit)}</button>
+              <button className="chip normal-case hover:text-amber-300" onClick={() => rollDmg(`${N(wn)} · ${L("damage", "danni")}`, dmg)} data-testid={`attack-dmg-${wid}`}>{dmg} {type}</button>
             </li>))}</ul>
         </Box></div>}
         <Box title={L("Inventory", "Inventario")} right={<Button size="sm" variant="secondary" onClick={() => setAdding(true)} data-testid="inventory-add"><Plus className="mr-1 h-4 w-4" />{L("Add", "Aggiungi")}</Button>}>

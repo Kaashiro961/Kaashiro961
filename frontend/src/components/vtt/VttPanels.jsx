@@ -10,6 +10,7 @@ import { derive, mod } from "@/lib/charcalc";
 import { useCompendium } from "@/lib/compendium";
 import { roll3d } from "@/lib/dice3d";
 import { AMBIENCES, EFFECTS } from "@/lib/ambience";
+import { ResistChips } from "@/components/ResistChips";
 import { tokenSpeed, tokenVision, visionOf } from "@/lib/cast";
 import { rulesOf } from "@/data/investigator";
 import { Switch } from "@/components/ui/switch";
@@ -93,6 +94,7 @@ export function SelectionPanel({ s, update, selected, setSelected }) {
           <label className="flex items-center gap-1.5"><span className="eyebrow">{L("Vision m", "Vista m")}</span><Input type="number" min={0} step={1.5} className="h-7" value={tokenVision(item) * 1.5} onChange={(e) => patch({ vision: Math.max(0, Math.round((Number(e.target.value) || 0) / 1.5)) })} data-testid="selection-vision" /></label>
           <label className="flex items-center gap-1.5"><span className="eyebrow">{L("Speed m", "Velocità m")}</span><Input type="number" min={0} step={1.5} className="h-7" value={tokenSpeed(item) * 1.5} onChange={(e) => patch({ speed: Math.max(0, Math.round((Number(e.target.value) || 0) / 1.5)) })} data-testid="selection-speed" /></label>
         </div>
+        <div><div className="eyebrow mb-1">{L("Temporary resistances (spells, effects)", "Resistenze temporanee (incantesimi, effetti)")}</div><ResistChips testid="token-resist" resist={item.resist || []} immune={item.immune || []} onChange={(v) => patch(v)} /></div>
         <div className="flex flex-wrap gap-1" data-testid="selection-conditions">{CONDITIONS.map((c) => { const on = item.conditions.includes(N(c.n)) || item.conditions.includes(c.id); return (
           <button key={c.id} title={c.desc} data-testid={`condition-${c.id}`} className={`chip normal-case ${on ? "chip-on" : ""}`}
             onClick={() => patch({ conditions: on ? item.conditions.filter((x) => x !== c.id && x !== N(c.n)) : [...item.conditions, c.id] })}>{N(c.n)}</button>); })}</div>

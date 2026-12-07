@@ -102,3 +102,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Investigator Psion: role "Profiler / Sensitivo" and gear (A: Pugnale o Antico Bastone, Focus Arcano, Derringer, Giubba da Esploratore + 15 gp; B: 90 gp) are agent inventions, not from the user's handbook.
 - Resistances/immunities: damage applied on the table to a monster is halved/zeroed by its SRD `resist`/`immune` for the damage type (single target and area), with a note in chat. Not browser-tested. No vulnerabilities in data; characters not covered.
 - Art: equipment complete (112/112), monsters 332/332, skills 22, spells 68. Remaining spells in `scripts/art_jobs_left.json` (daily Universal Key limit hit again).
+
+## Implemented (2026-12-07, iteration 12)
+- Multiclass: `extra.multiclass = [{cls, level, subclass}]`, `ch.level` stays the TOTAL level; `classesOf()` in charcalc. HP, features, feat slots, spell slots (combined caster level, pact slots merged into the list), cantrips/prepared summed. Creator box in class step; LevelUp has a class selector. Skills/saves/armour training from main class only; no ability prerequisites enforced; secondary Psion gets no psionics box.
+- Creator: level and manual ability inputs can be cleared and typed freely (clamped to >=1 on blur/save, abilities up to 30).
+- Table character sheet: Psionic energy dice + chosen disciplines usable (spend, roll to chat). Metamorph organic weapons in attacks (sheet + table) via `attacksOf()`.
+- Resistances for characters: auto from species/lineage (`charResist` in ResistChips.jsx), manual on sheet (`extra.resist/immune`), temporary per token on the table (`token.resist/immune`); applied in `onHit`.

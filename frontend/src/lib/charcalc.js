@@ -1,4 +1,5 @@
 import { ABILITIES, CLASS, FULL_SLOTS, PACT_SLOTS, PREPARED } from "@/data/rules";
+import { WEAPONS } from "@/data/catalog";
 import { rulesOf } from "@/data/investigator";
 import { ARMOR, EQUIPMENT } from "@/data/catalog";
 import { uid } from "@/lib/api";
@@ -16,31 +17,49 @@ export function parseEquip(str) {
   });
 }
 
-export function spellLimits(ch) {
-  const cls = CLASS[ch.cls];
-  if (!cls?.caster) return null;
-  const lvl = ch.level;
+// Classes of a character: the main one first, then the multiclass entries. `ch.level` is the total level.
+export function classesOf(ch) {
+  const total = Number(ch.level) || 1;
+  let left = total - 1;
+  const extra = (ch.extra?.multiclass || []).filter((m) => CLASS[m.cls] && m.cls !== ch.cls).map((m) => { const level = Math.max(0, Math.min(left, Number(m.level) || 0)); left -= level; return { id: m.cls, level, subclass: m.subclass || "" }; }).filter((m) => m.level > 0);
+  return [{ id: ch.cls, level: total - extra.reduce((n, m) => n + m.level, 0), subclass: ch.subclass || "", main: true }, ...extra];
+}
+
+function limitsFor(cls, lvl) {
   const maxLevel = cls.caster === "full" ? Math.min(9, Math.ceil(lvl / 2)) : cls.caster === "half" ? Math.min(5, Math.ceil(lvl / 4)) : Math.min(5, Math.ceil(lvl / 2));
   const cantrips = cls.cantrips ? cls.cantrips + (lvl >= 4 ? 1 : 0) + (lvl >= 10 ? 1 : 0) : 0;
-  const slots = cls.caster === "pact" ? { pact: PACT_SLOTS[lvl - 1], level: maxLevel } : { list: FULL_SLOTS[(cls.caster === "half" ? Math.ceil(lvl / 2) : lvl) - 1] };
-  return { maxLevel, cantrips, prepared: PREPARED[cls.prep][lvl - 1], slots };
+  return { maxLevel, cantrips, prepared: PREPARED[cls.prep][lvl - 1] };
+}
+
+export function spellLimits(ch) {
+  const parts = classesOf(ch).map((c) => ({ cls: CLASS[c.id], lvl: c.level })).filter((p) => p.cls?.caster);
+  if (!parts.length) return null;
+  const each = parts.map((p) => limitsFor(p.cls, p.lvl)), abil = parts[0].cls.abil, classes = parts.map((p) => p.cls.id);
+  const sum = (k) => each.reduce((n, e) => n + e[k], 0), maxLevel = Math.max(...each.map((e) => e.maxLevel));
+  const pact = parts.find((p) => p.cls.caster === "pact"), other = parts.filter((p) => p.cls.caster !== "pact");
+  if (pact && !other.length) return { maxLevel, cantrips: sum("cantrips"), prepared: sum("prepared"), abil, classes, slots: { pact: PACT_SLOTS[pact.lvl - 1], level: maxLevel } };
+  const casterLevel = other.reduce((n, p) => n + (p.cls.caster === "half" ? Math.ceil(p.lvl / 2) : p.lvl), 0);
+  const list = [...FULL_SLOTS[Math.min(20, casterLevel) - 1]];
+  if (pact) { const pl = Math.min(5, Math.ceil(pact.lvl / 2)); while (list.length < pl) list.push(0); list[pl - 1] += PACT_SLOTS[pact.lvl - 1]; }
+  return { maxLevel: parts.length > 1 ? Math.max(maxLevel, list.length) : maxLevel, cantrips: sum("cantrips"), prepared: sum("prepared"), abil, classes, slots: { list } };
 }
 
 export function featSlots(ch) {
-  const cls = CLASS[ch.cls];
   let n = ch.species === "Human" ? 1 : 0;
-  if (cls) for (let l = 1; l <= ch.level; l++) (cls.features[l] || []).forEach((f) => { if (f === "ASI" || f === "Fighting Style" || f === "Epic Boon") n++; });
+  classesOf(ch).forEach((c) => { const cls = CLASS[c.id]; if (cls) for (let l = 1; l <= c.level; l++) (cls.features[l] || []).forEach((f) => { if (f === "ASI" || f === "Fighting Style" || f === "Epic Boon") n++; }); });
   return n;
 }
 
 export function derive(ch) {
   const R = rulesOf(ch.extra?.ruleset);
   const cls = R.CLASS[ch.cls], sp = R.SPECIE[ch.species], bg = R.BACKGROUND[ch.background];
-  const lvl = ch.level || 1, pb = profBonus(lvl);
+  const lvl = Number(ch.level) || 1, pb = profBonus(lvl);
   const scores = {}, mods = {};
-  ABILITIES.forEach(([k]) => { scores[k] = Math.min(20, (ch.abilities?.[k] ?? 10) + (ch.bg_bonus?.[k] ?? 0)); mods[k] = mod(scores[k]); });
+  ABILITIES.forEach(([k]) => { scores[k] = Math.min(20, (Number(ch.abilities?.[k] ?? 10) || 0) + (ch.bg_bonus?.[k] ?? 0)); mods[k] = mod(scores[k]); });
   const feats = [...(bg ? [bg.feat] : []), ...(ch.feats || [])];
-  let hp = cls ? cls.hd + mods.con + (lvl - 1) * (cls.hd / 2 + 1 + mods.con) : 0;
+  const parts = classesOf(ch);
+  let hp = cls ? cls.hd + mods.con + (parts[0].level - 1) * (cls.hd / 2 + 1 + mods.con) : 0;
+  if (cls) parts.slice(1).forEach((c) => { hp += c.level * (CLASS[c.id].hd / 2 + 1 + mods.con); });
   if (ch.species === "Dwarf") hp += lvl;
   if (feats.includes("Tough")) hp += 2 * lvl;
   hp += ch.extra?.hp_bonus || 0;
@@ -56,13 +75,28 @@ export function derive(ch) {
   const skills = R.skills.map(([k, en, it, ab]) => ({ k, n: [en, it], ab, prof: skillSet.has(k), bonus: mods[ab] + (skillSet.has(k) ? pb : 0) }));
   const saves = ABILITIES.map(([k]) => ({ k, prof: !!cls?.saves.includes(k), bonus: mods[k] + (cls?.saves.includes(k) ? pb : 0) }));
   const features = [];
-  if (cls) for (let l = 1; l <= lvl; l++) (cls.features[l] || []).forEach((f) => features.push({ level: l, name: f }));
+  if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; for (let l = 1; l <= c.level; l++) (k.features[l] || []).forEach((f) => features.push({ level: l, name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` })); });
   const sl = spellLimits(ch);
   return {
-    cls, sp, bg, lvl, pb, scores, mods, hp, ac, feats, skills, saves, features,
+    cls, sp, bg, lvl, pb, parts, scores, mods, hp, ac, feats, skills, saves, features,
     init: mods.dex + (feats.includes("Alert") ? pb : 0),
     speed: sp?.speed ?? 9,
     passive: 10 + skills.find((s) => s.k === "perception").bonus,
-    spell: sl && { ...sl, dc: 8 + pb + mods[cls.abil], atk: pb + mods[cls.abil], abil: cls.abil },
+    spell: sl && { ...sl, dc: 8 + pb + mods[sl.abil], atk: pb + mods[sl.abil] },
   };
+}
+
+// Weapon attacks from the inventory, plus the Metamorph's organic weapons.
+export function attacksOf(ch, d) {
+  const out = (ch.inventory || []).map((i) => WEAPONS.find((w) => w.id === i.name)).filter((w, i, a) => w && a.indexOf(w) === i).map((w) => {
+    const am = w.category.includes("Ranged") ? d.mods.dex : /Finesse/.test(w.properties) ? Math.max(d.mods.str, d.mods.dex) : d.mods.str;
+    return { id: w.id, n: w.n, props: w.properties, hit: am + d.pb, dmg: `${w.damage.split(" ")[0]}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "" };
+  });
+  if (ch.cls === "psion" && ch.subclass === "Metamorph" && d.parts[0].level >= 3) {
+    const m = d.mods.int, mk = (id, itn, die, type, props) => ({ id, n: [id, itn], props, hit: m + d.pb, dmg: `${die}${m ? fmt(m) : ""}`, type });
+    out.push(mk("Bone Blade", "Lama d'Osso", "1d8", "perforanti", "Arma organica · Accurata · vantaggio se un alleato è entro 1,5 m dal bersaglio"),
+      mk("Flesh Maul", "Maglio di Carne", "1d10", "contundenti", "Arma organica · il bersaglio ha svantaggio al prossimo TS di Forza o Costituzione"),
+      mk("Viscera Launcher", "Lancia-Viscere", "1d6", "acido", "Arma organica · 9/27 m · +1d6 acido una volta per turno"));
+  }
+  return out;
 }

@@ -75,6 +75,7 @@ export default function CharacterCreator() {
   const toggle = (key, v, limit) => setCh((p) => { const has = p[key].includes(v); if (!has && p[key].length >= limit) return p; return { ...p, [key]: has ? p[key].filter((x) => x !== v) : [...p[key], v] }; });
   const chR = useMemo(() => ({ ...ch, extra: { ...ch.extra, ruleset: rs } }), [ch, rs]);
   const d = useMemo(() => derive(chR), [chR]);
+  const mc = ch.extra.multiclass || [];
   const cls = R.CLASS[ch.cls], bg = R.BACKGROUND[ch.background], sp = R.SPECIE[ch.species];
   const order = inv ? ["c", 0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5];
   const label = { c: L("Concept", "Concetto"), 0: inv ? L("Looks & species", "Aspetto e specie") : L("Basics", "Base"), 1: L("Class", "Classe"), 2: L("Abilities", "Caratteristiche"), 3: L("Background & gear", "Background ed equip."), 4: L("Spells & feats", "Incantesimi e talenti"), 5: inv ? L("Story", "Storia") : L("Review", "Riepilogo") };
@@ -92,7 +93,7 @@ export default function CharacterCreator() {
   const finish = async () => {
     if (!ch.name.trim()) { goto(inv ? "c" : 0); return toast.error(L("Give your character a name", "Dai un nome al personaggio")); }
     if (!cls) { goto(1); return toast.error(L("Choose a class", "Scegli una classe")); }
-    const body = { ...chR, name: ch.name.trim() };
+    const body = { ...chR, name: ch.name.trim(), level: Math.max(1, Number(ch.level) || 1), abilities: Object.fromEntries(Object.entries(ch.abilities).map(([k, v]) => [k, Math.max(1, Number(v) || 1)])) };
     if (!id && inv) {
       const packA = ch.extra.equipCls === "pack";
       body.inventory = invEquip(cls, ch.extra.equipPick || 0, packA);
@@ -108,12 +109,12 @@ export default function CharacterCreator() {
     catch { toast.error(L("Could not save", "Salvataggio non riuscito")); }
   };
 
-  const spellList = cls?.caster ? comp.spells.filter((s) => s.classes.includes(cls.id) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
+  const spellList = d.spell ? comp.spells.filter((s) => (d.spell?.classes || []).some((c) => s.classes.includes(c)) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
   const body = [
     <div className="space-y-5" key="0">
       <div className="grid gap-4 sm:grid-cols-3">
         {!inv && <Field label={L("Name", "Nome")} className="sm:col-span-1"><Input value={ch.name} maxLength={200} onChange={(e) => set({ name: e.target.value })} data-testid="char-name-input" /></Field>}
-        <Field label={L("Level", "Livello")}><Input type="number" min={1} max={20} value={ch.level} onChange={(e) => set({ level: Math.max(1, Math.min(20, Number(e.target.value) || 1)) })} data-testid="char-level-input" /></Field>
+        <Field label={L("Level", "Livello")}><Input type="number" min={1} max={20} value={ch.level} onChange={(e) => set({ level: e.target.value === "" ? "" : Math.min(20, Math.max(0, Math.floor(Number(e.target.value) || 0))) })} onBlur={() => set({ level: Math.max(1, Number(ch.level) || 1) })} data-testid="char-level-input" /></Field>
         <Field label={L("Alignment", "Allineamento")}><select className="sel" value={ch.alignment} onChange={(e) => set({ alignment: e.target.value })} data-testid="char-alignment-select"><option value="">—</option>{ALIGNMENTS.map((a) => <option key={a}>{a}</option>)}</select></Field>
       </div>
       <div>
@@ -136,6 +137,18 @@ export default function CharacterCreator() {
       {cls && <>
         {cls.roleDesc && <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-100" data-testid="class-role"><b>{N(cls.role)}.</b> {cls.roleDesc}</p>}
         <p className="text-sm text-muted-foreground">{cls.train}</p>
+        <div className="space-y-2 rounded-md border border-dashed p-3" data-testid="multiclass-box">
+          <div className="flex items-center justify-between"><span className="eyebrow">{L("Multiclass", "Multiclasse")} · {N(cls.n)} {d.parts[0].level}{d.parts.slice(1).map((c) => ` / ${N(R.CLASS[c.id].n)} ${c.level}`).join("")}</span>
+            <button type="button" className="chip normal-case hover:text-amber-300" data-testid="multiclass-add" onClick={() => setExtra({ multiclass: [...mc, { cls: R.classes.find((c) => c.id !== ch.cls && !mc.some((m) => m.cls === c.id)).id, level: 1, subclass: "" }] })}>+ {L("Add class", "Aggiungi classe")}</button></div>
+          {mc.map((m, i) => { const upd = (p) => setExtra({ multiclass: mc.map((x, j) => (j === i ? { ...x, ...p } : x)) }); return (
+            <div key={i} className="grid grid-cols-[1fr_5rem_1fr_auto] items-center gap-2" data-testid={`multiclass-row-${i}`}>
+              <select className="sel h-9" value={m.cls} onChange={(e) => upd({ cls: e.target.value, subclass: "" })} data-testid={`multiclass-cls-${i}`}>{R.classes.filter((c) => c.id !== ch.cls).map((c) => <option key={c.id} value={c.id}>{N(c.n)}</option>)}</select>
+              <Input type="number" className="h-9" value={m.level} onChange={(e) => upd({ level: e.target.value === "" ? "" : Math.max(0, Math.floor(Number(e.target.value) || 0)) })} data-testid={`multiclass-level-${i}`} />
+              <select className="sel h-9" value={m.subclass || ""} onChange={(e) => upd({ subclass: e.target.value })} data-testid={`multiclass-sub-${i}`}><option value="">{L("Subclass —", "Sottoclasse —")}</option>{(R.CLASS[m.cls]?.subs || []).map((x) => <option key={x}>{x}</option>)}</select>
+              <button type="button" className="text-muted-foreground hover:text-red-400" onClick={() => setExtra({ multiclass: mc.filter((_, j) => j !== i) })} data-testid={`multiclass-remove-${i}`} aria-label="remove">✕</button>
+            </div>); })}
+          <p className="text-xs text-muted-foreground">{L("The level at the top is the total. Levels given here are taken from the main class (which keeps at least 1). Skills and saving throws come from the main class only.", "Il livello in alto è quello totale. I livelli messi qui vengono tolti alla classe principale (che ne tiene almeno 1). Abilità e tiri salvezza vengono solo dalla classe principale.")}</p>
+        </div>
         {ch.level >= 3 && <Field label={L("Subclass", "Sottoclasse")} className="max-w-sm"><select className="sel" value={ch.subclass} onChange={(e) => set({ subclass: e.target.value })} data-testid="char-subclass-select"><option value="">—</option>{cls.subs.map((s) => <option key={s}>{s}</option>)}</select></Field>}
         <div>
           <div className="eyebrow mb-2">{L("Skill proficiencies", "Competenze nelle abilità")} · <span data-testid="skills-count">{ch.skills.length}/{cls.nSkills}</span></div>
@@ -152,7 +165,7 @@ export default function CharacterCreator() {
           <div className="eyebrow mb-2">{L(en, it)}{cls?.prim.includes(k) ? " ★" : ""}</div>
           {ch.extra.method === "standard" && <select className="sel" value={ch.abilities[k]} onChange={(e) => assign(k, Number(e.target.value))} data-testid={`ability-${k}`}>{STANDARD_ARRAY.map((v) => <option key={v}>{v}</option>)}</select>}
           {ch.extra.method === "pointbuy" && <div className="flex items-center justify-between"><Button type="button" size="icon" variant="outline" onClick={() => bump(k, -1)} data-testid={`ability-${k}-minus`}><Minus className="h-4 w-4" /></Button><span className="font-mono text-xl" data-testid={`ability-${k}`}>{ch.abilities[k]}</span><Button type="button" size="icon" variant="outline" onClick={() => bump(k, 1)} data-testid={`ability-${k}-plus`}><Plus className="h-4 w-4" /></Button></div>}
-          {ch.extra.method === "manual" && <Input type="number" min={3} max={20} value={ch.abilities[k]} onChange={(e) => set({ abilities: { ...ch.abilities, [k]: Math.max(3, Math.min(20, Number(e.target.value) || 3)) } })} data-testid={`ability-${k}`} />}
+          {ch.extra.method === "manual" && <Input type="number" max={30} value={ch.abilities[k]} onChange={(e) => set({ abilities: { ...ch.abilities, [k]: e.target.value === "" ? "" : Math.min(30, Math.max(0, Math.floor(Number(e.target.value) || 0))) } })} onBlur={() => set({ abilities: { ...ch.abilities, [k]: Math.max(1, Number(ch.abilities[k]) || 1) } })} data-testid={`ability-${k}`} />}
         </div>))}</div>
       <p className="text-xs text-muted-foreground">{L("Background bonuses are added in the next step. For ability increases from higher levels, use Manual.", "I bonus del background si aggiungono al passo successivo. Per gli aumenti dei livelli alti usa Manuale.")}</p>
     </div>,

@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { api, useList } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Field, Modal } from "@/components/common";
-import { ABILITIES } from "@/data/rules";
+import { ABILITIES, CLASS, CLASSES } from "@/data/rules";
 import { FEATS } from "@/data/catalog";
 import { derive, spellLimits } from "@/lib/charcalc";
 import { useL } from "@/lib/i18n";
@@ -35,8 +35,10 @@ const CHOICE = { ASI: "General", "Epic Boon": "Epic Boon", "Fighting Style": "Fi
 
 export function LevelUp({ ch, open, onClose, onApply }) {
   const { L, N } = useL();
-  const d = derive(ch), cls = d.cls, lvl = ch.level + 1;
-  const gained = cls?.features[lvl] || [];
+  const [target, setTarget] = useState(ch.cls);
+  const d = derive(ch), cls = CLASS[target] || d.cls, lvl = ch.level + 1, main = target === ch.cls;
+  const clsLvl = (d.parts.find((c) => c.id === target)?.level || 0) + 1;
+  const gained = cls?.features[clsLvl] || [];
   const choice = gained.find((f) => CHOICE[f]);
   const options = FEATS.filter((f) => f.category === CHOICE[choice]);
   const avg = cls ? cls.hd / 2 + 1 : 0;
@@ -48,12 +50,14 @@ export function LevelUp({ ch, open, onClose, onApply }) {
   const [a2, setA2] = useState("str");
   if (!cls) return null;
   const featId = feat || options[0]?.id;
-  const needSub = lvl >= 3 && !ch.subclass;
+  const needSub = main && clsLvl >= 3 && !ch.subclass;
   const hpDie = mode === "roll" ? rolled : avg;
   const apply = () => {
     const abilities = { ...ch.abilities };
     if (featId === "Ability Score Improvement") [a1, a2].forEach((a) => { abilities[a] = Math.min(20, abilities[a] + 1); });
-    const body = { ...ch, level: lvl, subclass, abilities, feats: choice ? [...ch.feats, featId] : ch.feats, extra: { ...ch.extra, hp_bonus: (ch.extra?.hp_bonus || 0) + (hpDie - avg) } };
+    const mc = ch.extra?.multiclass || [];
+    const multiclass = main ? mc : mc.some((m) => m.cls === target) ? mc.map((m) => (m.cls === target ? { ...m, level: clsLvl } : m)) : [...mc, { cls: target, level: 1, subclass: "" }];
+    const body = { ...ch, level: lvl, subclass, abilities, feats: choice ? [...ch.feats, featId] : ch.feats, extra: { ...ch.extra, multiclass, hp_bonus: (ch.extra?.hp_bonus || 0) + (hpDie - avg) } };
     body.hp_current = (ch.hp_current ?? d.hp) + (derive(body).hp - d.hp);
     onApply(body);
   };
@@ -61,6 +65,8 @@ export function LevelUp({ ch, open, onClose, onApply }) {
   return (
     <Modal open={open} onClose={onClose} title={`${L("Level up to", "Sali al livello")} ${lvl}`} testid="levelup-dialog">
       <div className="space-y-5">
+        <Field label={L("Class to advance (pick another one to multiclass)", "Classe in cui salire (scegline un'altra per multiclassare)")}>
+          <select className="sel" value={target} onChange={(e) => { setTarget(e.target.value); setMode("avg"); }} data-testid="levelup-class">{CLASSES.map((c) => { const has = d.parts.find((p) => p.id === c.id); return <option key={c.id} value={c.id}>{N(c.n)}{has ? ` (${has.level} → ${has.level + 1})` : ` (${L("new", "nuova")})`}</option>; })}</select></Field>
         <section><div className="eyebrow mb-2">{L("Hit points", "Punti ferita")} · d{cls.hd}</div>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant={mode === "avg" ? "default" : "outline"} onClick={() => setMode("avg")} data-testid="levelup-hp-avg">{L("Average", "Media")} (+{avg})</Button>

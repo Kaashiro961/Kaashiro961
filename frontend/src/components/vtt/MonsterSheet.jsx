@@ -5,7 +5,8 @@ import { Modal } from "@/components/common";
 import { makeMsg } from "@/components/vtt/VttPanels";
 import { WEAPONS } from "@/data/catalog";
 import { ABILITIES } from "@/data/rules";
-import { derive, fmt, mod } from "@/lib/charcalc";
+import { attacksOf, derive, fmt, mod } from "@/lib/charcalc";
+import { DISCIPLINES, psiDice } from "@/data/psion";
 import { roll3d } from "@/lib/dice3d";
 import { spellArea } from "@/lib/cast";
 import { useL } from "@/lib/i18n";
@@ -40,11 +41,11 @@ export function effectOf(text) {
 
 const TYPES = { taglienti: "slashing", perforanti: "piercing", contundenti: "bludgeoning", fuoco: "fire", freddo: "cold", fulmine: "lightning", tuono: "thunder", acido: "acid", veleno: "poison", necrotici: "necrotic", radiosi: "radiant", psichici: "psychic", forza: "force" };
 // 0 = immune, 0.5 = resistant, 1 = normal, for a monster and a damage type (English or Italian).
-export function resistFactor(monster, type) {
+export function resistFactor(monster, type, own = {}) {
   const t = TYPES[(type || "").toLowerCase()] || (type || "").toLowerCase();
-  if (!monster || !t || !Object.values(TYPES).includes(t)) return 1;
+  if (!t || !Object.values(TYPES).includes(t)) return 1;
   const has = (s) => String(s || "").toLowerCase().split(";")[0].includes(t);
-  return has(monster.raw?.immune) ? 0 : has(monster.raw?.resist) ? 0.5 : 1;
+  return has(monster?.raw?.immune) || (own.immune || []).includes(t) ? 0 : has(monster?.raw?.resist) || (own.resist || []).includes(t) ? 0.5 : 1;
 }
 
 export function tokensInArea(s, a) {
@@ -117,17 +118,16 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
   );
 }
 
-export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who }) {
+export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who, onSave }) {
   const { L, N } = useL();
   const [mode, setMode] = useState("normal");
   const [last, setLast] = useState(null);
   const d = derive(ch);
   const say = (label, r) => r && update((p) => ({ chat: [...p.chat, makeMsg(`${who || token.name} · ${label}`, "", r)].slice(-200) }));
   const d20 = async (label, bonus) => say(label, await roll3d(`1d20${fmt(bonus)}`, mode));
-  const attacks = (ch.inventory || []).map((i) => WEAPONS.find((w) => w.id === i.name)).filter((w, i, a) => w && a.indexOf(w) === i).map((w) => {
-    const am = w.category.includes("Ranged") ? d.mods.dex : /Finesse/.test(w.properties) ? Math.max(d.mods.str, d.mods.dex) : d.mods.str;
-    return { w, hit: am + d.pb, dmg: `${w.damage.split(" ")[0]}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "" };
-  });
+  const attacks = attacksOf(ch, d);
+  const psi = psiDice(d.parts[0].level), psiUsed = Math.min(psi.n, ch.extra?.psi_used || 0);
+  const rollPsi = async (label, spend) => { const r = await roll3d(`1d${psi.die}`); if (!r) return; say(label, r); if (spend) onSave({ extra: { ...ch.extra, psi_used: psiUsed + 1 } }); };
   const known = [...(ch.cantrips || []), ...(ch.spells || [])].map((id) => spells.find((x) => x.id === id)).filter(Boolean).sort((a, b) => a.level - b.level);
   const cell = "rounded-md border bg-background/60 py-1 text-center transition-colors hover:border-amber-500/60";
   return (
@@ -141,13 +141,22 @@ export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHi
       <div><div className="eyebrow mb-1">{L("Saving throws", "Tiri salvezza")}</div><div className="grid grid-cols-6 gap-1">{d.saves.map((sv) => { const [, en, itn] = ABILITIES.find((a) => a[0] === sv.k); return <button key={sv.k} className={`${cell} ${sv.prof ? "border-amber-500/40" : ""}`} data-testid={`char-save-${sv.k}`} onClick={() => d20(`${L("Save", "TS")} ${L(en, itn)}`, sv.bonus)}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(sv.bonus)}</div></button>; })}</div></div>
       <details><summary className="eyebrow cursor-pointer" data-testid="char-skills-toggle">{L("Skills", "Abilità")}</summary>
         <div className="mt-2 grid grid-cols-2 gap-1">{d.skills.map((sk) => <button key={sk.k} className={`flex items-center justify-between rounded border px-2 py-1 text-xs hover:border-amber-500/60 ${sk.prof ? "border-amber-500/40 text-amber-100" : "text-muted-foreground"}`} data-testid={`char-skill-${sk.k}`} onClick={() => d20(N(sk.n), sk.bonus)}><span className="truncate">{N(sk.n)}</span><b className="font-mono">{fmt(sk.bonus)}</b></button>)}</div></details>
+      {ch.cls === "psion" && <div className="rounded-md border border-violet-400/40 p-2" data-testid="char-psi">
+        <div className="flex items-center justify-between"><span className="eyebrow text-violet-300">{L("Psionic energy", "Energia psionica")}</span><span className="font-mono text-xs" data-testid="char-psi-count">{psi.n - psiUsed}/{psi.n} d{psi.die}</span></div>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <Button size="sm" className="h-7 px-2 text-xs" disabled={psiUsed >= psi.n || !onSave} onClick={() => rollPsi(L("Psionic die", "Dado psionico"), true)} data-testid="char-psi-spend">{L("Roll and spend", "Tira e consuma")}</Button>
+          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => rollPsi(L("Psionic die (kept)", "Dado psionico (non consumato)"), false)} data-testid="char-psi-keep">{L("Roll only", "Solo tira")}</Button>
+        </div>
+        <ul className="mt-2 space-y-1.5">{DISCIPLINES.filter(([name]) => (ch.extra?.disciplines || []).includes(name)).map(([name, text]) => <li key={name} className="text-xs text-muted-foreground" data-testid={`char-discipline-${name}`}>
+          <button className="chip mr-1 normal-case text-violet-200 hover:text-amber-300" disabled={psiUsed >= psi.n || !onSave} onClick={() => rollPsi(name, true)} data-testid={`char-discipline-use-${name}`}>{name}</button>{text}</li>)}</ul>
+      </div>}
       {onHit && <DamageBox last={last} setLast={setLast} tokens={tokens} selfId={token.id} onHit={onHit} />}
       {attacks.length > 0 && <div data-testid="char-attacks"><div className="eyebrow mb-1.5 text-amber-300/90">{L("Attacks", "Attacchi")}</div>
-        <ul className="space-y-2">{attacks.map(({ w, hit, dmg, type }) => <li key={w.id} className="rounded-md border bg-background/50 p-2 text-sm">
-          <div className="font-medium text-slate-100">{N(w.n)}</div><div className="text-xs text-muted-foreground">{w.properties}</div>
+        <ul className="space-y-2">{attacks.map(({ id: wid, n: wn, props, hit, dmg, type }) => <li key={wid} className="rounded-md border bg-background/50 p-2 text-sm">
+          <div className="font-medium text-slate-100">{N(wn)}</div><div className="text-xs text-muted-foreground">{props}</div>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            <Button size="sm" className="h-7 px-2 text-xs" data-testid={`char-hit-${w.id}`} onClick={() => d20(`${N(w.n)} · ${L("attack", "attacco")}`, hit)}>{L("Hit", "Colpire")} {fmt(hit)}</Button>
-            <Button size="sm" variant="outline" className="h-7 px-2 font-mono text-xs" data-testid={`char-dmg-${w.id}`} onClick={async () => { const r = await roll3d(dmg); say(`${N(w.n)} · ${L("damage", "danni")}`, r); if (r) setLast({ total: r.total, label: N(w.n), type }); }}>{dmg} {type}</Button>
+            <Button size="sm" className="h-7 px-2 text-xs" data-testid={`char-hit-${wid}`} onClick={() => d20(`${N(wn)} · ${L("attack", "attacco")}`, hit)}>{L("Hit", "Colpire")} {fmt(hit)}</Button>
+            <Button size="sm" variant="outline" className="h-7 px-2 font-mono text-xs" data-testid={`char-dmg-${wid}`} onClick={async () => { const r = await roll3d(dmg); say(`${N(wn)} · ${L("damage", "danni")}`, r); if (r) setLast({ total: r.total, label: N(wn), type }); }}>{dmg} {type}</Button>
           </div></li>)}</ul></div>}
       {known.length > 0 && <div data-testid="char-spells"><div className="eyebrow mb-1.5 text-amber-300/90">{L("Spells (click to aim)", "Incantesimi (clicca per mirare)")}</div>
         <div className="flex flex-wrap gap-1.5">{known.map((x) => <button key={x.key} className="chip normal-case hover:text-amber-300" onClick={() => onCast(x)} data-testid={`char-spell-${x.id}`}>{x.level > 0 && <b>{x.level}</b>}{N(x.n)}</button>)}</div></div>}
