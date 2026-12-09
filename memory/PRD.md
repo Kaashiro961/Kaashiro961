@@ -119,3 +119,13 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Multiclass training: `MC_TRAIN` + `multiclassSkills()` in charcalc; `d.train` shown in creator and sheet ("Competenze" box); Bard/Ranger/Rogue as secondary class give +1 skill pick. Training is descriptive text only (no AC/attack enforcement).
 - Spell-granted resistances are now `token.wards = [{id, spell, by, types, conc, until}]` (lib/cast.js: addWard/dropConc/holdsConc/isConc). Removed when: caster casts another concentration spell, caster takes damage and fails the auto CON save (DC max(10, dmg/2)) or drops to 0, `until` round reached / combat ended (Absorb Elements 1 round, Primordial Ward 10), or "Termina" on the token. Player path via POST /sessions/{sid}/ward (NOT tested). Concentration tracked only for ward spells.
 - Auto conditions: `condOf()`/`effectOf().cond`; AreaDamage modal has a condition select and applies it to tokens that fail the save; works without area/damage (e.g. Hold Person: tick targets). DamageBox has a "TS → condition" button for single-target monster attacks (`onCond`). Conditions are not removed automatically.
+
+## Implemented (2026-12, iteration 15) — tested by testing_agent (iteration_6.json), except Notebook/identikit (untested)
+- Fix: SearchPalette crash when `r.text` is an array.
+- `data/features.js`: Italian descriptions for all class features of the 12 base classes (`featureDesc`), per-rest class resources (`resourcesOf`, `extra.res`, `ClassResources.jsx`), monk martial die / speed / unarmed strike in `attacksOf`.
+- VTT: `attackMode/saveMode/rollSave` in lib/cast.js (auto adv/dis from conditions); one-click attack `useAim.strike` (d20 vs AC via `acOf`, damage, doubled dice on crit, auto-applied by master).
+- Creator: "Tira i dadi" method, one visible 4d6 per click, 6 or 7 rolls (`extra.rolls/rollPick/rollN`).
+- Custom cursor (index.css): one blade, halo on clickable.
+- Investigator notebook (`Notebook.jsx`, `extra.notebook = {notes, faces}`), identikit: canvas sketch upload + AI (POST/GET /api/identikit, fal nano-banana & nano-banana/edit via Universal Key, 15/day per user). AI path NOT verified live (daily limit).
+- Art: 221 more spell images; 69 left in scripts/art_jobs_left.json (daily limit).
+- Idea discussed, not built: free vs paid plan.
