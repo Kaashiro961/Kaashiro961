@@ -72,3 +72,8 @@
 @keyframes turnring { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.25; } }
 .monster-card { border-radius: 1.25rem; border: 1px solid rgba(244, 198, 89, 0.28); background: linear-gradient(180deg, #14233b 0%, #0f1a2c 100%); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.03); overflow: hidden; }
 .cr-badge { display: flex; height: 2.75rem; width: 2.75rem; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 9999px; border: 1px solid rgba(244, 198, 89, 0.6); background: #0b1424; font-family: var(--font-display, inherit); font-size: 1.15rem; font-weight: 700; color: #f4c659; }
+
+/* Custom pointer: amber blade; brighter with a gem over clickable things. */
+html, body { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2l7 22 4-9 9-4z' fill='%23f59e0b' stroke='%230b0f15' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M14 15l9 9' stroke='%230b0f15' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M14 15l9 9' stroke='%23fde68a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 3 2, auto; }
+a, button, summary, select, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], .chip, .cursor-pointer { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2l7 22 4-9 9-4z' fill='%23fde68a' stroke='%23b45309' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='21' cy='21' r='4' fill='%23f59e0b' stroke='%230b0f15' stroke-width='1.5'/%3E%3C/svg%3E") 3 2, pointer; }
+button:disabled, [aria-disabled="true"] { cursor: not-allowed; }

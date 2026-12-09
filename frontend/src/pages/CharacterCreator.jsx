@@ -94,6 +94,12 @@ export default function CharacterCreator() {
     setExtra({ hp_manual: tot + (ch.species === "Dwarf" ? d.lvl : 0) + (d.feats.includes("Tough") ? 2 * d.lvl : 0) });
   };
 
+  const rolls = ch.extra.rolls || [], rollPick = ch.extra.rollPick || {};
+  const rollScores = (n) => {
+    const one = () => { const d = [0, 0, 0, 0].map(() => 1 + Math.floor(Math.random() * 6)).sort((a, b) => b - a); return { v: d[0] + d[1] + d[2], d }; };
+    setCh((p) => ({ ...p, abilities: Object.fromEntries(ABILITIES.map(([k]) => [k, 8])), extra: { ...p.extra, rolls: Array.from({ length: n }, one).sort((a, b) => b.v - a.v), rollPick: {} } }));
+  };
+  const pickRoll = (k, i) => setCh((p) => { const rp = { ...(p.extra.rollPick || {}) }; if (i === "") delete rp[k]; else rp[k] = Number(i); return { ...p, abilities: { ...p.abilities, [k]: i === "" ? 8 : p.extra.rolls[Number(i)].v }, extra: { ...p.extra, rollPick: rp } }; });
   const setMethod = (method) => { setExtra({ method }); if (method === "standard") set({ abilities: BLANK.abilities }); if (method === "pointbuy") set({ abilities: Object.fromEntries(ABILITIES.map(([k]) => [k, 8])) }); };
   const assign = (k, v) => setCh((p) => { const other = Object.keys(p.abilities).find((a) => p.abilities[a] === v); return { ...p, abilities: { ...p.abilities, ...(other ? { [other]: p.abilities[k] } : {}), [k]: v } }; });
   const bump = (k, dv) => { const v = ch.abilities[k] + dv; if (v < 8 || v > 15) return; if (dv > 0 && POINT_COST[v] - POINT_COST[v - 1] > points) return; set({ abilities: { ...ch.abilities, [k]: v } }); };
@@ -169,12 +175,23 @@ export default function CharacterCreator() {
       </>}
     </div>,
     <div className="space-y-5" key="2">
-      <div className="flex flex-wrap gap-2">{[["standard", L("Standard array", "Serie standard")], ["pointbuy", L("Point buy", "Acquisto a punti")], ["manual", L("Manual", "Manuale")]].map(([k, l]) => <Pick key={k} on={ch.extra.method === k} onClick={() => setMethod(k)} data-testid={`method-${k}`}>{l}</Pick>)}</div>
+      <div className="flex flex-wrap gap-2">{[["standard", L("Standard array", "Serie standard")], ["pointbuy", L("Point buy", "Acquisto a punti")], ["roll", L("Roll the dice", "Tira i dadi")], ["manual", L("Manual", "Manuale")]].map(([k, l]) => <Pick key={k} on={ch.extra.method === k} onClick={() => setMethod(k)} data-testid={`method-${k}`}>{l}</Pick>)}</div>
+      {ch.extra.method === "roll" && <div className="space-y-2 rounded-md border bg-background/50 p-3" data-testid="roll-box">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="secondary" onClick={() => rollScores(6)} data-testid="roll-6">{L("Roll 6 scores", "Tira 6 punteggi")}</Button>
+          <Button type="button" size="sm" variant="secondary" onClick={() => rollScores(7)} data-testid="roll-7">{L("Roll 7 and drop one", "Tira 7 e scartane uno")}</Button>
+          <span className="text-xs text-muted-foreground">{L("4d6 each, the lowest die is dropped.", "4d6 per punteggio, si scarta il dado più basso.")}</span>
+        </div>
+        {rolls.length > 0 && <div className="flex flex-wrap gap-2" data-testid="roll-results">{rolls.map((r, i) => { const used = Object.values(rollPick).includes(i); return (
+          <div key={i} className={`rounded-md border px-3 py-1.5 text-center ${used ? "border-slate-700 opacity-40" : "border-amber-500/50"}`} data-testid={`roll-result-${i}`}><div className="font-mono text-xl text-amber-200">{r.v}</div><div className="font-mono text-[10px] text-muted-foreground">{r.d.slice(0, 3).join("+")} <s>{r.d[3]}</s></div></div>); })}</div>}
+        <p className="text-xs text-muted-foreground">{rolls.length ? L("Now assign each result to an ability below.", "Ora assegna ogni risultato a una caratteristica qui sotto.") : L("Roll first, then assign the results.", "Prima tira, poi assegna i risultati.")}{rolls.length === 7 ? ` ${L("One result stays unused.", "Un risultato resta inutilizzato.")}` : ""}</p>
+      </div>}
       {ch.extra.method === "pointbuy" && <div className="eyebrow">{L("Points left", "Punti rimasti")}: <span className="text-amber-300" data-testid="points-left">{points}</span></div>}
       <div className="grid gap-3 sm:grid-cols-3">{ABILITIES.map(([k, en, it]) => (
         <div key={k} className="rounded-md border bg-background/50 p-3">
           <div className="eyebrow mb-2">{L(en, it)}{cls?.prim.includes(k) ? " ★" : ""}</div>
           {ch.extra.method === "standard" && <select className="sel" value={ch.abilities[k]} onChange={(e) => assign(k, Number(e.target.value))} data-testid={`ability-${k}`}>{STANDARD_ARRAY.map((v) => <option key={v}>{v}</option>)}</select>}
+          {ch.extra.method === "roll" && <select className="sel" disabled={!rolls.length} value={rollPick[k] ?? ""} onChange={(e) => pickRoll(k, e.target.value)} data-testid={`ability-${k}`}><option value="">—</option>{rolls.map((r, i) => (rollPick[k] === i || !Object.values(rollPick).includes(i)) && <option key={i} value={i}>{r.v}</option>)}</select>}
           {ch.extra.method === "pointbuy" && <div className="flex items-center justify-between"><Button type="button" size="icon" variant="outline" onClick={() => bump(k, -1)} data-testid={`ability-${k}-minus`}><Minus className="h-4 w-4" /></Button><span className="font-mono text-xl" data-testid={`ability-${k}`}>{ch.abilities[k]}</span><Button type="button" size="icon" variant="outline" onClick={() => bump(k, 1)} data-testid={`ability-${k}-plus`}><Plus className="h-4 w-4" /></Button></div>}
           {ch.extra.method === "manual" && <Input type="number" max={30} value={ch.abilities[k]} onChange={(e) => set({ abilities: { ...ch.abilities, [k]: e.target.value === "" ? "" : Math.min(30, Math.max(0, Math.floor(Number(e.target.value) || 0))) } })} onBlur={() => set({ abilities: { ...ch.abilities, [k]: Math.max(1, Number(ch.abilities[k]) || 1) } })} data-testid={`ability-${k}`} />}
         </div>))}</div>
