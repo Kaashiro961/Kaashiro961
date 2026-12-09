@@ -47,12 +47,18 @@ export function castLaw(ch, spell, L) {
 
 const ENERGY = ["acid", "cold", "fire", "lightning", "thunder"];
 const WARDS = {
-  "Protection from Energy": { pick: ENERGY }, "Absorb Elements": { pick: ENERGY }, "Fire Shield": { pick: ["fire", "cold"] },
-  Stoneskin: { types: ["bludgeoning", "piercing", "slashing"] }, "Intellect Fortress": { types: ["psychic"] }, "Protection from Poison": { types: ["poison"] },
-  "Primordial Ward": { types: ENERGY }, "Warding Bond": { types: ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"] },
+  "Protection from Energy": { pick: ENERGY, conc: true }, "Absorb Elements": { pick: ENERGY, rounds: 1 }, "Fire Shield": { pick: ["fire", "cold"] },
+  Stoneskin: { types: ["bludgeoning", "piercing", "slashing"], conc: true }, "Intellect Fortress": { types: ["psychic"], conc: true }, "Protection from Poison": { types: ["poison"] },
+  "Primordial Ward": { types: ENERGY, conc: true, rounds: 10 }, "Warding Bond": { types: ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"] },
 };
 // Spells that grant damage resistance: fixed `types`, or one to `pick`.
 export const wardOf = (spell) => (spell && !spell.monster ? WARDS[[].concat(spell.n)[0]] || null : null);
+
+export const isConc = (spell) => !!spell && !spell.monster && (!!spell.conc || !!wardOf(spell)?.conc || /^conc/i.test(String(spell.duration || "")));
+// A caster concentrates on one spell: drop the resistances it was holding up.
+export const dropConc = (tokens, by) => (by ? tokens.map((t) => (t.wards?.some((w) => w.conc && w.by === by) ? { ...t, wards: t.wards.filter((w) => !(w.conc && w.by === by)) } : t)) : tokens);
+export const addWard = (tokens, tokenId, w) => (w.conc ? dropConc(tokens, w.by) : tokens).map((t) => (t.id === tokenId && !t.wards?.some((x) => x.id === w.id) ? { ...t, wards: [...(t.wards || []), w] } : t));
+export const holdsConc = (tokens, by) => tokens.some((t) => t.wards?.some((w) => w.conc && w.by === by));
 
 export const castMessage = (who, spell, slotKey, law, L, N) =>
   `${who} ${L("casts", "lancia")} ${N(spell.n)}${slotKey && slotKey !== "pact" ? ` (${L("level", "livello")} ${slotKey})` : ""}${law.illegal ? ` ⚠ ${law.tag}` : ""}`;

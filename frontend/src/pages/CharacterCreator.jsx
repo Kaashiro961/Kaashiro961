@@ -12,7 +12,7 @@ import { FORBIDDEN, SCHOOL_IT, INV_KIT, MAGIC_LAW, invEquip, rulesOf } from "@/d
 import { FEATS } from "@/data/catalog";
 import { useCompendium } from "@/lib/compendium";
 import { useCamp, useDoc, useMutate } from "@/lib/api";
-import { derive, featSlots, fmt, parseEquip } from "@/lib/charcalc";
+import { derive, featSlots, fmt, multiclassSkills, parseEquip } from "@/lib/charcalc";
 import { useL } from "@/lib/i18n";
 import { MulticlassWarn } from "@/components/MulticlassWarn";
 
@@ -84,6 +84,7 @@ export default function CharacterCreator() {
   const goto = (k) => setStep(order.indexOf(k));
   const points = 27 - ABILITIES.reduce((s, [k]) => s + (POINT_COST[ch.abilities[k]] ?? 99), 0);
   const nFeats = featSlots(ch);
+  const mcs = multiclassSkills(ch), nSkills = (cls?.nSkills || 0) + mcs.n, skillList = cls ? [...new Set([...cls.skills, ...mcs.list])] : [];
   const bgFeat = bg ? ch.extra.bg_feat || bg.feat : "";
   const hpManual = ch.extra.hp_manual !== undefined && ch.extra.hp_manual !== null;
   const rollHp = () => {
@@ -145,7 +146,7 @@ export default function CharacterCreator() {
         </Pick>))}</div>
       {cls && <>
         {cls.roleDesc && <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-100" data-testid="class-role"><b>{N(cls.role)}.</b> {cls.roleDesc}</p>}
-        <p className="text-sm text-muted-foreground">{cls.train}</p>
+        <div className="space-y-0.5 text-sm text-muted-foreground" data-testid="class-training">{d.train.map((t, i) => <p key={t.id}>{i > 0 && <b className="text-amber-200">+ {N(R.CLASS[t.id].n)}: </b>}{t.text}</p>)}{mcs.n > 0 && <p className="text-xs text-amber-200/80">{L(`Multiclass: +${mcs.n} skill of your choice (below).`, `Multiclasse: +${mcs.n} abilità a scelta (qui sotto).`)}</p>}</div>
         <div className="space-y-2 rounded-md border border-dashed p-3" data-testid="multiclass-box">
           <div className="flex items-center justify-between"><span className="eyebrow">{L("Multiclass", "Multiclasse")} · {N(cls.n)} {d.parts[0].level}{d.parts.slice(1).map((c) => ` / ${N(R.CLASS[c.id].n)} ${c.level}`).join("")}</span>
             <button type="button" className="chip normal-case hover:text-amber-300" data-testid="multiclass-add" onClick={() => setExtra({ multiclass: [...mc, { cls: R.classes.find((c) => c.id !== ch.cls && !mc.some((m) => m.cls === c.id)).id, level: 1, subclass: "" }] })}>+ {L("Add class", "Aggiungi classe")}</button></div>
@@ -161,8 +162,8 @@ export default function CharacterCreator() {
         </div>
         {ch.level >= 3 && <Field label={L("Subclass", "Sottoclasse")} className="max-w-sm"><select className="sel" value={ch.subclass} onChange={(e) => set({ subclass: e.target.value })} data-testid="char-subclass-select"><option value="">—</option>{cls.subs.map((s) => <option key={s}>{s}</option>)}</select></Field>}
         <div>
-          <div className="eyebrow mb-2">{L("Skill proficiencies", "Competenze nelle abilità")} · <span data-testid="skills-count">{ch.skills.length}/{cls.nSkills}</span></div>
-          <div className="flex flex-wrap gap-2">{cls.skills.map((k) => <Pick key={k} on={ch.skills.includes(k)} disabled={bg?.skills.includes(k)} onClick={() => toggle("skills", k, cls.nSkills)} title={SKILL[k][2]} data-testid={`skill-${k}`}>{N(SKILL[k])}</Pick>)}</div>
+          <div className="eyebrow mb-2">{L("Skill proficiencies", "Competenze nelle abilità")} · <span data-testid="skills-count">{ch.skills.length}/{nSkills}</span></div>
+          <div className="flex flex-wrap gap-2">{skillList.map((k) => <Pick key={k} on={ch.skills.includes(k)} disabled={bg?.skills.includes(k)} onClick={() => toggle("skills", k, nSkills)} title={SKILL[k][2]} data-testid={`skill-${k}`}>{N(SKILL[k])}</Pick>)}</div>
           {inv && ch.skills.length > 0 && <ul className="mt-3 space-y-1 text-xs text-muted-foreground">{ch.skills.map((k) => <li key={k}><b className="text-slate-300">{N(SKILL[k])}:</b> {SKILL[k][2]}</li>)}</ul>}
         </div>
       </>}

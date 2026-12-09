@@ -374,7 +374,8 @@ def with_inbox(out: dict) -> dict:
     have = {a.get("id") for a in out["areas"]}
     out["areas"] = out["areas"] + [a for a in (inbox.get("areas") or {}).values() if a["id"] not in have]
     for w in (inbox.get("wards") or {}).values():
-        out["tokens"] = [{**t, "resist": sorted({*(t.get("resist") or []), *w["resist"]})} if t.get("id") == w["token_id"] else t for t in out["tokens"]]
+        ward = {k: w.get(k) for k in ("id", "spell", "by", "types", "conc", "until")}
+        out["tokens"] = [{**t, "wards": [*(t.get("wards") or []), ward]} if t.get("id") == w["token_id"] and all(x.get("id") != w["id"] for x in t.get("wards") or []) else t for t in out["tokens"]]
     key = turn_key(out)
     moved = out.get("moved") or {}
     moved = {**moved} if moved.get("key") == key else {"key": key}
@@ -630,7 +631,11 @@ DamageType = Literal["acid", "bludgeoning", "cold", "fire", "force", "lightning"
 class WardIn(BaseModel):
     id: TokenId
     token_id: TokenId
-    resist: list[DamageType] = Field(min_length=1, max_length=13)
+    spell: str = Field(default="", max_length=80)
+    by: str = Field(default="", pattern=r"^[A-Za-z0-9]{0,24}$")
+    types: list[DamageType] = Field(min_length=1, max_length=13)
+    conc: bool = False
+    rounds: int | None = Field(default=None, ge=1, le=100)
 
 
 @api.post("/sessions/{sid}/ward")
@@ -641,7 +646,8 @@ async def ward_token(sid: str, body: WardIn, user: User):
         raise HTTPException(404, "Not found")
     if len((doc.get("inbox") or {}).get("wards") or {}) >= 20:
         raise HTTPException(429, "Too many pending wards")
-    entry = {**body.model_dump(), "by": user["name"], "ts": time.time() * 1000}
+    until = (doc.get("round") or 1) + body.rounds if body.rounds and doc.get("initiative") else None
+    entry = {**body.model_dump(exclude={"rounds"}), "until": until, "ts": time.time() * 1000}
     await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.wards.{body.id}": entry}})
     return entry
 

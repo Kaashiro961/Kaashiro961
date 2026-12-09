@@ -44,6 +44,18 @@ export function spellLimits(ch) {
   return { maxLevel: parts.length > 1 ? Math.max(maxLevel, list.length) : maxLevel, cantrips: sum("cantrips"), prepared: sum("prepared"), abil, classes, slots: { list } };
 }
 
+// What a class grants when it is NOT the first one (multiclassing): [training, extra skill list or null].
+export const MC_TRAIN = {
+  barbarian: ["Shields, Martial weapons"], bard: ["Light armor, 1 Musical Instrument", "any"], cleric: ["Light/Medium armor, Shields"], druid: ["Light armor, Shields"],
+  fighter: ["Light/Medium armor, Shields, Martial weapons"], monk: [""], paladin: ["Light/Medium armor, Shields, Martial weapons"],
+  ranger: ["Light/Medium armor, Shields, Martial weapons", "cls"], rogue: ["Light armor, Thieves' Tools", "cls"], sorcerer: [""], warlock: ["Light armor"], wizard: [""], psion: [""],
+};
+// Extra skill picks granted by the secondary classes, with the list they can be taken from.
+export function multiclassSkills(ch) {
+  const got = classesOf(ch).slice(1).filter((c) => MC_TRAIN[c.id]?.[1]);
+  return { n: got.length, list: [...new Set(got.flatMap((c) => CLASS[c.id].skills))] };
+}
+
 // Multiclass prerequisites: 13+ in the primary abilities of every class (Fighter: Strength or Dexterity).
 export function multiclassIssues(ids, scores) {
   if (ids.length < 2) return [];
@@ -85,7 +97,8 @@ export function derive(ch) {
   if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; for (let l = 1; l <= c.level; l++) (k.features[l] || []).forEach((f) => features.push({ level: l, name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` })); });
   const sl = spellLimits(ch);
   return {
-    cls, sp, bg, lvl, pb, parts, scores, mods, hp, hpAuto, ac, feats, skills, saves, features,
+    cls, sp, bg, lvl, pb, parts, scores, mods, hp, hpAuto, ac,
+    train: cls ? [{ id: ch.cls, text: cls.train }, ...parts.slice(1).map((c) => ({ id: c.id, text: MC_TRAIN[c.id]?.[0] || "" })).filter((x) => x.text)] : [], feats, skills, saves, features,
     init: mods.dex + (feats.includes("Alert") ? pb : 0),
     speed: sp?.speed ?? 9,
     passive: 10 + skills.find((s) => s.k === "perception").bonus,

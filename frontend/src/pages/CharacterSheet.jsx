@@ -109,6 +109,9 @@ export default function CharacterSheet() {
             <ResistChips resist={charResist(ch).resist} immune={charResist(ch).immune} locked={charResist(ch).auto} onChange={canEdit ? (v) => save({ extra: { ...ch.extra, resist: v.resist.filter((k) => !charResist(ch).auto.includes(k)), immune: v.immune.filter((k) => !charResist(ch).auto.includes(k)) } }) : null} />
           </Box>
           {ch.cls === "psion" && <Psionics ch={ch} d={d} save={save} canEdit={canEdit} />}
+          <Box title={L("Armor, weapon and tool training", "Competenze in armature, armi e strumenti")}>
+            <ul className="space-y-1 text-sm" data-testid="sheet-training">{d.train.map((t, i) => <li key={t.id}>{i > 0 && <b className="text-amber-200">+ {N(CLASS[t.id]?.n || [t.id, t.id])}: </b>}<span className="text-muted-foreground">{t.text}</span></li>)}</ul>
+          </Box>
           <Box title={L("Class features", "Privilegi di classe")}>
             <ul className="space-y-1 text-sm">{d.features.map((f, i) => <li key={i} className="flex justify-between gap-2"><span>{f.name === "Subclass" && ch.subclass ? ch.subclass : f.name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></li>)}</ul>
           </Box>

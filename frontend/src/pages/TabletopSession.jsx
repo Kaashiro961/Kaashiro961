@@ -12,13 +12,14 @@ import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { CallStrip, useCall } from "@/components/vtt/VttCall";
 import { CastBar, CastPicker } from "@/components/vtt/VttCast";
 import { AreaDamage, CharSheet, MonsterSheet, effectOf, resistFactor } from "@/components/vtt/MonsterSheet";
-import { derive } from "@/lib/charcalc";
+import { derive, mod } from "@/lib/charcalc";
+import { CONDITIONS } from "@/data/catalog";
 import { DMG_TYPES, charResist } from "@/components/ResistChips";
 import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches, makeMsg } from "@/components/vtt/VttPanels";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
 import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
 import { audioOn, enableAudio, localVolume, playEffect, playTrack, setAmbience, setLocalVolume, stopAll } from "@/lib/ambience";
-import { wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
+import { addWard, dropConc, holdsConc, isConc, wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
 import { useCompendium } from "@/lib/compendium";
 import { useL } from "@/lib/i18n";
 
@@ -100,7 +101,7 @@ export default function TabletopSession() {
       update((p) => {
         const key = turnKey(p), moved = p.moved?.key === key ? { ...p.moved } : { key };
         moves.forEach(([id, mv]) => { if (mv.key === key) moved[id] = Math.max(moved[id] || 0, mv.used || 0); });
-        return { inbox_seen: seen.current, moved, tokens: p.tokens.map((t) => { const mv = moves.find(([id]) => id === t.id), w = wards.filter((x) => x.token_id === t.id).flatMap((x) => x.resist); const u = mv ? { ...t, x: mv[1].x, y: mv[1].y } : t; return w.length ? { ...u, resist: [...new Set([...(u.resist || []), ...w])] } : u; }),
+        return { inbox_seen: seen.current, moved, tokens: wards.reduce((ts, w) => addWard(ts, w.token_id, { id: w.id, spell: w.spell, by: w.by, types: w.types, conc: w.conc, until: w.until }), p.tokens.map((t) => { const mv = moves.find(([id]) => id === t.id); return mv ? { ...t, x: mv[1].x, y: mv[1].y } : t; })),
           chat: [...p.chat, ...chats.filter((c) => !p.chat.some((x) => x.id === c.id))].slice(-200),
           areas: [...p.areas, ...areas.filter((a) => !p.areas.some((x) => x.id === a.id)).map(({ ts, by, ...a }) => a)], ...(end ? nextTurn(p) : {}) };
       });
@@ -161,6 +162,15 @@ export default function TabletopSession() {
   }, [tokensNow, characters, master, update, qc]);
   useEffect(() => () => { if (timer.current) flush(); qc.invalidateQueries({ queryKey: ["sessions", "list"] }); }, [flush, qc]);
 
+  const wardRound = s?.round, fightingNow = !!s?.initiative?.length;
+  useEffect(() => {
+    const cur = latest.current;
+    if (!master || !cur) return;
+    const over = (w) => w.until && (w.until <= cur.round || !cur.initiative.length);
+    const ended = cur.tokens.flatMap((t) => (t.wards || []).filter(over).map((w) => `${t.name}: ${w.spell} ${L("ends", "termina")}`));
+    if (ended.length) update((p) => ({ tokens: p.tokens.map((t) => (t.wards?.some(over) ? { ...t, wards: t.wards.filter((w) => !over(w)) } : t)), chat: [...p.chat, ...ended.map((x) => makeMsg("DM", x))].slice(-200) }));
+  }, [master, wardRound, fightingNow]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (isError) return <p className="p-8 text-muted-foreground" data-testid="session-missing">{L("Scene not found.", "Scena non trovata.")}</p>;
   if (!s || !camp) return null;
   const shown = player ? s.handouts[0] && s.handouts[0].id !== dismissed && s.handouts[0] : handout;
@@ -194,25 +204,46 @@ export default function TabletopSession() {
     const ward = wardOf(spell), wTypes = ward ? ward.types || [cast.wardType || ward.pick[0]] : [], wId = cast.wardTarget || cast.tokenId;
     const wTok = ward && s.tokens.find((t) => t.id === wId), IT = Object.fromEntries(DMG_TYPES);
     const wNote = wTok ? ` · ${wTok.name}: ${L("resistance to", "resistenza a")} ${wTypes.length > 5 ? L("all damage", "tutti i danni") : wTypes.map((k) => L(k, IT[k].toLowerCase())).join(", ")}` : "";
-    if (wTok && !master) api.post(`/sessions/${sid}/ward`, { id: uid(), token_id: wId, resist: wTypes }).catch(() => toast.error(L("Could not apply the resistance", "Resistenza non applicata")));
-    const text = (spell.monster ? `${who} ${L("uses", "usa")} ${N(spell.n)}` : castMessage(who, spell, slot, law, L, N)) + wNote;
+    const wd = wTok ? { id: uid(), spell: N(spell.n), by: cast.tokenId || "", types: wTypes, conc: !!ward.conc, until: ward.rounds && s.initiative.length ? s.round + ward.rounds : null } : null;
+    const conc = isConc(spell) && cast.tokenId, broke = conc && holdsConc(s.tokens, cast.tokenId);
+    if (wTok && !master) api.post(`/sessions/${sid}/ward`, { id: wd.id, token_id: wId, spell: wd.spell, by: wd.by, types: wTypes, conc: wd.conc, rounds: ward.rounds || null }).catch(() => toast.error(L("Could not apply the resistance", "Resistenza non applicata")));
+    const text = (spell.monster ? `${who} ${L("uses", "usa")} ${N(spell.n)}` : castMessage(who, spell, slot, law, L, N)) + wNote + (master && broke ? ` · ${L("previous concentration ends", "la concentrazione precedente termina")}` : "");
     const area = geo.area ? { id: uid(), ...geo.area, color: opts.color, label: N(spell.n) } : null;
-    update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", text)].slice(-200), ...(area ? { areas: [...p.areas, area] } : {}), ...(wTok && master ? { tokens: p.tokens.map((t) => (t.id === wId ? { ...t, resist: [...new Set([...(t.resist || []), ...wTypes])] } : t)) } : {}) }));
+    update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", text)].slice(-200), ...(area ? { areas: [...p.areas, area] } : {}), ...(master && (wd || conc) ? { tokens: wd ? addWard(conc ? dropConc(p.tokens, cast.tokenId) : p.tokens, wId, wd) : dropConc(p.tokens, cast.tokenId) } : {}) }));
     const fx = effectOf([].concat(spell.desc).join(" "));
-    if (master && area && fx.dice) setAreaJob({ area, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });
+    if (master && ((area && fx.dice) || (fx.ability && fx.cond))) setAreaJob({ area, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });
     setCast(null);
     return undefined;
   };
+  const saveBonus = (t, ab) => {
+    if (t.kind === "character") { const ch = characters.find((c) => c.id === t.ref); return ch ? derive(ch).saves.find((x) => x.k === ab)?.bonus || 0 : 0; }
+    const m = comp.monsters.find((x) => x.key === t.ref);
+    return m ? mod(m.abilities[["str", "dex", "con", "int", "wis", "cha"].indexOf(ab)]) : 0;
+  };
+  const onCond = ({ id, ability, dc, cond, name }) => update((p) => {
+    const t = p.tokens.find((x) => x.id === id), cn = CONDITIONS.find((c) => c.id === cond);
+    if (!t || !cn) return {};
+    const d20 = 1 + Math.floor(Math.random() * 20), b = ability ? saveBonus(t, ability) : 0, ok = !!ability && d20 + b >= (dc || 10);
+    const text = `${name} · ${t.name}: ${ability ? `${L("save", "TS")} ${L("DC", "CD")} ${dc || 10} → ${d20 + b} ${ok ? "✓" : "✗"} ` : ""}${ok ? L("no effect", "nessun effetto") : N(cn.n)}`;
+    return { chat: [...p.chat, makeMsg("DM", text)].slice(-200), ...(ok ? {} : { tokens: p.tokens.map((x) => (x.id === id ? { ...x, conditions: [...new Set([...(x.conditions || []), cond])] } : x)) }) };
+  });
   const onHit = (list) => update((p) => {
-    const lines = [], tokens = p.tokens.map((t) => {
+    const lines = [], broken = [];
+    let tokens = p.tokens.map((t) => {
       const h = list.find((x) => x.id === t.id);
       if (!h) return t;
       const cr = t.kind === "character" ? charResist(characters.find((c) => c.id === t.ref)) : {};
-      const f = h.n > 0 ? resistFactor(t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref) : null, h.type, { resist: [...(cr.resist || []), ...(t.resist || [])], immune: [...(cr.immune || []), ...(t.immune || [])] }) : 1, n = Math.floor(h.n * f);
+      const f = h.n > 0 ? resistFactor(t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref) : null, h.type, { resist: [...(cr.resist || []), ...(t.resist || []), ...(t.wards || []).flatMap((w) => w.types)], immune: [...(cr.immune || []), ...(t.immune || [])] }) : 1, n = Math.floor(h.n * f);
       const hp = Math.max(0, Math.min(t.hp_max || t.hp - n, t.hp - n));
       lines.push(`${t.name}: ${n >= 0 ? `-${n}` : `+${-n}`} ${L("HP", "PF")} (${hp}/${t.hp_max})${f === 0 ? ` · ${L("immune to", "immune a")} ${h.type}` : f < 1 ? ` · ${L("resistant to", "resistente a")} ${h.type}` : ""}${hp === 0 ? ` · ${L("down!", "a terra!")}` : ""}`);
+      if (n > 0 && holdsConc(p.tokens, t.id)) {
+        const dc = Math.max(10, Math.floor(n / 2)), d20 = 1 + Math.floor(Math.random() * 20), b = saveBonus(t, "con"), ok = hp > 0 && d20 + b >= dc;
+        lines.push(`${t.name}: ${L("concentration", "concentrazione")} ${L("DC", "CD")} ${dc} → ${d20 + b} ${ok ? `✓ ${L("held", "mantenuta")}` : `✗ ${L("lost, the spell ends", "persa, l'incantesimo termina")}`}`);
+        if (!ok) broken.push(t.id);
+      }
       return { ...t, hp };
     });
+    tokens = broken.reduce(dropConc, tokens);
     return { tokens, chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) };
   });
   const selCh = selTok?.kind === "character" ? characters.find((c) => c.id === selTok.ref) : null;
@@ -265,9 +296,9 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
+            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
               onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}
-            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet onHit={master ? onHit : null} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
+            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
             {tab === "map" && <MapPanel s={s} update={update} setHandout={(h) => { setHandout(h); update({ shown_handout: h.id }); }} />}
           </div>
