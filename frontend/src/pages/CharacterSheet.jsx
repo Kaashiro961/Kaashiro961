@@ -20,6 +20,7 @@ import { FORBIDDEN } from "@/data/investigator";
 import { ResistChips, charResist } from "@/components/ResistChips";
 import { CLASS } from "@/data/rules";
 import { Psionics } from "@/components/Psionics";
+import { Notebook } from "@/components/Notebook";
 import { ClassResources } from "@/components/ClassResources";
 import { featureDesc } from "@/data/features";
 import { Switch } from "@/components/ui/switch";
@@ -157,6 +158,7 @@ export default function CharacterSheet() {
             <SpellSlots ch={ch} d={d} save={save} />
             <div className="flex flex-wrap gap-1.5">{[...ch.cantrips, ...ch.spells].map((s) => { const sp = lookup("spells", s); return <button key={s} className="chip normal-case hover:text-amber-300" onClick={() => setDetail(sp)} data-testid={`sheet-spell-${s}`}>{sp ? N(sp.n) : s}{inv && FORBIDDEN[sp?.school] && <span className="text-red-400" title={L("Forbidden school", "Scuola proibita")}>{FORBIDDEN[sp.school] === "world" ? "☠" : "⚠"}</span>}</button>; })}</div>
           </Box>}
+          {inv && <Notebook ch={ch} save={canEdit ? save : null} />}
           <Box title={L("Notes & story", "Note e storia")}>
             {[["concept", L("Concept", "Concetto")], ["motivation", L("Motivation", "Motivazione")], ["likes", L("Likes", "Gli piace")], ["dislikes", L("Dislikes", "Non gli piace")], ["family", L("Family", "Famiglia")], ["risk", L("Would risk their life for", "Rischierebbe la vita per")]].map(([k, l]) => ch.extra?.[k] && <p key={k} className="mb-2 text-sm text-slate-300" data-testid={`sheet-${k}`}><b className="text-amber-200/90">{l}:</b> {ch.extra[k]}</p>)}
             {ch.appearance && <p className="mb-2 text-sm text-slate-300">{ch.appearance}</p>}

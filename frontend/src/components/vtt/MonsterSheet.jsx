@@ -90,25 +90,50 @@ function DamageBox({ last, setLast, tokens, selfId, onHit, onCond, preset }) {
 }
 
 // Attack target: its conditions (and the attacker's) set advantage or disadvantage by themselves.
-function useAim(token, tokens, grid, mode) {
+const doubleDice = (dice) => String(dice).replace(/(\d*)d(\d+)/g, (_, n, sides) => `${2 * (Number(n) || 1)}d${sides}`);
+function useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf } = {}) {
   const { L, N } = useL();
   const [aim, setAim] = useState("");
+  const [busy, setBusy] = useState(false);
   const tgt = tokens.find((t) => t.id === aim) || null, m = attackMode(token, tgt, grid, mode);
-  const roll = async (bonus) => ({ r: await roll3d(`1d20${fmt(bonus)}`, m.mode), note: `${tgt ? ` → ${tgt.name}` : ""}${modeNote(m, L, N)}` });
+  const say = (label, r) => r && update((p) => ({ chat: [...p.chat, makeMsg(`${who || token.name} · ${label}`, "", r)].slice(-200) }));
+  // One click: d20 against the target's AC, then the damage (dice doubled on a critical), applied to the target.
+  const strike = async (name, bonus, dmg, fx) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await roll3d(`1d20${fmt(bonus)}`, m.mode);
+      if (!r) return;
+      const ac = tgt && acOf ? acOf(tgt) : null, hit = r.crit || (!r.fumble && (ac == null || r.total >= ac));
+      const verdict = r.crit ? L("CRITICAL HIT!", "COLPO CRITICO!") : r.fumble ? L("critical miss", "fallimento critico") : ac == null ? "" : hit ? L("hit", "colpito") : L("miss", "mancato");
+      say(`${name} · ${L("attack", "attacco")}${tgt ? ` → ${tgt.name}${ac != null ? ` (${L("AC", "CA")} ${ac})` : ""}` : ""}${verdict ? ` · ${verdict}` : ""}${modeNote(m, L, N)}`, r);
+      if (!hit) return;
+      const hits = [];
+      for (const [dice, type] of dmg) {
+        const d = await roll3d(r.crit ? doubleDice(dice) : dice);
+        if (!d) continue;
+        say(`${name} · ${L("damage", "danni")} ${type}${r.crit ? ` · ${L("critical, dice doubled", "critico, dadi raddoppiati")}` : ""}`, d);
+        hits.push({ n: d.total, type });
+      }
+      if (!hits.length) return;
+      if (tgt && onHit) hits.forEach((h) => onHit([{ id: tgt.id, ...h }]));
+      else setLast({ total: hits.reduce((n, h) => n + h.n, 0), label: name, type: hits[0].type, fx });
+    } finally { setBusy(false); }
+  };
   const ui = (pre) => <div className="space-y-1" data-testid={`${pre}-aim`}>
-    <select className="sel h-8" value={aim} onChange={(e) => setAim(e.target.value)} data-testid={`${pre}-aim-target`}><option value="">{L("Attack target (optional)…", "Bersaglio dell'attacco (facoltativo)…")}</option>{tokens.filter((t) => t.id !== token.id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+    <select className="sel h-8" value={aim} onChange={(e) => setAim(e.target.value)} data-testid={`${pre}-aim-target`}><option value="">{L("1. Choose the target…", "1. Scegli il bersaglio…")}</option>{tokens.filter((t) => t.id !== token.id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
     {(m.adv.length > 0 || m.dis.length > 0) && <p className={`text-xs ${m.mode === "adv" ? "text-emerald-300" : m.mode === "dis" ? "text-red-300" : "text-muted-foreground"}`} data-testid={`${pre}-aim-note`}>{L("Attacks", "Attacchi")}{modeNote(m, L, N)}</p>}
   </div>;
-  return { aim, roll, ui };
+  return { aim, strike, busy, ui };
 }
 
 const Modes = ({ mode, setMode, L, pre }) => <div className="flex gap-1">{[["normal", L("Normal", "Normale")], ["adv", L("Advantage", "Vantaggio")], ["dis", L("Disadvantage", "Svantaggio")]].map(([k, l]) => <button key={k} onClick={() => setMode(k)} data-testid={`${pre}-mode-${k}`} className={`chip flex-1 justify-center normal-case ${mode === k ? "chip-on" : ""}`}>{l}</button>)}</div>;
 
-export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHit, onCond, grid = 50 }) {
+export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHit, onCond, grid = 50, acOf }) {
   const { L, N } = useL();
   const [mode, setMode] = useState("normal");
   const [last, setLast] = useState(null);
-  const aim = useAim(token || {}, tokens, grid, mode);
+  const aim = useAim(token || {}, tokens, grid, mode, { update, onHit, setLast, acOf });
   if (!monster) return <p className="text-sm text-muted-foreground" data-testid="monster-sheet-empty">{token ? L("This token has no sheet.", "Questo segnalino non ha una scheda.") : L("Select a token to see its sheet, attacks and reactions.", "Seleziona un segnalino per vedere scheda, attacchi e reazioni.")}</p>;
   const say = (label, r) => r && update((p) => ({ chat: [...p.chat, makeMsg(`${token.name} · ${label}`, "", r)].slice(-200) }));
   const blocks = [["traits", L("Traits", "Tratti")], ["actions", L("Actions", "Azioni")], ["bonus", L("Bonus actions", "Azioni bonus")], ["reactions", L("Reactions", "Reazioni")], ["legendary", L("Legendary actions", "Azioni leggendarie")]];
@@ -124,6 +149,7 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
           <div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(m)}</div></button>); })}</div>
       <Modes mode={mode} setMode={setMode} L={L} pre="monster" />
       {aim.ui("monster")}
+      <p className="text-[11px] text-muted-foreground">{L("Pick the target, then press Attack: the d20 is rolled against its AC, then the damage (doubled dice on a critical) is rolled and applied.", "Scegli il bersaglio e premi Attacca: tira il d20 contro la sua CA, poi i danni (dadi doppi col critico) e li applica.")}</p>
       {onHit && <DamageBox last={last} setLast={setLast} tokens={tokens} selfId={token.id} onHit={onHit} onCond={onCond} preset={aim.aim} />}
       {blocks.map(([key, label]) => { const list = parseActions(N(monster.raw[key])); return list.length > 0 && (
         <div key={key} data-testid={`monster-${key}`}>
@@ -133,7 +159,7 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
               <div className="font-medium text-slate-100">{a.name}</div>
               <p className="mt-0.5 whitespace-pre-line text-xs leading-relaxed text-muted-foreground">{a.text}</p>
               {(a.hit !== null || a.dmg.length > 0 || a.save || areaSpell(a)) && <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {a.hit !== null && <Button size="sm" className="h-7 px-2 text-xs" data-testid={`monster-hit-${key}-${i}`} onClick={async () => { const x = await aim.roll(a.hit); say(`${a.name} · ${L("attack", "attacco")}${x.note}`, x.r); }}>{L("Hit", "Colpire")} {fmt(a.hit)}</Button>}
+                {a.hit !== null && <Button size="sm" className="h-7 px-2 text-xs" data-testid={`monster-hit-${key}-${i}`} disabled={aim.busy} onClick={() => aim.strike(a.name, a.hit, a.dmg, effectOf(a.text))}>{L("Attack", "Attacca")} {fmt(a.hit)}</Button>}
                 {a.dmg.map(([dice, type], j) => <Button key={j} size="sm" variant="outline" className="h-7 px-2 font-mono text-xs" data-testid={`monster-dmg-${key}-${i}-${j}`} onClick={async () => { const r = await roll3d(dice); say(`${a.name} · ${L("damage", "danni")} ${type}`, r); if (r) setLast({ total: r.total, label: `${a.name} ${type}`, type, fx: effectOf(a.text) }); }}>{dice} {type}</Button>)}
                 {onArea && areaSpell(a) && <Button size="sm" variant="secondary" className="h-7 px-2 text-xs" data-testid={`monster-area-${key}-${i}`} onClick={() => onArea(areaSpell(a))}>{L("Show area", "Mostra area")}</Button>}
                 {a.save && <span className="chip border-violet-400/50 text-violet-200" data-testid={`monster-save-${key}-${i}`}>{L("Save", "TS")} {a.save[0].slice(0, 3)} · CD {a.save[1]}</span>}
@@ -144,15 +170,15 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
   );
 }
 
-export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who, onSave, onCond, grid = 50 }) {
+export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who, onSave, onCond, grid = 50, acOf }) {
   const { L, N } = useL();
   const [mode, setMode] = useState("normal");
   const [last, setLast] = useState(null);
   const d = derive(ch);
   const say = (label, r) => r && update((p) => ({ chat: [...p.chat, makeMsg(`${who || token.name} · ${label}`, "", r)].slice(-200) }));
   const d20 = async (label, bonus) => say(label, await roll3d(`1d20${fmt(bonus)}`, mode));
-  const aim = useAim(token, tokens, grid, mode);
-  const atk = async (label, bonus) => { const x = await aim.roll(bonus); say(label + x.note, x.r); };
+  const aim = useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf });
+
   const attacks = attacksOf(ch, d);
   const psi = psiDice(d.parts[0].level), psiUsed = Math.min(psi.n, ch.extra?.psi_used || 0);
   const rollPsi = async (label, spend) => { const r = await roll3d(`1d${psi.die}`); if (!r) return; say(label, r); if (spend) onSave({ extra: { ...ch.extra, psi_used: psiUsed + 1 } }); };
@@ -166,6 +192,7 @@ export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHi
       </div>
       <Modes mode={mode} setMode={setMode} L={L} pre="char" />
       {aim.ui("char")}
+      <p className="text-[11px] text-muted-foreground">{L("Pick the target, then press Attack: the d20 is rolled against its AC, then the damage (doubled dice on a critical) is rolled and applied.", "Scegli il bersaglio e premi Attacca: tira il d20 contro la sua CA, poi i danni (dadi doppi col critico) e li applica.")}</p>
       <ClassResources ch={ch} d={d} save={onSave} compact />
       <div><div className="eyebrow mb-1">{L("Checks", "Prove")}</div><div className="grid grid-cols-6 gap-1">{ABILITIES.map(([k, en, itn]) => <button key={k} className={cell} data-testid={`char-ability-${k}`} onClick={() => d20(L(en, itn), d.mods[k])}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(d.mods[k])}</div></button>)}</div></div>
       <div><div className="eyebrow mb-1">{L("Saving throws", "Tiri salvezza")}</div><div className="grid grid-cols-6 gap-1">{d.saves.map((sv) => { const [, en, itn] = ABILITIES.find((a) => a[0] === sv.k); return <button key={sv.k} className={`${cell} ${sv.prof ? "border-amber-500/40" : ""}`} data-testid={`char-save-${sv.k}`} onClick={() => d20(`${L("Save", "TS")} ${L(en, itn)}`, sv.bonus)}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(sv.bonus)}</div></button>; })}</div></div>
@@ -185,7 +212,7 @@ export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHi
         <ul className="space-y-2">{attacks.map(({ id: wid, n: wn, props, hit, dmg, type }) => <li key={wid} className="rounded-md border bg-background/50 p-2 text-sm">
           <div className="font-medium text-slate-100">{N(wn)}</div><div className="text-xs text-muted-foreground">{props}</div>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            <Button size="sm" className="h-7 px-2 text-xs" data-testid={`char-hit-${wid}`} onClick={() => atk(`${N(wn)} · ${L("attack", "attacco")}`, hit)}>{L("Hit", "Colpire")} {fmt(hit)}</Button>
+            <Button size="sm" className="h-7 px-2 text-xs" data-testid={`char-hit-${wid}`} disabled={aim.busy} onClick={() => aim.strike(N(wn), hit, [[dmg, type]])}>{L("Attack", "Attacca")} {fmt(hit)}</Button>
             <Button size="sm" variant="outline" className="h-7 px-2 font-mono text-xs" data-testid={`char-dmg-${wid}`} onClick={async () => { const r = await roll3d(dmg); say(`${N(wn)} · ${L("damage", "danni")}`, r); if (r) setLast({ total: r.total, label: N(wn), type }); }}>{dmg} {type}</Button>
           </div></li>)}</ul></div>}
       {known.length > 0 && <div data-testid="char-spells"><div className="eyebrow mb-1.5 text-amber-300/90">{L("Spells (click to aim)", "Incantesimi (clicca per mirare)")}</div>

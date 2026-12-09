@@ -227,6 +227,7 @@ export default function TabletopSession() {
     const text = `${name} · ${t.name}: ${ability ? `${L("save", "TS")} ${L("DC", "CD")} ${dc || 10} → ${sv.auto ? L("auto-fail", "fallisce in automatico") : sv.d + b}${sv.dis ? ` (${L("disadv.", "svant.")})` : ""} ${ok ? "✓" : "✗"} ` : ""}${ok ? L("no effect", "nessun effetto") : N(cn.n)}`;
     return { chat: [...p.chat, makeMsg("DM", text)].slice(-200), ...(ok ? {} : { tokens: p.tokens.map((x) => (x.id === id ? { ...x, conditions: [...new Set([...(x.conditions || []), cond])] } : x)) }) };
   });
+  const acOf = (t) => { if (t.kind === "character") { const c = characters.find((x) => x.id === t.ref); return c ? derive(c).ac : null; } const m = comp.monsters.find((x) => x.key === t.ref), n = m ? parseInt(m.ac, 10) : NaN; return Number.isFinite(n) ? n : null; };
   const onHit = (list) => update((p) => {
     const lines = [], broken = [];
     let tokens = p.tokens.map((t) => {
@@ -296,9 +297,9 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
+            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
               onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}
-            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
+            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet acOf={acOf} grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
             {tab === "map" && <MapPanel s={s} update={update} setHandout={(h) => { setHandout(h); update({ shown_handout: h.id }); }} />}
           </div>

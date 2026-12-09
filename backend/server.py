@@ -734,6 +734,96 @@ def get_object(path: str) -> bytes:
     return resp.content
 
 
+# ---------- identikit (AI face sketch) ----------
+# Fal Universal Key supports queue inference through the Emergent proxy only, not Fal Platform APIs.
+FAL_BASE = STORAGE_BASE.rstrip("/") + "/api/v1/fal"
+IDENTIKIT_STYLE = ("Police identikit composite sketch of one human face, front view, head and shoulders only, hand-drawn graphite pencil on off-white paper, "
+                   "forensic artist style, neutral expression, plain empty background, monochrome, no text, no letters, no frame.")
+
+
+class FalCredits(Exception):
+    pass
+
+
+def fal_generate(endpoint: str, payload: dict) -> bytes:
+    headers = {"Authorization": f"Bearer {os.environ['EMERGENT_LLM_KEY']}", "Content-Type": "application/json"}
+    sub = requests.post(f"{FAL_BASE}/proxy", headers={**headers, "X-Fal-Target-Url": f"https://queue.fal.run/{endpoint}"}, json=payload, timeout=60)
+    if sub.status_code == 402 or "daily_limit" in sub.text:
+        raise FalCredits()
+    sub.raise_for_status()
+    urls = sub.json()
+    for u in (urls["status_url"], urls["response_url"]):
+        if not u.startswith(f"{FAL_BASE}/queue/"):
+            raise RuntimeError("untrusted queue url")
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        try:
+            status = requests.get(urls["status_url"], headers=headers, timeout=30).json()
+        except (requests.ConnectionError, requests.Timeout):
+            time.sleep(2)
+            continue
+        state = (status.get("status") or "").upper()
+        if state in ("COMPLETED", "OK"):
+            result = requests.get(urls["response_url"], headers=headers, timeout=60)
+            result.raise_for_status()
+            images = result.json().get("images") or []
+            if not images:
+                raise RuntimeError("no image returned")
+            return requests.get(images[0]["url"], timeout=60).content
+        if state in ("FAILED", "CANCELLED", "CANCELED", "ERROR"):
+            raise RuntimeError(f"generation {state}")
+        time.sleep(2)
+    raise RuntimeError("timeout")
+
+
+class IdentikitIn(BaseModel):
+    description: str = Field(default="", max_length=1500)
+    sketch: str = Field(default="", max_length=1_500_000, pattern=r"^(data:image/(jpeg|png);base64,[A-Za-z0-9+/=]+)?$")
+
+
+async def run_identikit(tid, user_id: str, body: IdentikitIn):
+    try:
+        face = f" The face: {body.description}." if body.description else ""
+        if body.sketch:
+            prompt = "Redraw this rough drawing as a clean, realistic portrait sketch, keeping the same features and proportions." + face + " " + IDENTIKIT_STYLE
+            data = await asyncio.to_thread(fal_generate, "fal-ai/nano-banana/edit", {"prompt": prompt, "image_urls": [body.sketch], "num_images": 1, "output_format": "jpeg", "aspect_ratio": "4:5"})
+        else:
+            data = await asyncio.to_thread(fal_generate, "fal-ai/nano-banana", {"prompt": IDENTIKIT_STYLE + face, "num_images": 1, "output_format": "jpeg", "aspect_ratio": "4:5"})
+        stored = await asyncio.to_thread(put_object, f"{APP_NAME}/uploads/{uuid.uuid4()}.jpg", data, "image/jpeg")
+        key = secrets.token_urlsafe(18)
+        res = await db.files.insert_one({"key": key, "owner_id": user_id, "storage_path": stored["path"], "original_filename": "identikit.jpg", "content_type": "image/jpeg", "size": len(data), "is_deleted": False, "created_at": now_iso()})
+        await db.identikits.update_one({"_id": tid}, {"$set": {"status": "done", "url": f"/api/files/{res.inserted_id}?k={key}"}})
+    except FalCredits:
+        await db.identikits.update_one({"_id": tid}, {"$set": {"status": "error", "error": "credits"}})
+    except Exception as exc:
+        logger.error("identikit failed: %s", exc)
+        await db.identikits.update_one({"_id": tid}, {"$set": {"status": "error", "error": "failed"}})
+
+
+identikit_tasks: set = set()
+
+
+@api.post("/identikit")
+async def start_identikit(body: IdentikitIn, user: User):
+    if not body.description.strip() and not body.sketch:
+        raise HTTPException(422, "Describe the face or draw it")
+    if await db.identikits.count_documents({"owner_id": user["user_id"], "ts": {"$gt": time.time() - 86400}}) >= 15:
+        raise HTTPException(429, "too_many")
+    res = await db.identikits.insert_one({"owner_id": user["user_id"], "status": "running", "ts": time.time()})
+    task = asyncio.create_task(run_identikit(res.inserted_id, user["user_id"], body))
+    identikit_tasks.add(task)
+    task.add_done_callback(identikit_tasks.discard)
+    return {"id": str(res.inserted_id)}
+
+
+@api.get("/identikit/{tid}")
+async def identikit_status(tid: str, user: User):
+    doc = await db.identikits.find_one({"_id": oid(tid), "owner_id": user["user_id"]})
+    if not doc:
+        raise HTTPException(404, "Not found")
+    return {"status": doc["status"], "url": doc.get("url", ""), "error": doc.get("error", "")}
+
+
 @api.post("/files")
 async def upload_file(user: User, file: UploadFile = File(...)):
     ctype = file.content_type or ""
