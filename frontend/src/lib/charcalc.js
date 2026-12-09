@@ -3,6 +3,7 @@ import { WEAPONS } from "@/data/catalog";
 import { rulesOf } from "@/data/investigator";
 import { ARMOR, EQUIPMENT } from "@/data/catalog";
 import { uid } from "@/lib/api";
+import { martialDie, monkSpeed } from "@/data/features";
 
 export const mod = (s) => Math.floor((s - 10) / 2);
 export const fmt = (n) => (n >= 0 ? `+${n}` : `${n}`);
@@ -94,13 +95,13 @@ export function derive(ch) {
   const skills = R.skills.map(([k, en, it, ab]) => ({ k, n: [en, it], ab, prof: skillSet.has(k), bonus: mods[ab] + (skillSet.has(k) ? pb : 0) }));
   const saves = ABILITIES.map(([k]) => ({ k, prof: !!cls?.saves.includes(k), bonus: mods[k] + (cls?.saves.includes(k) ? pb : 0) }));
   const features = [];
-  if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; for (let l = 1; l <= c.level; l++) (k.features[l] || []).forEach((f) => features.push({ level: l, name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` })); });
-  const sl = spellLimits(ch);
+  if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; for (let l = 1; l <= c.level; l++) (k.features[l] || []).forEach((f) => features.push({ level: l, cls: c.id, key: f, name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` })); });
+  const sl = spellLimits(ch), lvlOf = (id) => parts.find((p) => p.id === id)?.level || 0;
   return {
     cls, sp, bg, lvl, pb, parts, scores, mods, hp, hpAuto, ac,
     train: cls ? [{ id: ch.cls, text: cls.train }, ...parts.slice(1).map((c) => ({ id: c.id, text: MC_TRAIN[c.id]?.[0] || "" })).filter((x) => x.text)] : [], feats, skills, saves, features,
     init: mods.dex + (feats.includes("Alert") ? pb : 0),
-    speed: sp?.speed ?? 9,
+    speed: (sp?.speed ?? 9) + (lvlOf("monk") && !body && !shield ? monkSpeed(lvlOf("monk")) : 0) + (lvlOf("barbarian") >= 5 && body?.category !== "Heavy" ? 3 : 0) + (lvlOf("ranger") >= 6 && body?.category !== "Heavy" ? 3 : 0),
     passive: 10 + skills.find((s) => s.k === "perception").bonus,
     spell: sl && { ...sl, dc: 8 + pb + mods[sl.abil], atk: pb + mods[sl.abil] },
   };
@@ -108,10 +109,14 @@ export function derive(ch) {
 
 // Weapon attacks from the inventory, plus the Metamorph's organic weapons.
 export function attacksOf(ch, d) {
+  const monk = d.parts.find((p) => p.id === "monk")?.level || 0, md = martialDie(monk), best = Math.max(d.mods.str, d.mods.dex);
   const out = (ch.inventory || []).map((i) => WEAPONS.find((w) => w.id === i.name)).filter((w, i, a) => w && a.indexOf(w) === i).map((w) => {
-    const am = w.category.includes("Ranged") ? d.mods.dex : /Finesse/.test(w.properties) ? Math.max(d.mods.str, d.mods.dex) : d.mods.str;
-    return { id: w.id, n: w.n, props: w.properties, hit: am + d.pb, dmg: `${w.damage.split(" ")[0]}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "" };
+    const monkW = monk && (w.category === "Simple Melee" || (w.category === "Martial Melee" && /Light/.test(w.properties)));
+    const am = w.category.includes("Ranged") ? d.mods.dex : monkW || /Finesse/.test(w.properties) ? best : d.mods.str;
+    const dice = w.damage.split(" ")[0], die = dice.match(/^1d(\d+)$/);
+    return { id: w.id, n: w.n, props: w.properties, hit: am + d.pb, dmg: `${monkW && die && Number(die[1]) < md ? `1d${md}` : dice}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "" };
   });
+  if (monk) out.unshift({ id: "Unarmed Strike", n: ["Unarmed Strike", "Colpo Senz'Armi"], props: `Arti marziali d${md} · un colpo extra come azione bonus${monk >= 6 ? " · contundenti o forza" : ""}`, hit: best + d.pb, dmg: `1d${md}${best ? fmt(best) : ""}`, type: "contundenti" });
   if (ch.cls === "psion" && ch.subclass === "Metamorph" && d.parts[0].level >= 3) {
     const m = d.mods.int, mk = (id, itn, die, type, props) => ({ id, n: [id, itn], props, hit: m + d.pb, dmg: `${die}${m ? fmt(m) : ""}`, type });
     out.push(mk("Bone Blade", "Lama d'Osso", "1d8", "perforanti", "Arma organica · Accurata · vantaggio se un alleato è entro 1,5 m dal bersaglio"),

@@ -1,3 +1,4 @@
+import { featureDesc } from "@/data/features";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useList } from "@/lib/api";
@@ -49,7 +50,7 @@ export function buildCompendium(homebrew = [], srd = null) {
     classes: CLASSES.map((c) => it("classes", c.id, c.n, "", `d${c.hd} · ${c.caster ? "Caster" : "Martial"}`,
       [R("Hit die", "Dado vita", `d${c.hd}`), R("Primary ability", "Caratteristica primaria", c.prim.map((a) => ABIL[a])), R("Saving throws", "Tiri salvezza", c.saves.map((a) => ABIL[a])),
         R("Training", "Addestramento", c.train), R("Subclasses", "Sottoclassi", c.subs.join(", ")), R("Starting equipment", "Equipaggiamento iniziale", `${c.equip}, ${c.gold} GP`)],
-      Object.entries(c.features).map(([l, f]) => `${l}. ${f.join(", ")}`).join("\n"))),
+      Object.entries(c.features).map(([l, f]) => `${l}° — ${f.join(", ")}${f.map((x) => (featureDesc(c.id, x) && !["ASI", "Subclass", "Subclass feature", "Epic Boon"].includes(x) ? `\n   • ${x}: ${featureDesc(c.id, x)}` : "")).join("")}`).join("\n\n"))),
     skills: [...SKILLS.map((k) => [k, ""]), ...rulesOf("investigator").skills.filter((k) => !SKILLS.some((x) => x[0] === k[0])).map((k) => [k, "inv"])].map(([[id, en, itn, ab], inv]) => {
       const tip = rulesOf("investigator").skills.find((x) => x[0] === id)?.[4], d = SKILL_DESC[id];
       const only = inv ? "Investigator" : tip ? "" : "D&D 2024";

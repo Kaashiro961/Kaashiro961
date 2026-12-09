@@ -1,4 +1,37 @@
 import { FORBIDDEN, SCHOOL_IT } from "@/data/investigator";
+import { CONDITIONS } from "@/data/catalog";
+
+// Condition ids on a token (legacy tokens may hold translated names).
+export const condsOf = (t) => new Set((t?.conditions || []).map((c) => CONDITIONS.find((x) => x.id === c || x.n.includes(c))?.id || c));
+const ATK_DIS = ["Blinded", "Frightened", "Poisoned", "Prone", "Restrained"], TGT_ADV = ["Blinded", "Paralyzed", "Petrified", "Restrained", "Stunned", "Unconscious"];
+const adjacent = (a, b, g) => { const r = (((a.size || 1) + (b.size || 1)) / 2) * g + 1, c = (t) => [t.x + ((t.size || 1) * g) / 2, t.y + ((t.size || 1) * g) / 2]; const [ax, ay] = c(a), [bx, by] = c(b); return Math.abs(ax - bx) <= r && Math.abs(ay - by) <= r; };
+// Advantage/disadvantage on an attack roll from the conditions of attacker and target; they cancel out.
+export function attackMode(attacker, target, grid, manual = "normal") {
+  const a = condsOf(attacker), t = condsOf(target), adv = [], dis = [];
+  ATK_DIS.forEach((c) => a.has(c) && dis.push([c, attacker.name]));
+  if (a.has("Invisible")) adv.push(["Invisible", attacker.name]);
+  if (target) {
+    TGT_ADV.forEach((c) => t.has(c) && adv.push([c, target.name]));
+    if (t.has("Invisible")) dis.push(["Invisible", target.name]);
+    if (t.has("Prone")) (adjacent(attacker, target, grid) ? adv : dis).push(["Prone", target.name]);
+  }
+  const A = adv.length > 0 || manual === "adv", D = dis.length > 0 || manual === "dis";
+  return { mode: A && D ? "normal" : A ? "adv" : D ? "dis" : "normal", adv, dis, cancel: A && D };
+}
+export function modeNote(m, L, N) {
+  const nm = (id) => N(CONDITIONS.find((c) => c.id === id)?.n || [id, id]), list = (x) => x.map(([c, who]) => `${who} ${nm(c)}`).join(", ");
+  const parts = [m.adv.length && `${L("advantage", "vantaggio")}: ${list(m.adv)}`, m.dis.length && `${L("disadvantage", "svantaggio")}: ${list(m.dis)}`].filter(Boolean);
+  return parts.length ? ` (${parts.join("; ")}${m.cancel ? ` → ${L("they cancel out", "si annullano")}` : ""})` : "";
+}
+// Saving throws: automatic failure on Str/Dex when helpless, disadvantage on Dex when Restrained.
+export function saveMode(token, ab) {
+  const c = condsOf(token), body = ab === "str" || ab === "dex";
+  return { auto: body && ["Paralyzed", "Petrified", "Stunned", "Unconscious"].some((x) => c.has(x)), dis: ab === "dex" && c.has("Restrained") };
+}
+export function rollSave(token, ab, bonus, dc) {
+  const m = saveMode(token, ab), r = () => 1 + Math.floor(Math.random() * 20), d = m.dis ? Math.min(r(), r()) : r();
+  return { d, b: bonus, auto: m.auto, dis: m.dis, ok: !m.auto && d + bonus >= dc };
+}
 
 const num = (v) => Number(String(v).replace(",", "."));
 const texts = (x) => (Array.isArray(x) ? x : [x]).filter(Boolean).join(" ");

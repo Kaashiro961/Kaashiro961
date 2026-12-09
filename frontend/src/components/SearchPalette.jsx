@@ -42,7 +42,7 @@ export function SearchPalette({ cid, open, setOpen }) {
   const results = useMemo(() => {
     const t = q.trim().toLowerCase();
     if (!t) return [];
-    const score = (r) => { const a = r.label.toLowerCase(), b = (r.alt || "").toLowerCase(); return a.startsWith(t) || b.startsWith(t) ? 0 : a.includes(t) || b.includes(t) ? 1 : (r.text || "").toLowerCase().includes(t) || (r.sub || "").toLowerCase().includes(t) ? 2 : 9; };
+    const score = (r) => { const a = r.label.toLowerCase(), b = (r.alt || "").toLowerCase(); return a.startsWith(t) || b.startsWith(t) ? 0 : a.includes(t) || b.includes(t) ? 1 : [].concat(r.text || "").join(" ").toLowerCase().includes(t) || (r.sub || "").toLowerCase().includes(t) ? 2 : 9; };
     return index.map((r) => [score(r), r]).filter(([s]) => s < 9).sort((a, b) => a[0] - b[0]).slice(0, 60).map(([, r]) => r);
   }, [q, index]);
 

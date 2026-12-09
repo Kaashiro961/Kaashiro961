@@ -19,7 +19,7 @@ import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapP
 import { DEFAULT_MAP } from "@/pages/Tabletop";
 import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
 import { audioOn, enableAudio, localVolume, playEffect, playTrack, setAmbience, setLocalVolume, stopAll } from "@/lib/ambience";
-import { addWard, dropConc, holdsConc, isConc, wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
+import { rollSave, addWard, dropConc, holdsConc, isConc, wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
 import { useCompendium } from "@/lib/compendium";
 import { useL } from "@/lib/i18n";
 
@@ -223,8 +223,8 @@ export default function TabletopSession() {
   const onCond = ({ id, ability, dc, cond, name }) => update((p) => {
     const t = p.tokens.find((x) => x.id === id), cn = CONDITIONS.find((c) => c.id === cond);
     if (!t || !cn) return {};
-    const d20 = 1 + Math.floor(Math.random() * 20), b = ability ? saveBonus(t, ability) : 0, ok = !!ability && d20 + b >= (dc || 10);
-    const text = `${name} · ${t.name}: ${ability ? `${L("save", "TS")} ${L("DC", "CD")} ${dc || 10} → ${d20 + b} ${ok ? "✓" : "✗"} ` : ""}${ok ? L("no effect", "nessun effetto") : N(cn.n)}`;
+    const b = ability ? saveBonus(t, ability) : 0, sv = ability ? rollSave(t, ability, b, dc || 10) : { ok: false }, ok = sv.ok;
+    const text = `${name} · ${t.name}: ${ability ? `${L("save", "TS")} ${L("DC", "CD")} ${dc || 10} → ${sv.auto ? L("auto-fail", "fallisce in automatico") : sv.d + b}${sv.dis ? ` (${L("disadv.", "svant.")})` : ""} ${ok ? "✓" : "✗"} ` : ""}${ok ? L("no effect", "nessun effetto") : N(cn.n)}`;
     return { chat: [...p.chat, makeMsg("DM", text)].slice(-200), ...(ok ? {} : { tokens: p.tokens.map((x) => (x.id === id ? { ...x, conditions: [...new Set([...(x.conditions || []), cond])] } : x)) }) };
   });
   const onHit = (list) => update((p) => {
@@ -296,9 +296,9 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
+            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
               onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}
-            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
+            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
             {tab === "map" && <MapPanel s={s} update={update} setHandout={(h) => { setHandout(h); update({ shown_handout: h.id }); }} />}
           </div>

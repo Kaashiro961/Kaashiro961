@@ -20,6 +20,8 @@ import { FORBIDDEN } from "@/data/investigator";
 import { ResistChips, charResist } from "@/components/ResistChips";
 import { CLASS } from "@/data/rules";
 import { Psionics } from "@/components/Psionics";
+import { ClassResources } from "@/components/ClassResources";
+import { featureDesc } from "@/data/features";
 import { Switch } from "@/components/ui/switch";
 import { useL } from "@/lib/i18n";
 
@@ -68,7 +70,7 @@ export default function CharacterSheet() {
         {canEdit && <div className="flex flex-wrap gap-2">
           {gm && people.length > 1 && <select className="sel h-8 w-44" value={ch.owner_id} onChange={(e) => save({ owner_id: e.target.value })} data-testid="sheet-owner" title={L("Player who controls this character", "Giocatore che controlla il personaggio")}>{people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name}</option>)}</select>}
           {ch.level < 20 && d.cls && <Button size="sm" onClick={() => setLeveling(true)} data-testid="sheet-levelup"><ArrowUpCircle className="mr-1 h-4 w-4" />{L("Level up", "Sali di livello")}</Button>}
-          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0 } }); toast.success(L("Long rest: hit points and spell slots restored", "Riposo lungo: punti ferita e slot ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
+          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, res: {} } }); toast.success(L("Long rest: hit points, spell slots and class resources restored", "Riposo lungo: punti ferita, slot e risorse di classe ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
           {d.cls && <Button size="sm" variant="secondary" onClick={() => setResting(true)} data-testid="sheet-short-rest"><Coffee className="mr-1 h-4 w-4" />{L("Short rest", "Riposo breve")}</Button>}
           <Button asChild variant="secondary" size="sm" data-testid="sheet-edit"><Link to="edit"><Pencil className="mr-1 h-4 w-4" />{L("Edit", "Modifica")}</Link></Button>
           <DangerButton testid="sheet-delete" onConfirm={() => m.remove.mutateAsync(id).then(() => nav(`/c/${cid}/characters`))}>{L("Delete", "Elimina")}</DangerButton>
@@ -108,12 +110,16 @@ export default function CharacterSheet() {
           <Box title={L("Resistances and immunities", "Resistenze e immunità")}>
             <ResistChips resist={charResist(ch).resist} immune={charResist(ch).immune} locked={charResist(ch).auto} onChange={canEdit ? (v) => save({ extra: { ...ch.extra, resist: v.resist.filter((k) => !charResist(ch).auto.includes(k)), immune: v.immune.filter((k) => !charResist(ch).auto.includes(k)) } }) : null} />
           </Box>
+          <ClassResources ch={ch} d={d} save={canEdit ? save : null} />
           {ch.cls === "psion" && <Psionics ch={ch} d={d} save={save} canEdit={canEdit} />}
           <Box title={L("Armor, weapon and tool training", "Competenze in armature, armi e strumenti")}>
             <ul className="space-y-1 text-sm" data-testid="sheet-training">{d.train.map((t, i) => <li key={t.id}>{i > 0 && <b className="text-amber-200">+ {N(CLASS[t.id]?.n || [t.id, t.id])}: </b>}<span className="text-muted-foreground">{t.text}</span></li>)}</ul>
           </Box>
           <Box title={L("Class features", "Privilegi di classe")}>
-            <ul className="space-y-1 text-sm">{d.features.map((f, i) => <li key={i} className="flex justify-between gap-2"><span>{f.name === "Subclass" && ch.subclass ? ch.subclass : f.name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></li>)}</ul>
+            <ul className="space-y-1 text-sm" data-testid="sheet-features">{d.features.map((f, i) => { const desc = featureDesc(f.cls, f.key), name = f.name === "Subclass" && ch.subclass ? ch.subclass : f.name; return (
+              <li key={i} data-testid={`feature-${i}`}>{desc ? <details className="group"><summary className="flex cursor-pointer list-none justify-between gap-2 hover:text-amber-200"><span>{name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></summary><p className="mt-1 border-l border-amber-500/40 pl-2 text-xs leading-relaxed text-muted-foreground">{desc}</p></details>
+                : <div className="flex justify-between gap-2"><span>{name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></div>}</li>); })}</ul>
+            <p className="mt-2 text-[11px] text-muted-foreground">{L("Click a feature to read what it does.", "Clicca un privilegio per leggere cosa fa.")}</p>
           </Box>
           <Box title={L("Feats", "Talenti")}>
             <div className="flex flex-wrap gap-1.5">{d.feats.map((f, i) => <button key={i} className="chip normal-case hover:text-amber-300" onClick={() => setDetail(lookup("feats", f))} data-testid={`sheet-feat-${f}`}>{lookup("feats", f) ? N(lookup("feats", f).n) : f}</button>)}{!d.feats.length && <span className="text-sm text-muted-foreground">—</span>}</div>
