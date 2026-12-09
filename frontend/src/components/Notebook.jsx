@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api, fileUrl, uid } from "@/lib/api";
 import { useL } from "@/lib/i18n";
+import { ClueBoard } from "@/components/ClueBoard";
 
 const PARTS = [["who", "Sex and age", "Sesso ed età"], ["shape", "Face shape", "Forma del viso"], ["hair", "Hair", "Capelli"], ["eyes", "Eyes and eyebrows", "Occhi e sopracciglia"], ["nose", "Nose", "Naso"], ["mouth", "Mouth, beard", "Bocca, barba"], ["marks", "Distinguishing marks", "Segni particolari"]];
 
@@ -26,7 +27,7 @@ function SketchPad({ pad, onDraw }) {
 }
 
 // Investigator's notebook: case notes and identikits (hand sketch and/or AI sketch from a description).
-export function Notebook({ ch, save }) {
+export function Notebook({ ch, save, cid }) {
   const { L } = useL();
   const nb = ch.extra?.notebook || {}, notes = nb.notes || [], faces = nb.faces || [];
   const put = (patch) => save({ extra: { ...ch.extra, notebook: { ...nb, ...patch } } });
@@ -48,7 +49,7 @@ export function Notebook({ ch, save }) {
   const generate = async () => {
     setBusy("ai");
     try {
-      const { id } = await api.post("/identikit", { description: desc, sketch: drawn ? pad.current.toDataURL("image/jpeg", 0.85) : "" });
+      const { id } = await api.post("/identikit", { campaign_id: cid || "", description: desc, sketch: drawn ? pad.current.toDataURL("image/jpeg", 0.85) : "" });
       for (let i = 0; i < 80; i++) {
         await new Promise((r) => setTimeout(r, 2500));
         const t = await api.get(`/identikit/${id}`);
@@ -58,6 +59,7 @@ export function Notebook({ ch, save }) {
       throw new Error("timeout");
     } catch (e) {
       const code = e.response?.data?.detail || e.message;
+      if (code === "plan_identikit") return;
       toast.error(code === "credits" ? L("The image credits (Universal Key) are used up for today or need a top-up.", "I crediti immagine (Universal Key) sono finiti per oggi o vanno ricaricati.") : code === "too_many" ? L("Too many identikits today, try again tomorrow.", "Troppi identikit oggi, riprova domani.") : L("The identikit could not be generated.", "Non sono riuscito a generare l'identikit."));
     } finally { setBusy(""); }
   };
@@ -92,6 +94,7 @@ export function Notebook({ ch, save }) {
           <div className="mt-1 flex items-center justify-between gap-1 text-sm"><span className="truncate">{f.name}</span>{save && <button className="text-muted-foreground hover:text-red-400" onClick={() => put({ faces: faces.filter((x) => x.id !== f.id) })} aria-label="delete" data-testid={`identikit-del-${f.id}`}><Trash2 className="h-4 w-4" /></button>}</div>
           {f.desc && <p className="mt-0.5 line-clamp-3 text-[11px] text-muted-foreground">{f.desc}</p>}</li>)}</ul>}
       </div>
+      <ClueBoard nb={nb} put={put} canEdit={!!save} />
     </section>
   );
 }

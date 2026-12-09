@@ -19,7 +19,7 @@ import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapP
 import { DEFAULT_MAP } from "@/pages/Tabletop";
 import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
 import { audioOn, enableAudio, localVolume, playEffect, playTrack, setAmbience, setLocalVolume, stopAll } from "@/lib/ambience";
-import { rollSave, addWard, dropConc, holdsConc, isConc, wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
+import { actsOf, addCond, condMeta, dropCond, rollSave, addWard, dropConc, holdsConc, isConc, wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
 import { useCompendium } from "@/lib/compendium";
 import { useL } from "@/lib/i18n";
 
@@ -94,14 +94,15 @@ export default function TabletopSession() {
       incoming.forEach((p) => { if (!seenPings.current.has(p.id)) { seenPings.current.add(p.id); showPing(p); } });
       if (!master) { if (Date.now() > hold.current) { const next = { ...d, map: { ...DEFAULT_MAP, ...d.map } }; latest.current = next; setS(next); } return; }
       const fresh = (o) => Object.entries(o || {}).filter(([, v]) => v.ts > seen.current);
-      const moves = fresh(d.inbox?.moves), chats = fresh(d.inbox?.chat).map(([, v]) => v).sort((a, b) => a.ts - b.ts), areas = fresh(d.inbox?.areas).map(([, v]) => v), wards = fresh(d.inbox?.wards).map(([, v]) => v);
+      const moves = fresh(d.inbox?.moves), chats = fresh(d.inbox?.chat).map(([, v]) => v).sort((a, b) => a.ts - b.ts), areas = fresh(d.inbox?.areas).map(([, v]) => v), wards = fresh(d.inbox?.wards).map(([, v]) => v), acts = fresh(d.inbox?.acts);
       const end = d.inbox?.endturn?.key === turnKey(latest.current);
-      if (!moves.length && !chats.length && !areas.length && !wards.length && !end) return;
-      seen.current = Math.max(seen.current, ...moves.map(([, v]) => v.ts), ...chats.map((v) => v.ts), ...areas.map((v) => v.ts), ...wards.map((v) => v.ts));
+      if (!moves.length && !chats.length && !areas.length && !wards.length && !acts.length && !end) return;
+      seen.current = Math.max(seen.current, ...moves.map(([, v]) => v.ts), ...chats.map((v) => v.ts), ...areas.map((v) => v.ts), ...wards.map((v) => v.ts), ...acts.map(([, v]) => v.ts));
       update((p) => {
         const key = turnKey(p), moved = p.moved?.key === key ? { ...p.moved } : { key };
         moves.forEach(([id, mv]) => { if (mv.key === key) moved[id] = Math.max(moved[id] || 0, mv.used || 0); });
-        return { inbox_seen: seen.current, moved, tokens: wards.reduce((ts, w) => addWard(ts, w.token_id, { id: w.id, spell: w.spell, by: w.by, types: w.types, conc: w.conc, until: w.until }), p.tokens.map((t) => { const mv = moves.find(([id]) => id === t.id); return mv ? { ...t, x: mv[1].x, y: mv[1].y } : t; })),
+        const done = actsOf(p), turnActs = { ...done }; acts.forEach(([kind, a]) => { if (a.key === key) turnActs[kind] = a.used; });
+        return { inbox_seen: seen.current, moved, acts: turnActs, tokens: wards.reduce((ts, w) => addWard(ts, w.token_id, { id: w.id, spell: w.spell, by: w.by, types: w.types, conc: w.conc, until: w.until }), p.tokens.map((t) => { const mv = moves.find(([id]) => id === t.id); return mv ? { ...t, x: mv[1].x, y: mv[1].y } : t; })),
           chat: [...p.chat, ...chats.filter((c) => !p.chat.some((x) => x.id === c.id))].slice(-200),
           areas: [...p.areas, ...areas.filter((a) => !p.areas.some((x) => x.id === a.id)).map(({ ts, by, ...a }) => a)], ...(end ? nextTurn(p) : {}) };
       });
@@ -162,6 +163,26 @@ export default function TabletopSession() {
   }, [tokensNow, characters, master, update, qc]);
   useEffect(() => () => { if (timer.current) flush(); qc.invalidateQueries({ queryKey: ["sessions", "list"] }); }, [flush, qc]);
 
+  const turnNow = s ? turnKey(s) : "", lastTurn = useRef(null);
+  useEffect(() => {
+    const cur = latest.current;
+    if (!master || !cur) return;
+    const prev = lastTurn.current, fight = cur.initiative.length > 0;
+    lastTurn.current = { key: turnKey(cur), active: fight ? activeToken(cur) : "" };
+    if (!prev || prev.key === lastTurn.current.key) return;
+    const nameOf = (c) => N(CONDITIONS.find((x) => x.id === c)?.n || [c, c]), lines = [], drop = [];
+    const bonus = (t, ab) => { if (t.kind === "character") { const ch = characters.find((c) => c.id === t.ref); return ch ? derive(ch).saves.find((x) => x.k === ab)?.bonus || 0 : 0; } const m = comp.monsters.find((x) => x.key === t.ref); return m ? mod(m.abilities[["str", "dex", "con", "int", "wis", "cha"].indexOf(ab)]) : 0; };
+    cur.tokens.forEach((t) => Object.entries(t.cond_meta || {}).forEach(([c, m]) => {
+      if (!(t.conditions || []).some((x) => x === c || CONDITIONS.find((k) => k.id === c)?.n.includes(x))) return;
+      if (m.until && (!fight || cur.round >= m.until)) { drop.push([t.id, c]); lines.push(`${t.name}: ${nameOf(c)} ${L("ends", "termina")}`); return; }
+      if (m.ab && fight && t.id === prev.active) {
+        const sv = rollSave(dropCond(t, c), m.ab, bonus(t, m.ab), m.dc || 10);
+        lines.push(`${t.name}: ${L("end-of-turn save", "TS di fine turno")} ${L("DC", "CD")} ${m.dc || 10} → ${sv.auto ? L("auto-fail", "fallisce in automatico") : sv.d + sv.b} ${sv.ok ? `✓ ${nameOf(c)} ${L("ends", "termina")}` : `✗ ${L("still", "resta")} ${nameOf(c)}`}`);
+        if (sv.ok) drop.push([t.id, c]);
+      }
+    }));
+    if (lines.length) update((p) => ({ tokens: p.tokens.map((t) => drop.filter(([id]) => id === t.id).reduce((x, [, c]) => dropCond(x, c), t)), chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) }));
+  }, [master, turnNow]); // eslint-disable-line react-hooks/exhaustive-deps
   const wardRound = s?.round, fightingNow = !!s?.initiative?.length;
   useEffect(() => {
     const cur = latest.current;
@@ -191,8 +212,12 @@ export default function TabletopSession() {
     if (player && used > tokenSpeed(t) + 1e-6) return L("Not enough movement left this turn", "Movimento insufficiente per questo turno");
     return t.id === active ? { moved: { ...(s.moved?.key === key ? s.moved : { key }), [t.id]: used } } : null;
   };
+  const acts = actsOf(s), canAct = master || ownsActive;
+  const setAct = (kind, used) => { if (!fighting || !canAct) return; if (master) update((p) => ({ acts: { ...actsOf(p), [kind]: used } })); else { const next = { ...latest.current, acts: { ...actsOf(latest.current), [kind]: used } }; hold.current = Date.now() + 2500; latest.current = next; setS(next); api.post(`/sessions/${sid}/act`, { kind, used }).catch(() => {}); } };
+  const onAct = (tokenId, kind) => tokenId === active && setAct(kind, true);
   const endTurn = () => (master ? update(nextTurn) : api.post(`/sessions/${sid}/endturn`).then(() => toast.success(L("Turn ended", "Turno terminato")), () => toast.error(L("It is not your turn", "Non è il tuo turno"))));
   const confirmCast = async (geo, slot, law) => {
+    onAct(cast.tokenId, /bonus/i.test(cast.spell.cast || "") ? "bonus" : /react/i.test(cast.spell.cast || "") ? "reaction" : "action");
     const { spell, ch } = cast, who = ch?.name || s.tokens.find((t) => t.id === cast.tokenId)?.name || me?.name || "DM";
     if (slot && ch) {
       const used = ch.extra?.slots_used || {};
@@ -220,12 +245,12 @@ export default function TabletopSession() {
     const m = comp.monsters.find((x) => x.key === t.ref);
     return m ? mod(m.abilities[["str", "dex", "con", "int", "wis", "cha"].indexOf(ab)]) : 0;
   };
-  const onCond = ({ id, ability, dc, cond, name }) => update((p) => {
+  const onCond = ({ id, ability, dc, cond, name, rounds, repeat }) => update((p) => {
     const t = p.tokens.find((x) => x.id === id), cn = CONDITIONS.find((c) => c.id === cond);
     if (!t || !cn) return {};
     const b = ability ? saveBonus(t, ability) : 0, sv = ability ? rollSave(t, ability, b, dc || 10) : { ok: false }, ok = sv.ok;
     const text = `${name} · ${t.name}: ${ability ? `${L("save", "TS")} ${L("DC", "CD")} ${dc || 10} → ${sv.auto ? L("auto-fail", "fallisce in automatico") : sv.d + b}${sv.dis ? ` (${L("disadv.", "svant.")})` : ""} ${ok ? "✓" : "✗"} ` : ""}${ok ? L("no effect", "nessun effetto") : N(cn.n)}`;
-    return { chat: [...p.chat, makeMsg("DM", text)].slice(-200), ...(ok ? {} : { tokens: p.tokens.map((x) => (x.id === id ? { ...x, conditions: [...new Set([...(x.conditions || []), cond])] } : x)) }) };
+    return { chat: [...p.chat, makeMsg("DM", text)].slice(-200), ...(ok ? {} : { tokens: p.tokens.map((x) => (x.id === id ? addCond(x, cond, condMeta(p, { ability, dc }, rounds || 0, !!repeat && !!ability)) : x)) }) };
   });
   const acOf = (t) => { if (t.kind === "character") { const c = characters.find((x) => x.id === t.ref); return c ? derive(c).ac : null; } const m = comp.monsters.find((x) => x.key === t.ref), n = m ? parseInt(m.ac, 10) : NaN; return Number.isFinite(n) ? n : null; };
   const onHit = (list) => update((p) => {
@@ -264,7 +289,7 @@ export default function TabletopSession() {
             <select className="sel h-8 w-32" value={opts.fogMode} onChange={(e) => setOpts({ ...opts, fogMode: e.target.value })} data-testid="fog-mode">{[["", L("Auto", "Automatico")], ["cover", L("Cover", "Copri")], ["reveal", L("Reveal", "Scopri")]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
             <select className="sel h-8 w-28" value={opts.brush} onChange={(e) => setOpts({ ...opts, brush: Number(e.target.value) })} data-testid="fog-brush" title={L("Brush", "Pennello")}>{[1, 3, 5, 9].map((n) => <option key={n} value={n}>{n}×{n}</option>)}</select></>}
           {master && <Button size="sm" variant={gm ? "secondary" : "default"} onClick={() => setGm(!gm)} data-testid="vtt-view-toggle"><Eye className="mr-1 h-4 w-4" />{gm ? L("DM view", "Vista DM") : L("Player view", "Vista giocatori")}</Button>}
-          <Button size="sm" variant={call.on ? "default" : "outline"} onClick={() => (call.on ? call.leave() : call.join())} data-testid="call-toggle" title={L("Webcam and microphone", "Webcam e microfono")}><Video className="mr-1 h-4 w-4" />{call.on ? L("In call", "In chiamata") : L("Call", "Chiamata")}</Button>
+          <Button size="sm" variant={call.on ? "default" : "outline"} onClick={() => (call.on ? call.leave() : camp?.pro === false ? toast.error(L("Webcam and microphone are part of the master's Pro plan.", "Webcam e microfono sono del piano Pro del master."), { action: master ? { label: L("See plans", "Vedi i piani"), onClick: () => window.location.assign("/plan") } : undefined }) : call.join())} data-testid="call-toggle" title={L("Webcam and microphone", "Webcam e microfono")}><Video className="mr-1 h-4 w-4" />{call.on ? L("In call", "In chiamata") : L("Call", "Chiamata")}</Button>
           <button onClick={toggleSound} data-testid="sound-toggle" title={sound ? L("Mute the scene sounds", "Silenzia i suoni della scena") : L("Turn the scene sounds on", "Attiva i suoni della scena")} className={`rounded-full border p-1.5 transition-colors hover:border-amber-500/50 ${sound ? "text-amber-300" : (audio?.amb?.length || audio?.track) ? "animate-pulse text-red-300" : "text-muted-foreground"}`}>{sound ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}</button>
           {sound && <input type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => { const v = Number(e.target.value); setVol(v); setLocalVolume(v); }} className="w-16 accent-amber-500" data-testid="sound-volume" title={L("My volume", "Il mio volume")} />}
           <DiceStyle /><LangSwitch />
@@ -287,6 +312,7 @@ export default function TabletopSession() {
           {fighting && <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full border border-amber-400/50 bg-card/95 px-4 py-1.5 text-sm shadow-lg" data-testid="turn-banner">
             <span>{L("Turn", "Turno")}: <b className="text-amber-200" data-testid="turn-name">{activeTok?.name || "—"}</b></span>
             {turns && activeTok && <span className="font-mono text-xs text-muted-foreground" data-testid="turn-move">{L("Movement", "Movimento")} {(movedOf(s, active) * 1.5).toFixed(1)}/{(tokenSpeed(activeTok) * 1.5).toFixed(1)} m</span>}
+            <span className="flex items-center gap-1" data-testid="turn-acts">{[["action", L("Action", "Azione")], ["bonus", L("Bonus action", "Azione bonus")], ["reaction", L("Reaction", "Reazione")]].map(([k, l]) => <button key={k} disabled={!canAct} onClick={() => setAct(k, !acts[k])} data-testid={`turn-act-${k}`} data-used={acts[k] ? "yes" : "no"} title={acts[k] ? L("Used: click to restore", "Usata: clicca per ripristinarla") : L("Available: click to mark as used", "Disponibile: clicca per segnarla usata")} className={`rounded-full border px-2 py-0.5 text-xs transition-colors ${acts[k] ? "border-slate-700 text-slate-500 line-through" : "border-emerald-400/60 bg-emerald-500/10 text-emerald-200"}`}>{l}</button>)}</span>
             {(master || (turns && ownsActive)) && <Button size="sm" className="h-7" onClick={endTurn} data-testid="turn-end">{L("End turn", "Fine turno")}</Button>}
           </div>}
           <div className="pointer-events-none absolute left-3 top-3 rounded bg-card/80 px-2 py-1 text-[11px] text-muted-foreground">{L("Middle-click or double-click to ping: everyone sees it", "Clic con la rotellina o doppio clic per segnalare: lo vedono tutti")}</div>
@@ -297,9 +323,9 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
+            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
               onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}
-            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet acOf={acOf} grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
+            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet onAct={onAct} acOf={acOf} grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
             {tab === "map" && <MapPanel s={s} update={update} setHandout={(h) => { setHandout(h); update({ shown_handout: h.id }); }} />}
           </div>

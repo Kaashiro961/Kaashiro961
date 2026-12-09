@@ -10,6 +10,21 @@ http.interceptors.request.use(async (cfg) => {
   return cfg;
 });
 
+const PLAN_MSG = {
+  plan_campaigns: "Il piano gratuito include 1 campagna come master. Passa a Pro per crearne altre.",
+  plan_players: "Questa campagna ha già 4 giocatori: il master deve passare a Pro per invitarne altri.",
+  plan_call: "Webcam e microfono sono del piano Pro del master.",
+  plan_identikit: "L'identikit con l'IA è del piano Pro del master.",
+};
+http.interceptors.response.use((r) => r, async (err) => {
+  const code = err.response?.status === 402 ? err.response.data?.detail : "";
+  if (PLAN_MSG[code]) {
+    const { toast } = await import("sonner");
+    toast.error(PLAN_MSG[code], { id: code, duration: 8000, action: { label: "Vedi i piani", onClick: () => window.location.assign("/plan") } });
+  }
+  return Promise.reject(err);
+});
+
 export const api = {
   get: (p) => http.get(p).then((r) => r.data),
   post: (p, b) => http.post(p, b).then((r) => r.data),

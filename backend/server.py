@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import requests
+import stripe
 from bson import ObjectId
 from bson.errors import InvalidId
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
@@ -155,6 +156,7 @@ class Session(Scoped):
     vision: Literal["off", "live", "explored"] = "off"
     turn_mode: bool = False
     moved: dict[str, Any] = {}
+    acts: dict[str, Any] = {}
     audio: dict[str, Any] = {}
     initiative: list[dict[str, Any]] = []
     turn: int = 0
@@ -212,7 +214,25 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
         owners = {e.strip().lower() for e in os.environ.get("OWNER_EMAIL", "").split(",") if e.strip()}
         if owners & set(prof["emails"]):
             await db.campaigns.update_many({"owner_id": {"$in": [None, ""]}}, {"$set": {"owner_id": uid, "owner_email": email}})
-    return {"user_id": uid, "email": doc.get("email", ""), "name": doc.get("name", "")}
+    forever = doc.get("email", "").lower() in owner_emails()
+    until = doc.get("pro_until") or 0
+    return {"user_id": uid, "email": doc.get("email", ""), "name": doc.get("name", ""), "pro": forever or until > time.time(), "pro_forever": forever,
+            "pro_until": until, "pro_cancelled": bool(doc.get("pro_cancelled"))}
+
+
+def owner_emails() -> set:
+    return {e.strip().lower() for e in os.environ.get("OWNER_EMAIL", "").split(",") if e.strip()}
+
+
+FREE_CAMPAIGNS, FREE_PLAYERS = 1, 4
+
+
+async def owner_is_pro(camp: dict) -> bool:
+    """Plan limits follow the master (owner) of the campaign."""
+    if (camp.get("owner_email") or "").lower() in owner_emails():
+        return True
+    doc = await db.users.find_one({"user_id": camp.get("owner_id")}) or {}
+    return doc.get("email", "").lower() in owner_emails() or (doc.get("pro_until") or 0) > time.time()
 
 
 User = Annotated[dict, Depends(current_user)]
@@ -277,6 +297,8 @@ async def list_campaigns(user: User):
 
 @api.post("/campaigns")
 async def create_campaign(body: CampaignIn, user: User):
+    if not user["pro"] and await db.campaigns.count_documents({"owner_id": user["user_id"], **LIVE}) >= FREE_CAMPAIGNS:
+        raise HTTPException(402, "plan_campaigns")
     doc = {"name": body.name, "description": body.description, "setting": body.setting, "image": body.image, "created_at": now_iso(),
            "owner_id": user["user_id"], "owner_email": user["email"], "owner_name": user["name"], "members": [],
            "invite_code": secrets.token_urlsafe(16), "player_sections": ["characters", "tabletop"], "ruleset": body.ruleset or "dnd2024"}
@@ -292,7 +314,7 @@ async def get_campaign(cid: str, user: User):
     if ctx["role"] == "master" and not camp.get("invite_code"):
         camp["invite_code"] = secrets.token_urlsafe(16)
         await db.campaigns.update_one({"_id": camp["_id"]}, {"$set": {"invite_code": camp["invite_code"], "owner_name": user["name"]}})
-    return campaign_out(camp, ctx)
+    return {**campaign_out(camp, ctx), "pro": await owner_is_pro(camp)}
 
 
 @api.put("/campaigns/{cid}")
@@ -352,6 +374,8 @@ async def invite_join(code: str, user: User):
     camp = await invite_campaign(code)
     uid = user["user_id"]
     if camp.get("owner_id") != uid:
+        if len(camp.get("members", [])) >= FREE_PLAYERS and not await owner_is_pro(camp):
+            raise HTTPException(402, "plan_players")
         await db.campaigns.update_one({"_id": camp["_id"], "members.user_id": {"$ne": uid}},
                                       {"$push": {"members": {"user_id": uid, "name": user["name"], "email": user["email"], "joined_at": now_iso()}}})
     return {"id": str(camp["_id"])}
@@ -377,6 +401,12 @@ def with_inbox(out: dict) -> dict:
         ward = {k: w.get(k) for k in ("id", "spell", "by", "types", "conc", "until")}
         out["tokens"] = [{**t, "wards": [*(t.get("wards") or []), ward]} if t.get("id") == w["token_id"] and all(x.get("id") != w["id"] for x in t.get("wards") or []) else t for t in out["tokens"]]
     key = turn_key(out)
+    acts = out.get("acts") or {}
+    acts = {**acts} if acts.get("key") == key else {"key": key}
+    for kind, a in (inbox.get("acts") or {}).items():
+        if a.get("key") == key:
+            acts[kind] = a["used"]
+    out["acts"] = acts
     moved = out.get("moved") or {}
     moved = {**moved} if moved.get("key") == key else {"key": key}
     for tid, mv in moves.items():
@@ -661,10 +691,26 @@ async def end_turn(sid: str, user: User):
     return {"ok": True}
 
 
+class ActIn(BaseModel):
+    kind: Literal["action", "bonus", "reaction"]
+    used: bool
+
+
+@api.post("/sessions/{sid}/act")
+async def turn_act(sid: str, body: ActIn, user: User):
+    doc, ctx = await load("sessions", sid, user)
+    if not doc.get("initiative") or not await owns_token(doc, active_token(doc), ctx):
+        raise HTTPException(403, "Not your turn")
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.acts.{body.kind}": {"key": turn_key(doc), "used": body.used, "ts": time.time() * 1000}}})
+    return {"ok": True}
+
+
 @api.post("/sessions/{sid}/rtc")
 async def rtc(sid: str, body: RtcIn, user: User):
     """Presence + signalling mailbox for the browser-to-browser call."""
-    await load("sessions", sid, user)
+    _, ctx = await load("sessions", sid, user)
+    if not body.leave and not await owner_is_pro(ctx["camp"]):
+        raise HTTPException(402, "plan_call")
     me, now = user["user_id"], datetime.now(timezone.utc)
     if body.leave:
         await db.rtc_peers.update_one({"sid": sid, "uid": me}, {"$set": {"ts": 0, "at": now}})
@@ -779,6 +825,7 @@ def fal_generate(endpoint: str, payload: dict) -> bytes:
 class IdentikitIn(BaseModel):
     description: str = Field(default="", max_length=1500)
     sketch: str = Field(default="", max_length=1_500_000, pattern=r"^(data:image/(jpeg|png);base64,[A-Za-z0-9+/=]+)?$")
+    campaign_id: str = ""
 
 
 async def run_identikit(tid, user_id: str, body: IdentikitIn):
@@ -807,6 +854,8 @@ identikit_tasks: set = set()
 async def start_identikit(body: IdentikitIn, user: User):
     if not body.description.strip() and not body.sketch:
         raise HTTPException(422, "Describe the face or draw it")
+    if not user["pro"] and not (body.campaign_id and await owner_is_pro((await access(body.campaign_id, user))["camp"])):
+        raise HTTPException(402, "plan_identikit")
     if await db.identikits.count_documents({"owner_id": user["user_id"], "ts": {"$gt": time.time() - 86400}}) >= 15:
         raise HTTPException(429, "too_many")
     res = await db.identikits.insert_one({"owner_id": user["user_id"], "status": "running", "ts": time.time()})
@@ -858,6 +907,98 @@ async def download_file(fid: str, k: str = ""):
         logger.error("download failed: %s", exc)
         raise HTTPException(502, "Storage unavailable")
     return Response(content=data, media_type=record["content_type"], headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+# ---------- plans & payments (Stripe) ----------
+stripe.api_key = os.environ.get("STRIPE_SECRET_KEY") or "sk_test_emergent"
+PLANS = {"pro_monthly": 31, "pro_yearly": 366}
+
+
+class CheckoutIn(BaseModel):
+    lookup_key: Literal["pro_monthly", "pro_yearly"]
+    origin_url: str = Field(pattern=r"^https?://[^/\s]+$", max_length=200)
+
+
+def _create_checkout(body: CheckoutIn, user: dict):
+    prices = stripe.Price.list(lookup_keys=[body.lookup_key], active=True, limit=1).data
+    if not prices:
+        raise HTTPException(500, "Price not found")
+    kwargs = dict(line_items=[{"price": prices[0].id, "quantity": 1}], mode="subscription", customer_email=user["email"] or None,
+                  success_url=f"{body.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}", cancel_url=f"{body.origin_url}/payment/cancel",
+                  metadata={"user_id": user["user_id"], "lookup_key": body.lookup_key})
+    try:
+        session = stripe.checkout.Session.create(**kwargs, managed_payments={"enabled": True})
+    except stripe.error.InvalidRequestError as e:
+        msg = (e.user_message or str(e)).lower()
+        if "managed" not in msg and "ineligible" not in msg:
+            raise
+        session = stripe.checkout.Session.create(**kwargs, automatic_tax={"enabled": True}, billing_address_collection="required")
+    return session, prices[0]
+
+
+@api.post("/payments/checkout")
+async def create_checkout(body: CheckoutIn, user: User):
+    if user["pro_forever"]:
+        raise HTTPException(400, "Already Pro")
+    session, price = await asyncio.to_thread(_create_checkout, body, user)
+    await db.payment_transactions.insert_one({"session_id": session.id, "user_id": user["user_id"], "lookup_key": body.lookup_key, "amount": float(price.unit_amount or 0) / 100,
+                                              "currency": price.currency, "status": "initiated", "payment_status": "pending", "created_at": now_iso(), "updated_at": now_iso()})
+    return {"checkout_url": session.url, "session_id": session.id}
+
+
+async def mark_paid(session_id: str, subscription: str | None):
+    """Idempotent: the first caller (webhook or status poll) flips the record and grants Pro."""
+    res = await db.payment_transactions.find_one_and_update({"session_id": session_id, "payment_status": {"$ne": "paid"}},
+                                                            {"$set": {"status": "completed", "payment_status": "paid", "stripe_subscription_id": subscription, "updated_at": now_iso()}})
+    if not res:
+        return
+    u = await db.users.find_one({"user_id": res["user_id"]}) or {}
+    until = max(time.time(), u.get("pro_until") or 0) + PLANS[res["lookup_key"]] * 86400
+    await db.users.update_one({"user_id": res["user_id"]}, {"$set": {"pro_until": until, "pro_plan": res["lookup_key"], "stripe_subscription_id": subscription, "pro_cancelled": False}})
+
+
+@api.get("/payments/status/{session_id}")
+async def payment_status(session_id: str):
+    record = await db.payment_transactions.find_one({"session_id": session_id})
+    if not record:
+        raise HTTPException(404, "Transaction not found")
+    if record.get("payment_status") != "paid":
+        with suppress(stripe.error.StripeError):
+            s = await asyncio.to_thread(stripe.checkout.Session.retrieve, session_id)
+            if s.payment_status == "paid" or s.status == "complete":
+                await mark_paid(session_id, s.subscription)
+                record = await db.payment_transactions.find_one({"session_id": session_id})
+    return {"session_id": record["session_id"], "status": record["status"], "payment_status": record["payment_status"]}
+
+
+@api.post("/payments/cancel")
+async def cancel_subscription(user: User):
+    u = await db.users.find_one({"user_id": user["user_id"]}) or {}
+    if not u.get("stripe_subscription_id"):
+        raise HTTPException(404, "No subscription")
+    await asyncio.to_thread(stripe.Subscription.modify, u["stripe_subscription_id"], cancel_at_period_end=True)
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"pro_cancelled": True}})
+    return {"ok": True}
+
+
+@api.post("/stripe/webhook")
+async def stripe_webhook(request: Request):
+    payload = await request.body()
+    try:
+        event = stripe.Webhook.construct_event(payload, request.headers.get("stripe-signature", ""), os.environ.get("STRIPE_WEBHOOK_SECRET", ""))
+    except (ValueError, stripe.error.SignatureVerificationError):
+        raise HTTPException(400, "Invalid signature")
+    obj, kind = event["data"]["object"], event["type"]
+    if kind == "checkout.session.completed" and obj.get("payment_status") in ("paid", "no_payment_required"):
+        await mark_paid(obj["id"], obj.get("subscription"))
+    elif kind == "checkout.session.expired":
+        await db.payment_transactions.update_one({"session_id": obj["id"], "payment_status": {"$ne": "paid"}}, {"$set": {"status": "expired", "payment_status": "expired", "updated_at": now_iso()}})
+    elif kind == "invoice.paid" and obj.get("billing_reason") == "subscription_cycle":
+        sub = obj.get("subscription") or ((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription")
+        ends = [ln.get("period", {}).get("end") or 0 for ln in (obj.get("lines") or {}).get("data", [])]
+        if sub and ends:
+            await db.users.update_one({"stripe_subscription_id": sub}, {"$set": {"pro_until": max(ends) + 2 * 86400}})
+    return {"status": "ok"}
 
 
 app.include_router(api)

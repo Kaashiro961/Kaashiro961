@@ -16,6 +16,7 @@ import { RULESETS } from "@/data/investigator";
 export default function Campaigns() {
   const { L } = useL();
   const qc = useQueryClient();
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
   const [form, setForm] = useState(null);
   const { data: list = [], isLoading } = useQuery({ queryKey: ["campaigns", "all"], queryFn: () => api.get("/campaigns") });
   const done = () => { qc.invalidateQueries({ queryKey: ["campaigns"] }); setForm(null); };
@@ -32,7 +33,7 @@ export default function Campaigns() {
           <div className="medal"><Swords className="h-5 w-5" /></div>
           <span className="font-display text-xl tracking-wide text-amber-100" data-testid="app-name">Grimvault</span>
         </div>
-        <div className="flex items-center gap-3"><LangSwitch /><UserButton /></div>
+        <div className="flex items-center gap-3"><Link to="/plan" className="chip normal-case hover:text-amber-300" data-testid="plan-link">{me?.pro ? "Pro" : L("Free plan · go Pro", "Piano gratuito · passa a Pro")}</Link><LangSwitch /><UserButton /></div>
       </header>
       <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
         <div>

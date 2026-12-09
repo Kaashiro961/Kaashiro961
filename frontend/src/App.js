@@ -1,3 +1,4 @@
+import Plan from "@/pages/Plan";
 import { useState } from "react";
 import "@/App.css";
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -159,6 +160,7 @@ export default function App() {
           <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
           <Route path="/join/:code" element={<JoinGate />} />
           <Route path="/" element={<Protected><Campaigns /></Protected>} />
+          {["/plan", "/payment/success", "/payment/cancel"].map((p) => <Route key={p} path={p} element={<Protected><Plan /></Protected>} />)}
           <Route path="/c/:cid" element={<Protected><CampaignLayout /></Protected>}>
             <Route index element={<Overview />} />
             <Route path="characters" element={<Characters />} />

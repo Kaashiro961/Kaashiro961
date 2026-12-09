@@ -116,6 +116,12 @@ export function visionCells(s) {
 }
 export const turnKey = (s) => `${s.round}:${s.turn}`;
 export const activeToken = (s) => { const o = [...s.initiative].sort((a, b) => b.init - a.init); return o.length ? o[s.turn % o.length].tokenId : ""; };
+export const actsOf = (s) => (s.acts?.key === turnKey(s) ? s.acts : { key: turnKey(s) });
+// Conditions with a duration: token.cond_meta[cond] = { until: round | null, ab, dc }.
+const sameCond = (c, id) => c === id || CONDITIONS.find((x) => x.id === id)?.n.includes(c);
+export const addCond = (t, cond, meta) => ({ ...t, conditions: [...(t.conditions || []).filter((c) => !sameCond(c, cond)), cond], cond_meta: { ...(t.cond_meta || {}), [cond]: meta || {} } });
+export const dropCond = (t, cond) => { const m = { ...(t.cond_meta || {}) }; delete m[cond]; return { ...t, conditions: (t.conditions || []).filter((c) => !sameCond(c, cond)), cond_meta: m }; };
+export const condMeta = (s, fx, rounds, repeat) => ({ until: rounds > 0 && s.initiative.length ? s.round + Number(rounds) : null, ab: repeat ? fx.ability || "" : "", dc: fx.dc || 10 });
 export const movedOf = (s, id) => (s.moved?.key === turnKey(s) ? s.moved[id] || 0 : 0);
 
 // Where the spell would land: origin = caster, point = aimed spot (map pixels).
