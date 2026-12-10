@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/common";
 import { derive } from "@/lib/charcalc";
-import { castGeometry, castLaw, slotOptions, spellArea, spellRange, wardOf } from "@/lib/cast";
+import { castGeometry, castLaw, hmFree, isMark, slotOptions, spellArea, spellRange, wardOf } from "@/lib/cast";
 import { DMG_TYPES } from "@/components/ResistChips";
 import { useL } from "@/lib/i18n";
 
@@ -17,6 +17,7 @@ export function CastPicker({ open, onClose, s, characters, spells, casters, toke
   const ch = token?.kind === "character" ? characters.find((c) => c.id === token.ref) : !token ? fallback || null : null;
   const list = useMemo(() => {
     const known = ch ? new Set([...(ch.cantrips || []), ...(ch.spells || [])]) : null;
+    if (known && derive(ch).parts.some((p) => p.id === "ranger")) { const hm = spells.find(isMark); if (hm) known.add(hm.id); }
     const t = q.trim().toLowerCase();
     return spells.filter((x) => (!known || known.has(x.id)) && (!t || x.n.some((n) => n.toLowerCase().includes(t)))).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))).slice(0, 150);
   }, [ch, spells, q, N]);
@@ -43,7 +44,8 @@ export function CastBar({ s, cast, setCast, onConfirm, onChange, canSpend }) {
   const geo = castGeometry(s, cast, cast.pin);
   const range = spellRange(cast.spell), a = spellArea(cast.spell);
   const d = cast.ch ? derive(cast.ch) : null;
-  const options = canSpend && cast.ch ? slotOptions(cast.spell, d, cast.ch.extra?.slots_used || {}, L) : [];
+  const rl = d?.parts.find((p) => p.id === "ranger")?.level || 0, freeLeft = isMark(cast.spell) && cast.ch ? hmFree(rl) - (cast.ch.extra?.hm_used || 0) : 0;
+  const options = [...(canSpend && freeLeft > 0 ? [["free", `${L("Free use (Favored Enemy)", "Uso gratuito (Nemico Prescelto)")} ${freeLeft}/${hmFree(rl)}`]] : []), ...(canSpend && cast.ch ? slotOptions(cast.spell, d, cast.ch.extra?.slots_used || {}, L) : [])];
   const law = castLaw(cast.ch, cast.spell, L);
   const noSlot = canSpend && cast.ch && cast.spell.level > 0 && !options.length;
   const waiting = geo.needsPoint && !cast.pin;
@@ -66,7 +68,7 @@ export function CastBar({ s, cast, setCast, onConfirm, onChange, canSpend }) {
         </div>
       </div>}
       {noSlot && <p className="text-xs text-red-300" data-testid="cast-bar-noslot">{L("No spell slots left for this level.", "Nessuno slot disponibile per questo livello.")}</p>}
-      <p className="text-xs text-muted-foreground">{waiting ? L("Move the mouse to aim, click on the map to fix the point.", "Muovi il mouse per mirare, clicca sulla mappa per fissare il punto.") : geo.needsPoint ? L("Point fixed: click again to move it.", "Punto fissato: clicca di nuovo per spostarlo.") : L("Check the range, then confirm.", "Controlla la gittata, poi conferma.")}</p>
+      <p className="text-xs text-muted-foreground">{isMark(cast.spell) ? L("Confirm, then click the creature to mark on the map.", "Conferma, poi clicca sulla mappa la creatura da marchiare.") : waiting ? L("Move the mouse to aim, click on the map to fix the point.", "Muovi il mouse per mirare, clicca sulla mappa per fissare il punto.") : geo.needsPoint ? L("Point fixed: click again to move it.", "Punto fissato: clicca di nuovo per spostarlo.") : L("Check the range, then confirm.", "Controlla la gittata, poi conferma.")}</p>
       <div className="flex flex-wrap justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={() => setCast(null)} data-testid="cast-bar-cancel">{L("Cancel", "Annulla")}</Button>
         <Button size="sm" variant="secondary" onClick={onChange} data-testid="cast-bar-change">{L("Change spell", "Cambia incantesimo")}</Button>

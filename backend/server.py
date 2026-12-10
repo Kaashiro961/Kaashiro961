@@ -521,7 +521,7 @@ def with_inbox(out: dict) -> dict:
     have = {a.get("id") for a in out["areas"]}
     out["areas"] = out["areas"] + [a for a in (inbox.get("areas") or {}).values() if a["id"] not in have]
     for w in (inbox.get("wards") or {}).values():
-        ward = {k: w.get(k) for k in ("id", "spell", "by", "types", "conc", "until")}
+        ward = {k: w.get(k) for k in ("id", "spell", "by", "types", "conc", "until", "mark")}
         out["tokens"] = [{**t, "wards": [*(t.get("wards") or []), ward]} if t.get("id") == w["token_id"] and all(x.get("id") != w["id"] for x in t.get("wards") or []) else t for t in out["tokens"]]
     key = turn_key(out)
     acts = out.get("acts") or {}
@@ -809,8 +809,9 @@ class WardIn(BaseModel):
     token_id: TokenId
     spell: str = Field(default="", max_length=80)
     by: str = Field(default="", pattern=r"^[A-Za-z0-9]{0,24}$")
-    types: list[DamageType] = Field(min_length=1, max_length=13)
+    types: list[DamageType] = Field(default=[], max_length=13)
     conc: bool = False
+    mark: bool = False
     rounds: int | None = Field(default=None, ge=1, le=100)
 
 

@@ -93,6 +93,13 @@ export const dropConc = (tokens, by) => (by ? tokens.map((t) => (t.wards?.some((
 export const addWard = (tokens, tokenId, w) => (w.conc ? dropConc(tokens, w.by) : tokens).map((t) => (t.id === tokenId && !t.wards?.some((x) => x.id === w.id) ? { ...t, wards: [...(t.wards || []), w] } : t));
 export const holdsConc = (tokens, by) => tokens.some((t) => t.wards?.some((w) => w.conc && w.by === by));
 
+// Hunter's Mark: a concentration "ward" with no resistances, flagged `mark`, laid on the target by the caster's token.
+export const isMark = (spell) => !!spell && !spell.monster && [].concat(spell.n)[0] === "Hunter's Mark";
+export const markedBy = (tokens, by) => tokens.find((t) => t.wards?.some((w) => w.mark && w.by === by)) || null;
+export const hasMark = (t, by) => !!t?.wards?.some((w) => w.mark && w.by === by);
+export const hmFree = (lv) => (lv >= 17 ? 6 : lv >= 13 ? 5 : lv >= 9 ? 4 : lv >= 5 ? 3 : lv >= 1 ? 2 : 0);
+export const markDie = (lv) => (lv >= 20 ? "1d10" : "1d6");
+
 export const castMessage = (who, spell, slotKey, law, L, N) =>
   `${who} ${L("casts", "lancia")} ${N(spell.n)}${slotKey && slotKey !== "pact" ? ` (${L("level", "livello")} ${slotKey})` : ""}${law.illegal ? ` ⚠ ${law.tag}` : ""}`;
 

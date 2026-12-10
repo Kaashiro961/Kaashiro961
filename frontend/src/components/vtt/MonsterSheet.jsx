@@ -8,7 +8,7 @@ import { ABILITIES } from "@/data/rules";
 import { attacksOf, derive, fmt, mod } from "@/lib/charcalc";
 import { DISCIPLINES, psiDice } from "@/data/psion";
 import { roll3d } from "@/lib/dice3d";
-import { addCond, edgeCells, attackRange, attackMode, condMeta, modeNote, rollSave, spellArea } from "@/lib/cast";
+import { addCond, edgeCells, attackRange, attackMode, condMeta, modeNote, rollSave, spellArea, hasMark, markDie, markedBy, hmFree } from "@/lib/cast";
 import { useL } from "@/lib/i18n";
 import { ClassResources } from "@/components/ClassResources";
 
@@ -91,7 +91,7 @@ function DamageBox({ last, setLast, tokens, selfId, onHit, onCond, preset }) {
 
 // Attack target: its conditions (and the attacker's) set advantage or disadvantage by themselves.
 export const doubleDice = (dice) => String(dice).replace(/(\d*)d(\d+)/g, (_, n, sides) => `${2 * (Number(n) || 1)}d${sides}`);
-function useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf, onAct, pickTarget, sendHit, turnCheck } = {}) {
+function useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf, onAct, pickTarget, sendHit, turnCheck, rangerLv = 0 } = {}) {
   const { L, N } = useL();
   const [aim, setAim] = useState("");
   const [busy, setBusy] = useState(false);
@@ -110,7 +110,8 @@ function useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf, 
     if (got !== undefined) run(got?.token || null, job, got?.far);
   };
   const run = async (tgt, job = pending, far = false) => {
-    const { name, bonus, dmg, fx, kind, n } = job, m = attackMode(token, tgt, grid, far ? (mode === "adv" ? "normal" : "dis") : mode);
+    const marked = !!tgt && hasMark(tokens.find((t) => t.id === tgt.id), token.id), base = far ? (mode === "adv" ? "normal" : "dis") : mode;
+    const { name, bonus, dmg, fx, kind, n } = job, m = attackMode(token, tgt, grid, marked && rangerLv >= 17 ? (base === "dis" ? "normal" : "adv") : base);
     setPending(null); setAim(tgt?.id || "");
     setBusy(true);
     try {
@@ -127,6 +128,10 @@ function useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf, 
         if (!d) continue;
         say(`${name} · ${L("damage", "danni")} ${type}${r.crit ? ` · ${L("critical, dice doubled", "critico, dadi raddoppiati")}` : ""}`, d);
         hits.push({ n: d.total, type });
+      }
+      if (marked && hits.length) {
+        const die = markDie(rangerLv), d = await roll3d(r.crit ? doubleDice(die) : die);
+        if (d) { say(`${L("Hunter's Mark", "Marchio del Cacciatore")} · ${L("force damage", "danni da forza")}`, d); hits.push({ n: d.total, type: "force" }); }
       }
       if (!hits.length) return;
       if (tgt && (onHit || sendHit)) hits.forEach((h) => (onHit ? onHit([{ id: tgt.id, ...h }]) : sendHit(token.id, tgt.id, h)));
@@ -190,14 +195,15 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
   );
 }
 
-export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who, onSave, onCond, grid = 50, acOf, onAct, pickTarget, sendHit, turnCheck }) {
+export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who, onSave, onCond, grid = 50, acOf, onAct, pickTarget, sendHit, turnCheck, moveMark }) {
   const { L, N } = useL();
   const [mode, setMode] = useState("normal");
   const [last, setLast] = useState(null);
   const d = derive(ch);
   const say = (label, r) => r && update((p) => ({ chat: [...p.chat, makeMsg(`${who || token.name} · ${label}`, "", r)].slice(-200) }));
   const d20 = async (label, bonus) => say(label, await roll3d(`1d20${fmt(bonus)}`, mode));
-  const aim = useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf, onAct, pickTarget, sendHit, turnCheck });
+  const rangerLv = d.parts.find((x) => x.id === "ranger")?.level || 0, markTok = markedBy(tokens, token.id);
+  const aim = useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf, onAct, pickTarget, sendHit, turnCheck, rangerLv });
 
   const attacks = attacksOf(ch, d);
   const lv = (id) => d.parts.find((x) => x.id === id)?.level || 0;
@@ -215,6 +221,12 @@ export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHi
       <Modes mode={mode} setMode={setMode} L={L} pre="char" />
       {aim.ui("char")}
       <p className="text-[11px] text-muted-foreground">{L("Press Attack and choose who you hit: the d20 is rolled against the target's AC, then the damage (doubled dice on a critical) is rolled and applied.", "Premi Attacca e clicca sulla mappa chi colpisci, entro la portata dell'attacco: tira il d20 contro la sua CA, poi i danni (dadi doppi col critico) e glieli toglie.")}</p>
+      {(rangerLv > 0 || markTok) && <div className="space-y-1 rounded-md border border-red-500/40 bg-red-500/5 p-2 text-xs" data-testid="char-mark">
+        <div className="flex items-center justify-between gap-2"><span className="eyebrow text-red-300">{L("Hunter's Mark", "Marchio del Cacciatore")}</span>{rangerLv > 0 && <span className="font-mono" data-testid="char-mark-free">{L("free uses", "usi gratuiti")} {Math.max(0, hmFree(rangerLv) - (ch.extra?.hm_used || 0))}/{hmFree(rangerLv)}</span>}</div>
+        {markTok ? <div className="flex items-center justify-between gap-2"><span data-testid="char-mark-target">{L("Marked", "Marchiato")}: <b>{markTok.name}</b> · +{markDie(rangerLv)} {L("force", "forza")}{rangerLv >= 17 ? ` · ${L("advantage", "vantaggio")}` : ""}</span>
+          {moveMark && <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={markTok.hp > 0} title={markTok.hp > 0 ? L("Only when the marked creature is at 0 HP", "Solo quando il marchiato è a 0 PF") : ""} onClick={() => moveMark(token.id)} data-testid="char-mark-move">{L("Move mark", "Sposta il marchio")}</Button>}</div>
+          : <p className="text-muted-foreground">{L("Cast it from the spell list (bonus action), then click the creature on the map.", "Lancialo dagli incantesimi (azione bonus), poi clicca la creatura sulla mappa.")}</p>}
+      </div>}
       <ClassResources ch={ch} d={d} save={onSave} compact />
       <div><div className="eyebrow mb-1">{L("Checks", "Prove")}</div><div className="grid grid-cols-6 gap-1">{ABILITIES.map(([k, en, itn]) => <button key={k} className={cell} data-testid={`char-ability-${k}`} onClick={() => d20(L(en, itn), d.mods[k])}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(d.mods[k])}</div></button>)}</div></div>
       <div><div className="eyebrow mb-1">{L("Saving throws", "Tiri salvezza")}</div><div className="grid grid-cols-6 gap-1">{d.saves.map((sv) => { const [, en, itn] = ABILITIES.find((a) => a[0] === sv.k); return <button key={sv.k} className={`${cell} ${sv.prof ? "border-amber-500/40" : ""}`} data-testid={`char-save-${sv.k}`} onClick={() => d20(`${L("Save", "TS")} ${L(en, itn)}`, sv.bonus)}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(sv.bonus)}</div></button>; })}</div></div>

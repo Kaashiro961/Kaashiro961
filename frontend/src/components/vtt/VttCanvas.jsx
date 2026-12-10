@@ -136,6 +136,7 @@ export function VttCanvas({ artOf, charArt, s, update, tool, opts, gm, selected,
                   : <text x={size / 2} y={size / 2 + 6} textAnchor="middle" fontSize={size / 2.6} fontWeight="700" fill="#0b0f15">{t.name.slice(0, 2).toUpperCase()}</text>}
                 {t.hp_max > 0 && <><rect x={4} y={-7} width={size - 8} height={5} rx={2} fill="#1e293b" /><rect x={4} y={-7} width={(size - 8) * clamp(t.hp / t.hp_max, 0, 1)} height={5} rx={2} fill={t.hp / t.hp_max > 0.5 ? "#10b981" : t.hp / t.hp_max > 0.25 ? "#f59e0b" : "#ef4444"} /></>}
                 {t.conditions?.length > 0 && <g><circle cx={size - 6} cy={6} r={9} fill="#7c3aed" stroke="#0b0f15" /><text x={size - 6} y={10} textAnchor="middle" fontSize="11" fill="#fff" fontWeight="700">{t.conditions.length}</text><title>{t.conditions.join(", ")}</title></g>}
+                {t.wards?.some((w) => w.mark) && <g pointerEvents="none" data-testid={`vtt-marked-${t.id}`}><circle cx={6} cy={6} r={9} fill="#b91c1c" stroke="#0b0f15" /><circle cx={6} cy={6} r={4} fill="none" stroke="#fff" strokeWidth="1.5" /><path d="M6 -1v4M6 9v4M-1 6h4M9 6h4" stroke="#fff" strokeWidth="1.5" /><title>Marchio del Cacciatore</title></g>}
                 <text x={size / 2} y={size + 13} textAnchor="middle" fontSize="12" fill="#f8fafc" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke">{t.name.length > 14 ? `${t.name.slice(0, 13)}…` : t.name}</text>
               </g>);
           })}
