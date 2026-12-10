@@ -217,14 +217,15 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
     forever = doc.get("email", "").lower() in owner_emails()
     until = doc.get("pro_until") or 0
     return {"user_id": uid, "email": doc.get("email", ""), "name": doc.get("name", ""), "pro": forever or until > time.time(), "pro_forever": forever,
-            "pro_until": until, "pro_cancelled": bool(doc.get("pro_cancelled"))}
+            "pro_until": until, "pro_cancelled": bool(doc.get("pro_cancelled")),
+            "trial": not forever and doc.get("pro_plan") == "trial" and until > time.time(), "trial_used": bool(doc.get("trial_started"))}
 
 
 def owner_emails() -> set:
     return {e.strip().lower() for e in os.environ.get("OWNER_EMAIL", "").split(",") if e.strip()}
 
 
-FREE_CAMPAIGNS, FREE_PLAYERS = 1, 4
+FREE_CAMPAIGNS, FREE_PLAYERS, TRIAL_DAYS = 1, 4, 14
 
 
 async def owner_is_pro(camp: dict) -> bool:
@@ -297,7 +298,10 @@ async def list_campaigns(user: User):
 
 @api.post("/campaigns")
 async def create_campaign(body: CampaignIn, user: User):
-    if not user["pro"] and await db.campaigns.count_documents({"owner_id": user["user_id"], **LIVE}) >= FREE_CAMPAIGNS:
+    if not user["pro"] and not user["trial_used"]:
+        # New masters get 14 days of Pro the first time they create a campaign.
+        await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"trial_started": now_iso(), "pro_until": time.time() + TRIAL_DAYS * 86400, "pro_plan": "trial"}})
+    elif not user["pro"] and await db.campaigns.count_documents({"owner_id": user["user_id"], **LIVE}) >= FREE_CAMPAIGNS:
         raise HTTPException(402, "plan_campaigns")
     doc = {"name": body.name, "description": body.description, "setting": body.setting, "image": body.image, "created_at": now_iso(),
            "owner_id": user["user_id"], "owner_email": user["email"], "owner_name": user["name"], "members": [],
@@ -344,6 +348,27 @@ async def rotate_invite(cid: str, user: User):
     code = secrets.token_urlsafe(16)
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"invite_code": code}})
     return {"invite_code": code}
+
+
+class BoardIn(BaseModel):
+    cards: list[dict[str, Any]] = Field(default=[], max_length=300)
+    pos: dict[str, dict[str, float]] = {}
+    links: list[dict[str, str]] = Field(default=[], max_length=600)
+
+
+@api.get("/campaigns/{cid}/board")
+async def get_board(cid: str, user: User):
+    ctx = await access(cid, user)
+    return ctx["camp"].get("board") or {"cards": [], "pos": {}, "links": []}
+
+
+@api.put("/campaigns/{cid}/board")
+async def put_board(cid: str, body: BoardIn, user: User):
+    ctx = await access(cid, user)
+    cards = [{"id": str(c.get("id", ""))[:24], "kind": c.get("kind") if c.get("kind") in ("clue", "suspect", "place") else "clue", "text": str(c.get("text", ""))[:80]} for c in body.cards]
+    board = {"cards": cards, "pos": dict(list(body.pos.items())[:400]), "links": [{"id": x.get("id", "")[:24], "a": x.get("a", "")[:40], "b": x.get("b", "")[:40]} for x in body.links]}
+    await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"board": board}})
+    return board
 
 
 @api.delete("/campaigns/{cid}/members/{member_id}")
@@ -938,7 +963,7 @@ def _create_checkout(body: CheckoutIn, user: dict):
 
 @api.post("/payments/checkout")
 async def create_checkout(body: CheckoutIn, user: User):
-    if user["pro_forever"]:
+    if user["pro_forever"] or (user["pro"] and not user["trial"]):
         raise HTTPException(400, "Already Pro")
     session, price = await asyncio.to_thread(_create_checkout, body, user)
     await db.payment_transactions.insert_one({"session_id": session.id, "user_id": user["user_id"], "lookup_key": body.lookup_key, "amount": float(price.unit_amount or 0) / 100,

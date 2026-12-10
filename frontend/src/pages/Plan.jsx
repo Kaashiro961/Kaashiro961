@@ -64,9 +64,10 @@ export default function Plan() {
           <div className="text-sm text-muted-foreground">{L("or 49 € a year (two months free)", "oppure 49 € all'anno (due mesi gratis)")}</div>
           <div className="mt-5">{li(PRO)}</div>
           {me?.pro_forever && <p className="mt-5 text-sm text-amber-200" data-testid="plan-forever">{L("You are the owner: Pro forever, free.", "Sei il proprietario: Pro per sempre, gratis.")}</p>}
-          {me?.pro && !me.pro_forever && <div className="mt-5 space-y-2 text-sm" data-testid="plan-active"><p className="text-amber-200">{me.pro_cancelled ? L("Pro active until", "Pro attivo fino al") : L("Pro active, renews around", "Pro attivo, si rinnova intorno al")} {until}</p>
-            {!me.pro_cancelled && <Button size="sm" variant="outline" onClick={cancel} data-testid="plan-cancel">{L("Cancel renewal", "Annulla il rinnovo")}</Button>}</div>}
-          {me && !me.pro && <div className="mt-5 flex flex-wrap gap-2">
+          {me?.pro && !me.pro_forever && <div className="mt-5 space-y-2 text-sm" data-testid="plan-active"><p className="text-amber-200">{me.trial ? L("Free Pro trial active until", "Prova gratuita Pro attiva fino al") : me.pro_cancelled ? L("Pro active until", "Pro attivo fino al") : L("Pro active, renews around", "Pro attivo, si rinnova intorno al")} {until}</p>
+            {!me.pro_cancelled && !me.trial && <Button size="sm" variant="outline" onClick={cancel} data-testid="plan-cancel">{L("Cancel renewal", "Annulla il rinnovo")}</Button>}</div>}
+          {me && !me.pro && !me.trial_used && <p className="mt-5 text-sm text-emerald-200" data-testid="plan-trial-offer">{L("14 days of Pro free: the trial starts by itself when you create a campaign.", "14 giorni di Pro gratis: la prova parte da sola quando crei una campagna.")}</p>}
+          {me && (!me.pro || me.trial) && <div className="mt-5 flex flex-wrap gap-2">
             <Button disabled={!!busy} onClick={() => buy("pro_monthly")} data-testid="plan-buy-monthly">{busy === "pro_monthly" ? "…" : L("Monthly · 4.99 €", "Mensile · 4,99 €")}</Button>
             <Button variant="secondary" disabled={!!busy} onClick={() => buy("pro_yearly")} data-testid="plan-buy-yearly">{busy === "pro_yearly" ? "…" : L("Yearly · 49 €", "Annuale · 49 €")}</Button>
           </div>}

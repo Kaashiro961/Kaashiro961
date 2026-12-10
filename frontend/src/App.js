@@ -1,3 +1,5 @@
+import Board from "@/pages/Board";
+import { Waypoints } from "lucide-react";
 import Plan from "@/pages/Plan";
 import { useState } from "react";
 import "@/App.css";
@@ -48,7 +50,7 @@ function CampaignLayout() {
   const nav = [
     ["", Compass, L("Overview", "Panoramica")], ["characters", Users, L("Characters", "Personaggi")], ["tabletop", Dices, L("Tabletop", "Tavolo virtuale")],
     ["world", BookOpen, L("World codex", "Codex del mondo")], ["maps", MapPin, L("Maps", "Mappe")], ["timeline", History, L("Timeline", "Cronologia")],
-    ["graph", Network, L("Relationships", "Relazioni")], ["compendium", Library, L("Compendium", "Compendio")], ["homebrew", Sparkles, "Homebrew"],
+    ["graph", Network, L("Relationships", "Relazioni")], ["board", Waypoints, L("Clue board", "Bacheca indizi")], ["compendium", Library, L("Compendium", "Compendio")], ["homebrew", Sparkles, "Homebrew"],
   ].filter(([to]) => ({ world: can("world"), graph: can("world"), maps: can("maps"), timeline: can("timeline"), tabletop: can("tabletop"), homebrew: can("homebrew") })[to] ?? true);
   if (isError) return (
     <div className="flex h-full flex-col items-center justify-center gap-4" data-testid="campaign-missing">
@@ -177,6 +179,7 @@ export default function App() {
             <Route path="compendium" element={<Compendium />} />
             <Route path="compendium/:section" element={<Compendium />} />
             <Route path="homebrew" element={<Homebrew />} />
+            <Route path="board" element={<Board />} />
           </Route>
         </Routes>
         </ClerkAuthProvider>

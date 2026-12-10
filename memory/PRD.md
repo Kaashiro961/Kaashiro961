@@ -137,3 +137,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Condition durations: `token.cond_meta[cond] = {until, ab, dc}`; master effect on turn change rolls end-of-turn save and removes expired conditions.
 - NOT verified end-to-end: real Stripe payment completion, renewal webhook, condition auto-removal, auto-marking of the action chip, AI identikit generation.
 - Known nit: duplicate toast on 402 when creating a 2nd campaign (Campaigns.jsx generic + plan toast).
+
+## Implemented (iteration 17) — self-tested by API only (no testing_agent run; UI of shared board not browser-tested)
+- Shared campaign clue board: `campaign.board`, GET/PUT /api/campaigns/{cid}/board (any member), page /c/:cid/board (`Board.jsx`, polls every 4 s, last write wins). Card colours: clue yellow, suspect red, place green.
+- Single toast on 402 when creating a campaign.
+- Pro trial: 14 days, starts at first campaign creation (`users.trial_started`, `pro_plan: "trial"`); /me returns `trial`, `trial_used`; paying during trial allowed.
+- Security audit done (report in chat): open items SVG upload XSS (HIGH), upload quota (MEDIUM) — NOT fixed yet.

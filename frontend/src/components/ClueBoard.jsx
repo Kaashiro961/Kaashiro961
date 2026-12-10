@@ -6,10 +6,10 @@ import { fileUrl, uid } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 const W = 1100, H = 560, CW = 140;
-const KINDS = { clue: ["Clue", "Indizio", "#f59e0b"], suspect: ["Suspect", "Sospettato", "#ef4444"], place: ["Place", "Luogo", "#38bdf8"], note: ["Note", "Appunto", "#a3a3a3"], face: ["Identikit", "Identikit", "#c084fc"] };
+const KINDS = { clue: ["Clue", "Indizio", "#eab308", "#fef3a6"], suspect: ["Suspect", "Sospettato", "#dc2626", "#fecaca"], place: ["Place", "Luogo", "#16a34a", "#bbf7d0"], note: ["Note", "Appunto", "#a3a3a3", "#f5f0e6"], face: ["Identikit", "Identikit", "#c084fc", "#f5f0e6"] };
 
 // Cork board: notes, identikits and free cards, joined by red threads. Stored in extra.notebook.board.
-export function ClueBoard({ nb, put, canEdit }) {
+export function ClueBoard({ nb, put, canEdit, shared }) {
   const { L } = useL();
   const board = nb.board || {}, links = board.links || [], own = board.cards || [];
   const cards = [...(nb.notes || []).map((n) => ({ id: `n:${n.id}`, kind: "note", text: n.title || n.text?.slice(0, 40) || L("Untitled note", "Appunto senza titolo") })),
@@ -44,22 +44,23 @@ export function ClueBoard({ nb, put, canEdit }) {
   const add = () => { if (!text.trim()) return; save({ cards: [...own, { id: uid(), kind, text: text.trim().slice(0, 80) }] }); setText(""); };
   return (
     <div data-testid="clue-board">
-      <div className="mb-2 text-sm text-slate-200">{L("Clue board", "Bacheca degli indizi")}</div>
+      {!shared && <div className="mb-2 text-sm text-slate-200">{L("Clue board (personal)", "Bacheca degli indizi (personale)")}</div>}
+      <div className="mb-2 flex flex-wrap gap-3 text-xs text-muted-foreground" data-testid="board-legend">{["clue", "suspect", "place"].map((k) => <span key={k} className="flex items-center gap-1"><i className="inline-block h-3 w-3 rounded-sm" style={{ background: KINDS[k][2] }} />{L(KINDS[k][0], KINDS[k][1])}</span>)}</div>
       {canEdit && <div className="mb-2 flex flex-wrap items-center gap-2">
         <select className="sel h-8 w-32" value={kind} onChange={(e) => setKind(e.target.value)} data-testid="board-kind">{["clue", "suspect", "place"].map((k) => <option key={k} value={k}>{L(KINDS[k][0], KINDS[k][1])}</option>)}</select>
         <Input className="h-8 w-56" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder={L("New card…", "Nuovo cartellino…")} data-testid="board-text" />
         <Button size="sm" variant="secondary" onClick={add} data-testid="board-add"><Plus className="mr-1 h-4 w-4" />{L("Pin it", "Appendi")}</Button>
         <Button size="sm" variant={linking ? "default" : "outline"} onClick={() => { setLinking(!linking); setFrom(""); }} data-testid="board-link"><Link2 className="mr-1 h-4 w-4" />{linking ? L("Done linking", "Fine collegamenti") : L("Connect with thread", "Collega con il filo")}</Button>
-        <span className="text-xs text-muted-foreground">{linking ? (from ? L("Now click the second card (same pair again removes the thread).", "Ora clicca il secondo cartellino (la stessa coppia toglie il filo).") : L("Click the first card.", "Clicca il primo cartellino.")) : L("Drag the cards. Notes and identikits are pinned here by themselves.", "Trascina i cartellini. Appunti e identikit compaiono qui da soli.")}</span>
+        <span className="text-xs text-muted-foreground">{linking ? (from ? L("Now click the second card (same pair again removes the thread).", "Ora clicca il secondo cartellino (la stessa coppia toglie il filo).") : L("Click the first card.", "Clicca il primo cartellino.")) : shared ? L("Drag the cards: everyone sees the changes.", "Trascina i cartellini: tutti vedono le modifiche.") : L("Drag the cards. Notes and identikits are pinned here by themselves.", "Trascina i cartellini. Appunti e identikit compaiono qui da soli.")}</span>
       </div>}
       <div ref={box} className="overflow-auto rounded-md border" style={{ maxHeight: H + 4 }}>
         <div className="relative" style={{ width: W, height: H, background: "radial-gradient(circle at 20% 20%, #5b4326 0, #47341d 60%, #3a2a17 100%)" }} onPointerMove={move} onPointerUp={up} data-testid="board-surface">
           <svg width={W} height={H} className="pointer-events-none absolute inset-0">
             {links.filter((l) => ids.has(l.a) && ids.has(l.b)).map((l) => { const [x1, y1] = centre(l.a), [x2, y2] = centre(l.b); return <line key={l.id} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#dc2626" strokeWidth="2.5" strokeLinecap="round" data-testid={`board-thread-${l.id}`} />; })}
           </svg>
-          {cards.map((c) => { const [, , color] = KINDS[c.kind] || KINDS.clue; return (
+          {cards.map((c) => { const [, , color, paper] = KINDS[c.kind] || KINDS.clue; return (
             <div key={c.id} onPointerDown={(e) => down(e, c)} onClick={() => click(c)} data-testid={`board-card-${c.id}`}
-              className={`absolute select-none rounded-sm bg-[#f5f0e6] p-1.5 text-[12px] leading-tight text-slate-900 shadow-lg ${from === c.id ? "ring-2 ring-red-500" : ""}`} style={{ left: at[c.id].x, top: at[c.id].y, width: CW, minHeight: hOf(c), touchAction: "none", borderTop: `4px solid ${color}` }}>
+              className={`absolute select-none rounded-sm p-1.5 text-[12px] leading-tight text-slate-900 shadow-lg ${from === c.id ? "ring-2 ring-red-500" : ""}`} style={{ left: at[c.id].x, top: at[c.id].y, width: CW, minHeight: hOf(c), touchAction: "none", background: paper, borderTop: `5px solid ${color}` }}>
               <span className="absolute -top-2 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full border border-black/40" style={{ background: color }} />
               {c.img && <img src={fileUrl(c.img)} alt="" draggable={false} className="mb-1 h-24 w-full rounded-sm object-cover" />}
               <div className="text-[9px] font-semibold uppercase tracking-wide opacity-60">{L(KINDS[c.kind][0], KINDS[c.kind][1])}</div>

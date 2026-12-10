@@ -20,7 +20,7 @@ export default function Campaigns() {
   const [form, setForm] = useState(null);
   const { data: list = [], isLoading } = useQuery({ queryKey: ["campaigns", "all"], queryFn: () => api.get("/campaigns") });
   const done = () => { qc.invalidateQueries({ queryKey: ["campaigns"] }); setForm(null); };
-  const save = useMutation({ mutationFn: (b) => (b.id ? api.put(`/campaigns/${b.id}`, b) : api.post("/campaigns", b)), onSuccess: done, onError: (e) => toast.error(e?.response?.status === 409 ? L("The rules can only change while the campaign has no characters", "Le regole si possono cambiare solo finché la campagna non ha personaggi") : L("Could not save", "Salvataggio non riuscito")) });
+  const save = useMutation({ mutationFn: (b) => (b.id ? api.put(`/campaigns/${b.id}`, b) : api.post("/campaigns", b)), onSuccess: done, onError: (e) => e?.response?.status !== 402 && toast.error(e?.response?.status === 409 ? L("The rules can only change while the campaign has no characters", "Le regole si possono cambiare solo finché la campagna non ha personaggi") : L("Could not save", "Salvataggio non riuscito")) });
   const remove = useMutation({ mutationFn: (id) => api.del(`/campaigns/${id}`), onSuccess: done });
   const blank = { name: "", setting: "", description: "", image: "", ruleset: "dnd2024" };
 
