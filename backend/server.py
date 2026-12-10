@@ -742,8 +742,8 @@ async def end_turn(sid: str, user: User):
 
 
 class ActIn(BaseModel):
-    kind: Literal["action", "bonus", "reaction"]
-    used: bool
+    kind: Literal["action", "bonus", "reaction", "attacks", "spell"]
+    used: bool | int = Field(ge=0, le=20)
 
 
 @api.post("/sessions/{sid}/act")

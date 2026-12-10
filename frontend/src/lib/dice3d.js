@@ -12,10 +12,13 @@ export const DICE_THEMES = [
 ];
 export const DICE_COLORS = ["#f59e0b", "#dc2626", "#059669", "#2563eb", "#7c3aed", "#e2e8f0", "#1f2937"];
 const BASE = { on: true, theme: "default", color: "#f59e0b" };
+let proDice = false;
+// Free plan: classic amber dice only (the 3D on/off switch stays).
+export const setDicePro = (v) => { proDice = v; };
 export const diceStyle = () => {
-  try { const s = { ...BASE, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; return DICE_THEMES.some((t) => t[0] === s.theme) ? s : { ...s, theme: "default" }; } catch { return BASE; }
+  try { const s = { ...BASE, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; if (!proDice) return { ...BASE, on: s.on }; return DICE_THEMES.some((t) => t[0] === s.theme) ? s : { ...s, theme: "default" }; } catch { return BASE; }
 };
-export const setDiceStyle = (patch) => localStorage.setItem(KEY, JSON.stringify({ ...diceStyle(), ...patch }));
+export const setDiceStyle = (patch) => { let old = {}; try { old = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { old = {}; } localStorage.setItem(KEY, JSON.stringify({ ...BASE, ...old, ...patch })); };
 
 const played = new Set();
 let ready = null, hideTimer = null, queue = Promise.resolve(), current = "";
@@ -24,13 +27,13 @@ function colorset(style) {
   const t = DICE_THEMES.find((x) => x[0] === style?.theme) || DICE_THEMES[0];
   const color = /^#[0-9a-f]{6}$/i.test(style?.color || "") ? style.color : BASE.color;
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
-  return { name: `${t[0]}-${color}`, background: color, foreground: r * 0.299 + g * 0.587 + b * 0.114 > 150 ? "#111827" : "#ffffff", outline: "none", texture: t[3], material: t[4] };
+  return { name: `${t[0]}-${color}-${style?.fg || ""}-${style?.outline ? 1 : 0}`, background: color, foreground: /^#[0-9a-f]{6}$/i.test(style?.fg || "") ? style.fg : r * 0.299 + g * 0.587 + b * 0.114 > 150 ? "#111827" : "#ffffff", outline: style?.outline ? "#000000" : "none", texture: t[3], material: t[4] };
 }
 function getBox() {
   if (!ready) {
     ready = (async () => {
       const { default: DiceBox } = await import("@3d-dice/dice-box-threejs");
-      const box = new DiceBox("#dice-layer", { assetPath: "/assets/dice/", sounds: false, shadows: true, baseScale: 90, strength: 1.2, theme_customColorset: colorset(diceStyle()) });
+      const box = new DiceBox("#dice-layer", { assetPath: "/assets/dice/", sounds: !!diceStyle().sound, shadows: true, baseScale: { s: 70, l: 115 }[diceStyle().size] || 90, strength: 1.2, theme_customColorset: colorset(diceStyle()) });
       await box.initialize();
       return box;
     })();
@@ -61,7 +64,7 @@ export async function roll3d(expr, mode = "normal") {
   const r = rollDice(expr, mode, (sides) => { const v = 1 + Math.floor(Math.random() * sides); dice.push([sides, v]); return v; });
   if (!r) return null;
   const s = diceStyle();
-  Object.assign(r, { dice, rid: uid(), style: { theme: s.theme, color: s.color } });
+  Object.assign(r, { dice, rid: uid(), style: { theme: s.theme, color: s.color, fg: s.fg || "", outline: !!s.outline } });
   played.add(r.rid);
   if (s.on) await animate(dice, s);
   return r;

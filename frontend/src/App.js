@@ -1,3 +1,5 @@
+import { applyCursor } from "@/lib/cursor";
+import { setDicePro } from "@/lib/dice3d";
 import Board from "@/pages/Board";
 import { Waypoints } from "lucide-react";
 import Plan from "@/pages/Plan";
@@ -91,11 +93,17 @@ function CampaignLayout() {
   );
 }
 
+function CursorSync() {
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
+  useEffect(() => { setDicePro(!!me?.pro); applyCursor(!!me?.pro); }, [me?.pro]);
+  return null;
+}
+
 function Protected({ children }) {
   const qc = useQueryClient();
   return (
     <>
-      <Show when="signed-in">{children}</Show>
+      <Show when="signed-in"><CursorSync />{children}</Show>
       <Show when="signed-out"><SignedOut onMount={() => qc.clear()} /></Show>
     </>
   );

@@ -7,19 +7,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LangSwitch } from "@/App";
 import { DiceStyle } from "@/components/DiceStyle";
-import { replayRoll } from "@/lib/dice3d";
+import { replayRoll, roll3d } from "@/lib/dice3d";
 import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { CallStrip, useCall } from "@/components/vtt/VttCall";
 import { CastBar, CastPicker } from "@/components/vtt/VttCast";
-import { AreaDamage, CharSheet, MonsterSheet, effectOf, resistFactor } from "@/components/vtt/MonsterSheet";
-import { derive, mod } from "@/lib/charcalc";
+import { AreaDamage, CharSheet, MonsterSheet, doubleDice, effectOf, resistFactor } from "@/components/vtt/MonsterSheet";
+import { derive, fmt, mod } from "@/lib/charcalc";
 import { CONDITIONS } from "@/data/catalog";
 import { DMG_TYPES, charResist } from "@/components/ResistChips";
 import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches, makeMsg } from "@/components/vtt/VttPanels";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
 import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
 import { audioOn, enableAudio, localVolume, playEffect, playTrack, setAmbience, setLocalVolume, stopAll } from "@/lib/ambience";
-import { edgeCells, actsOf, addCond, condMeta, dropCond, rollSave, addWard, dropConc, holdsConc, isConc, wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
+import { attackMode, modeNote, spellRange, edgeCells, actsOf, addCond, condMeta, dropCond, rollSave, addWard, dropConc, holdsConc, isConc, wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
 import { useCompendium } from "@/lib/compendium";
 import { useL } from "@/lib/i18n";
 
@@ -217,11 +217,31 @@ export default function TabletopSession() {
   };
   const acts = actsOf(s), canAct = master || ownsActive;
   const setAct = (kind, used) => { if (!fighting || !canAct) return; if (master) update((p) => ({ acts: { ...actsOf(p), [kind]: used } })); else { const next = { ...latest.current, acts: { ...actsOf(latest.current), [kind]: used } }; hold.current = Date.now() + 2500; latest.current = next; setS(next); api.post(`/sessions/${sid}/act`, { kind, used }).catch(() => {}); } };
-  const onAct = (tokenId, kind) => tokenId === active && setAct(kind, true);
+  // Attacks spend the Action (after `n` attacks with Extra Attack / Multiattack); with no Action left they spend the Bonus action.
+  const onAct = (tokenId, kind, n = 1) => {
+    if (tokenId !== active || !fighting) return;
+    if (kind === "action" && n > 1) { const done = (actsOf(latest.current).attacks || 0) + 1; setAct("attacks", done); if (done >= n) setAct("action", true); } else setAct(kind, true);
+  };
+  const ACT_IT = { action: "l'Azione", bonus: "l'Azione bonus", reaction: "la Reazione" };
+  const turnCheck = (tokenId, want) => {
+    const a = actsOf(latest.current), on = fighting && tokenId === active, no = (msg) => { toast.error(msg, { id: "turn", description: L("The master can restore it by clicking the chip in the turn bar.", "Il master può ripristinarla cliccando l'etichetta nella barra del turno.") }); return null; };
+    if (want === "attack") return !on || !a.action ? "action" : !a.bonus ? "bonus" : no(L("No Action or Bonus action left this turn", "Non hai più né Azione né Azione bonus in questo turno"));
+    return on && a[want] ? no(L(`You already used ${want} this turn`, `Hai già usato ${ACT_IT[want]} in questo turno`)) : want;
+  };
   const endTurn = () => (master ? update(nextTurn) : api.post(`/sessions/${sid}/endturn`).then(() => toast.success(L("Turn ended", "Turno terminato")), () => toast.error(L("It is not your turn", "Non è il tuo turno"))));
   const confirmCast = async (geo, slot, law) => {
-    onAct(cast.tokenId, /bonus/i.test(cast.spell.cast || "") ? "bonus" : /react/i.test(cast.spell.cast || "") ? "reaction" : "action");
-    const { spell, ch } = cast, who = ch?.name || s.tokens.find((t) => t.id === cast.tokenId)?.name || me?.name || "DM";
+    const { spell, ch } = cast, kind = /bonus/i.test(spell.cast || "") ? "bonus" : /react/i.test(spell.cast || "") ? "reaction" : "action";
+    const myTurn = fighting && cast.tokenId === active, slotSpell = !spell.monster && spell.level > 0;
+    if (turnCheck(cast.tokenId, kind) === null) return undefined;
+    if (myTurn && slotSpell && actsOf(latest.current).spell) return toast.error(L("You already cast a spell with a slot this turn: only cantrips now", "Hai già lanciato un incantesimo con slot in questo turno: ora solo trucchetti"), { id: "turn" });
+    // Spell attacks: the target is clicked on the map, inside the range of the spell.
+    const sp = ch ? derive(ch).spell : null, casterTok = s.tokens.find((t) => t.id === cast.tokenId);
+    const isAtk = !spell.monster && !geo.area && !!sp && !!casterTok && /spell attack|attacco con incantesimo/i.test([].concat(spell.desc).join(" "));
+    let tgt = null;
+    if (isAtk) { const r = spellRange(spell), cells = r > 0 ? r : 1; const got = await pickTarget({ tokenId: cast.tokenId, name: N(spell.n), norm: cells, long: cells }); if (got === undefined) return undefined; tgt = got?.token || null; }
+    onAct(cast.tokenId, kind);
+    if (myTurn && slotSpell) setAct("spell", true);
+    const who = ch?.name || s.tokens.find((t) => t.id === cast.tokenId)?.name || me?.name || "DM";
     if (slot && ch) {
       const used = ch.extra?.slots_used || {};
       const ok = await api.put(`/characters/${ch.id}`, { ...ch, extra: { ...ch.extra, slots_used: { ...used, [slot]: (used[slot] || 0) + 1 } } }).then(() => true, () => false);
@@ -239,7 +259,22 @@ export default function TabletopSession() {
     const area = geo.area ? { id: uid(), ...geo.area, color: opts.color, label: N(spell.n) } : null;
     update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", text)].slice(-200), ...(area ? { areas: [...p.areas, area] } : {}), ...(master && (wd || conc) ? { tokens: wd ? addWard(conc ? dropConc(p.tokens, cast.tokenId) : p.tokens, wId, wd) : dropConc(p.tokens, cast.tokenId) } : {}) }));
     const fx = effectOf([].concat(spell.desc).join(" "));
-    if (master && ((area && fx.dice) || (fx.ability && fx.cond))) setAreaJob({ area, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });
+    setCast(null);
+    if (isAtk) {
+      const say = (label, r) => update((p) => ({ chat: [...p.chat, makeMsg(`${who} · ${label}`, "", r)].slice(-200) }));
+      const m = attackMode(casterTok, tgt, g, "normal"), r = await roll3d(`1d20${fmt(sp.atk)}`, m.mode);
+      if (!r) return undefined;
+      const ac = tgt ? acOf(tgt) : null, hit = r.crit || (!r.fumble && (ac == null || r.total >= ac));
+      const verdict = r.crit ? L("CRITICAL HIT!", "COLPO CRITICO!") : r.fumble ? L("critical miss", "fallimento critico") : ac == null ? "" : hit ? L("hit", "colpito") : L("miss", "mancato");
+      say(`${N(spell.n)} · ${L("spell attack", "attacco con incantesimo")}${tgt ? ` → ${tgt.name}${ac != null ? ` (${L("AC", "CA")} ${ac})` : ""}` : ""}${verdict ? ` · ${verdict}` : ""}${modeNote(m, L, N)}`, r);
+      if (!hit || !fx.dice) return undefined;
+      const d = await roll3d(r.crit ? doubleDice(fx.dice) : fx.dice);
+      if (!d) return undefined;
+      say(`${N(spell.n)} · ${L("damage", "danni")} ${fx.type}${r.crit ? ` · ${L("critical, dice doubled", "critico, dadi raddoppiati")}` : ""}`, d);
+      if (tgt) { if (master) onHit([{ id: tgt.id, n: d.total, type: fx.type }]); else sendHit(cast.tokenId, tgt.id, { n: d.total, type: fx.type }); }
+      return undefined;
+    }
+    if (master && ((area && fx.dice) || (fx.ability && fx.cond))) setAreaJob({ area, range: area ? 0 : spellRange(spell) || 0, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });
     setCast(null);
     return undefined;
   };
@@ -301,7 +336,7 @@ export default function TabletopSession() {
           <Button size="sm" variant={call.on ? "default" : "outline"} onClick={() => (call.on ? call.leave() : camp?.pro === false ? toast.error(L("Webcam and microphone are part of the master's Pro plan.", "Webcam e microfono sono del piano Pro del master."), { action: master ? { label: L("See plans", "Vedi i piani"), onClick: () => window.location.assign("/plan") } : undefined }) : call.join())} data-testid="call-toggle" title={L("Webcam and microphone", "Webcam e microfono")}><Video className="mr-1 h-4 w-4" />{call.on ? L("In call", "In chiamata") : L("Call", "Chiamata")}</Button>
           <button onClick={toggleSound} data-testid="sound-toggle" title={sound ? L("Mute the scene sounds", "Silenzia i suoni della scena") : L("Turn the scene sounds on", "Attiva i suoni della scena")} className={`rounded-full border p-1.5 transition-colors hover:border-amber-500/50 ${sound ? "text-amber-300" : (audio?.amb?.length || audio?.track) ? "animate-pulse text-red-300" : "text-muted-foreground"}`}>{sound ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}</button>
           {sound && <input type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => { const v = Number(e.target.value); setVol(v); setLocalVolume(v); }} className="w-16 accent-amber-500" data-testid="sound-volume" title={L("My volume", "Il mio volume")} />}
-          <DiceStyle /><LangSwitch />
+          <DiceStyle pro={!!me?.pro} /><LangSwitch />
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
@@ -320,13 +355,13 @@ export default function TabletopSession() {
             <Button size="sm" variant="secondary" className="h-7" onClick={() => endAim(null)} data-testid="aim-none">{L("Roll without target", "Tira senza bersaglio")}</Button>
             <Button size="sm" variant="outline" className="h-7" onClick={() => endAim(undefined)} data-testid="aim-cancel">{L("Cancel", "Annulla")}</Button>
           </div>}
-          {cast && <CastBar s={s} cast={cast} setCast={setCast} onConfirm={confirmCast} onChange={() => setPicking(true)} canSpend={!!cast.ch && (master || mine.has(cast.ch.id))} />}
+          {cast && !aimPick && <CastBar s={s} cast={cast} setCast={setCast} onConfirm={confirmCast} onChange={() => setPicking(true)} canSpend={!!cast.ch && (master || mine.has(cast.ch.id))} />}
           <CallStrip call={call} me={me?.name} />
           {master && !cast && <SelectionPanel s={s} update={update} selected={selected} setSelected={setSelected} />}
           {fighting && <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full border border-amber-400/50 bg-card/95 px-4 py-1.5 text-sm shadow-lg" data-testid="turn-banner">
             <span>{L("Turn", "Turno")}: <b className="text-amber-200" data-testid="turn-name">{activeTok?.name || "—"}</b></span>
             {turns && activeTok && <span className="font-mono text-xs text-muted-foreground" data-testid="turn-move">{L("Movement", "Movimento")} {(movedOf(s, active) * 1.5).toFixed(1)}/{(tokenSpeed(activeTok) * 1.5).toFixed(1)} m</span>}
-            <span className="flex items-center gap-1" data-testid="turn-acts">{[["action", L("Action", "Azione")], ["bonus", L("Bonus action", "Azione bonus")], ["reaction", L("Reaction", "Reazione")]].map(([k, l]) => <button key={k} disabled={!canAct} onClick={() => setAct(k, !acts[k])} data-testid={`turn-act-${k}`} data-used={acts[k] ? "yes" : "no"} title={acts[k] ? L("Used: click to restore", "Usata: clicca per ripristinarla") : L("Available: click to mark as used", "Disponibile: clicca per segnarla usata")} className={`rounded-full border px-2 py-0.5 text-xs transition-colors ${acts[k] ? "border-slate-700 text-slate-500 line-through" : "border-emerald-400/60 bg-emerald-500/10 text-emerald-200"}`}>{l}</button>)}</span>
+            <span className="flex items-center gap-1" data-testid="turn-acts">{[["action", L("Action", "Azione")], ["bonus", L("Bonus action", "Azione bonus")], ["reaction", L("Reaction", "Reazione")]].map(([k, l]) => <button key={k} disabled={!canAct} onClick={() => { setAct(k, !acts[k]); if (k === "action" && acts[k]) { setAct("attacks", 0); setAct("spell", false); } }} data-testid={`turn-act-${k}`} data-used={acts[k] ? "yes" : "no"} title={acts[k] ? L("Used: click to restore", "Usata: clicca per ripristinarla") : L("Available: click to mark as used", "Disponibile: clicca per segnarla usata")} className={`rounded-full border px-2 py-0.5 text-xs transition-colors ${acts[k] ? "border-slate-700 text-slate-500 line-through" : "border-emerald-400/60 bg-emerald-500/10 text-emerald-200"}`}>{l}</button>)}</span>
             {(master || (turns && ownsActive)) && <Button size="sm" className="h-7" onClick={endTurn} data-testid="turn-end">{L("End turn", "Fine turno")}</Button>}
           </div>}
           <div className="pointer-events-none absolute left-3 top-3 rounded bg-card/80 px-2 py-1 text-[11px] text-muted-foreground">{L("Middle-click or double-click to ping: everyone sees it", "Clic con la rotellina o doppio clic per segnalare: lo vedono tutti")}</div>
@@ -337,9 +372,9 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
+            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet turnCheck={turnCheck} pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
               onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}
-            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
+            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet turnCheck={turnCheck} pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
             {tab === "map" && <MapPanel s={s} update={update} setHandout={(h) => { setHandout(h); update({ shown_handout: h.id }); }} />}
           </div>
