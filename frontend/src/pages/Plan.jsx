@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 const FREE = [["1 campaign as master", "1 campagna come master"], ["Up to 4 invited players", "Fino a 4 giocatori invitati"], ["Characters, compendium, virtual tabletop, 3D dice", "Schede, compendio, tavolo virtuale, dadi 3D"], ["Join other masters' campaigns for free", "Entri gratis nelle campagne di altri master"]];
-const PRO = [["Unlimited campaigns", "Campagne illimitate"], ["Unlimited players", "Giocatori illimitati"], ["Webcam and microphone at the table", "Webcam e microfono al tavolo"], ["AI identikit in the investigator's notebook", "Identikit con l'IA nel taccuino dell'investigatore"], ["Your players use the Pro features in your campaigns", "I tuoi giocatori usano le funzioni Pro nelle tue campagne"]];
+const PRO = [["Unlimited campaigns", "Campagne illimitate"], ["Unlimited players", "Giocatori illimitati"], ["Webcam and microphone at the table", "Webcam e microfono al tavolo"], ["AI identikit in the investigator's notebook", "Identikit con l'IA nel taccuino dell'investigatore"], ["Shared investigation board with red threads", "Lavagna investigativa condivisa con fili rossi"], ["AI generator of suspects and period documents (40 generations a month)", "Generatore IA di sospettati e documenti d'epoca (40 generazioni al mese)"], ["Campaign export and backup", "Export e backup della campagna"], ["Custom dice and pointer", "Dadi e puntatore personalizzati"], ["Your players use the Pro features in your campaigns", "I tuoi giocatori usano le funzioni Pro nelle tue campagne"]];
 
 export default function Plan() {
   const { L } = useL();

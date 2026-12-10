@@ -133,7 +133,7 @@ function AuthPage({ children }) {
   return (
     <div className="flex min-h-full flex-col items-center gap-7 overflow-y-auto px-4 py-10 sm:justify-center sm:py-14" data-testid="auth-page">
       <div className="text-center">
-        <img src={`${process.env.PUBLIC_URL}/icon.svg`} alt="Grimvault" className="mx-auto mb-4 h-24 w-24 sm:h-28 sm:w-28" data-testid="auth-icon" />
+        <img src={`${process.env.PUBLIC_URL}/logo.png`} alt="Grimvault" className="mx-auto mb-4 w-72 max-w-[85vw] sm:w-96" data-testid="auth-icon" />
         <div className="font-display text-5xl sm:text-6xl">Grimvault</div>
         <div className="eyebrow mt-2 text-amber-500/80">{L("Compatible with 5th Edition (5E)", "Compatibile con la 5ª Edizione (5E)")}</div>
         <p className="mt-2 text-sm text-muted-foreground">{L("Sign in to open your campaigns or join a friend's.", "Accedi per aprire le tue campagne o unirti a quella di un amico.")}</p>

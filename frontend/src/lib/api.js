@@ -14,6 +14,8 @@ const PLAN_MSG = {
   plan_campaigns: "Il piano gratuito include 1 campagna come master. Passa a Pro per crearne altre.",
   plan_players: "Questa campagna ha già 4 giocatori: il master deve passare a Pro per invitarne altri.",
   plan_call: "Webcam e microfono sono del piano Pro del master.",
+  plan_board: "La lavagna degli indizi condivisa è del piano Pro del master.",
+  plan_export: "L'esportazione della campagna è del piano Pro.",
   plan_identikit: "L'identikit con l'IA è del piano Pro del master.",
 };
 http.interceptors.response.use((r) => r, async (err) => {

@@ -1,3 +1,22 @@
+import { api as xApi, fileUrl as xFile } from "@/lib/api";
+import { toast as xToast } from "sonner";
+
+const esc = (v) => String(v ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+// Pro: JSON download, or a printable page (the browser's "Save as PDF").
+async function exportBackup(cid, kind) {
+  const win = kind === "pdf" ? window.open("", "_blank") : null;
+  let d;
+  try { d = await xApi.get(`/campaigns/${cid}/export`); } catch (e) { win?.close(); if (e.response?.status !== 402) xToast.error("Esportazione non riuscita"); return; }
+  if (kind === "json") { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = `${d.campaign.name || "campagna"}-backup.json`; a.click(); return; }
+  if (!win) return xToast.error("Consenti le finestre pop-up per il PDF");
+  const img = (u) => (u ? `<img src="${esc(xFile(u))}" style="max-width:160px;max-height:200px;display:block">` : "");
+  win.document.write(`<html><head><title>${esc(d.campaign.name)}</title><style>body{font-family:Georgia,serif;margin:32px;color:#111}h2{border-bottom:1px solid #999;margin-top:28px}.g{display:flex;flex-wrap:wrap;gap:14px}.c{border:1px solid #bbb;padding:8px;width:210px;font-size:12px;break-inside:avoid}</style></head><body><h1>${esc(d.campaign.name)}</h1><p>Backup del ${esc(new Date(d.exported_at).toLocaleString())}</p>
+<h2>Personaggi</h2><div class="g">${d.characters.map((c) => `<div class="c"><b>${esc(c.name)}</b><br>${esc(c.species)} · ${esc(c.cls)} ${esc(c.subclass || "")} · livello ${esc(c.level)}<br>PF ${esc(c.hp_current ?? "")}<br>${esc((c.notes || "").slice(0, 300))}</div>`).join("")}</div>
+<h2>Identikit</h2><div class="g">${d.identikits.map((f) => `<div class="c">${img(f.url)}<b>${esc(f.name)}</b> (${esc(f.character)})<br>${esc(f.desc)}</div>`).join("")}</div>
+<h2>Lavagna degli indizi</h2><div class="g">${d.board.cards.map((c) => `<div class="c">${img(c.img)}<b>${esc(c.text)}</b><br><i>${esc(c.kind)}${c.hidden ? " · solo master" : ""}</i><br>${esc(c.note || "")}${c.secret ? `<br>Segreto: ${esc(c.secret)}` : ""}</div>`).join("")}</div>
+<h2>Collegamenti</h2><ul>${d.board.links.map((l) => { const n = (id) => esc(d.board.cards.find((c) => `c:${c.id}` === id)?.text || id); return `<li>${n(l.a)} — ${n(l.b)}${l.label ? `: ${esc(l.label)}` : ""}</li>`; }).join("")}</ul></body></html>`);
+  win.document.close(); setTimeout(() => win.print(), 800);
+}
 import { Link, useParams } from "react-router-dom";
 import { BookOpen, Dices, History, Library, MapPin, Sparkles, Users } from "lucide-react";
 import { PageHead } from "@/components/common";
@@ -69,6 +88,10 @@ export default function Overview() {
     <div className="mx-auto max-w-6xl">
       {camp?.image && <img src={fileUrl(camp.image)} alt="" data-testid="overview-cover" className="mb-8 h-44 w-full rounded-2xl border object-cover sm:h-56" />}
       <PageHead eyebrow={camp?.setting || L("Campaign", "Campagna")} title={camp?.name || "…"} sub={camp?.description} />
+      {camp?.role === "master" && <div className="mb-6 flex flex-wrap gap-2" data-testid="export-box">
+        <button className="chip normal-case hover:text-amber-300" onClick={() => exportBackup(cid, "json")} data-testid="export-json">{L("Export backup (JSON)", "Esporta Backup (JSON)")}</button>
+        <button className="chip normal-case hover:text-amber-300" onClick={() => exportBackup(cid, "pdf")} data-testid="export-pdf">{L("Export backup (PDF)", "Esporta Backup (PDF)")}</button>
+      </div>}
       {camp && <div className="mb-6 flex flex-wrap items-center gap-3 text-sm" data-testid="ruleset-row">
         <span className="eyebrow">{L("Character creation", "Creazione dei personaggi")}</span>
         {gm ? <select className="sel h-8 w-64" value={camp.ruleset} disabled={counts.characters > 0} data-testid="ruleset-select"

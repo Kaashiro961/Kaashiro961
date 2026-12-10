@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LangSwitch } from "@/App";
 import { DiceStyle } from "@/components/DiceStyle";
+import Board from "@/pages/Board";
+import { Modal } from "@/components/common";
+import { Waypoints } from "lucide-react";
 import { replayRoll, roll3d } from "@/lib/dice3d";
 import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { CallStrip, useCall } from "@/components/vtt/VttCall";
@@ -43,6 +46,7 @@ export default function TabletopSession() {
   const [cast, setCast] = useState(null);
   const [picking, setPicking] = useState(false);
   const [aimPick, setAimPick] = useState(null);
+  const [boardOpen, setBoardOpen] = useState(false);
   const onHitRef = useRef(null);
   const [areaJob, setAreaJob] = useState(null);
   const sheetSeen = useRef({}), tokSeen = useRef({});
@@ -343,6 +347,7 @@ export default function TabletopSession() {
         <div className="flex w-12 shrink-0 flex-col items-center gap-1 border-r py-2" data-testid="vtt-tools">
           {tools.map(([k, Icon, label]) => <button key={k} title={label} aria-label={label} onClick={() => setTool(k)} data-testid={`tool-${k}`} className={`rounded-md p-2 transition-colors ${tool === k ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}><Icon className="h-4 w-4" /></button>)}
           <div className="my-1 h-px w-6 bg-border" />
+          <button title={L("Clue board", "Lavagna Indizi")} aria-label="clue board" onClick={() => setBoardOpen(true)} data-testid="tool-board" className="rounded-md p-2 hover:bg-accent"><Waypoints className="h-4 w-4" /></button>
           <button title={L("Cast a spell", "Lancia un incantesimo")} aria-label="cast spell" onClick={() => setPicking(true)} data-testid="tool-cast" className={`rounded-md p-2 hover:bg-accent ${cast ? "bg-amber-500 text-slate-950" : "text-violet-300"}`}><Sparkles className="h-4 w-4" /></button>
           {master && <button title={L("Add token", "Aggiungi segnalino")} aria-label="add token" onClick={() => setAdding(true)} data-testid="tool-add-token" className="rounded-md p-2 text-amber-400 hover:bg-accent"><UserPlus className="h-4 w-4" /></button>}
         </div>
@@ -380,6 +385,9 @@ export default function TabletopSession() {
           </div>
         </aside>
       </div>
+      <Modal open={boardOpen} onClose={() => setBoardOpen(false)} title={L("Clue board", "Lavagna Indizi")} wide testid="vtt-board">
+        {boardOpen && <Board embedded onShow={master ? (c) => { const h = { id: uid(), name: c.text, image: c.img }; update((p) => ({ handouts: [...p.handouts, h], shown_handout: h.id })); setHandout(h); setBoardOpen(false); } : null} />}
+      </Modal>
       {areaJob && <AreaDamage s={s} job={areaJob} characters={characters} monsters={comp.monsters} onHit={onHit} update={update} onClose={() => setAreaJob(null)} />}
       {master && <AddTokenDialog cid={cid} open={adding} onClose={() => setAdding(false)} s={s} update={update} />}
       {picking && <CastPicker open onClose={() => setPicking(false)} s={s} characters={characters} spells={comp.spells} casters={casters} fallback={player ? characters.find((c) => mine.has(c.id)) : null} tokenId={cast?.tokenId || (selected?.kind === "token" && casters.some((t) => t.id === selected.id) ? selected.id : "")}

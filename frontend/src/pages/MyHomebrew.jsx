@@ -6,9 +6,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Modal } from "@/components/common";
+import { Modal, UploadButton } from "@/components/common";
 import { LegalFooter } from "@/components/LegalFooter";
-import { api } from "@/lib/api";
+import { api, fileUrl } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 const KIND = { class: ["Class", "Classe"], rule: ["Rule", "Regola"] };
@@ -24,6 +24,8 @@ export function PersonalCards({ list, onEdit, onDelete }) {
           {onEdit && <div className="flex shrink-0 gap-1"><button className="p-2 text-muted-foreground hover:text-amber-300" onClick={() => onEdit(h)} aria-label="edit" data-testid={`my-hb-edit-${h.id}`}><Pencil className="h-4 w-4" /></button><button className="p-2 text-muted-foreground hover:text-red-400" onClick={() => onDelete(h)} aria-label="delete" data-testid={`my-hb-del-${h.id}`}><Trash2 className="h-4 w-4" /></button></div>}</div>
         {h.kind === "class" && <p className="mt-1 text-xs text-muted-foreground">{[h.data.hd, h.data.prim, h.data.saves, h.data.train].filter(Boolean).join(" · ")}</p>}
         <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-300">{h.data.text}</p>
+        <div className="mt-2 flex flex-wrap gap-3 text-xs">{/^https?:\/\//.test(h.data.link || "") && <a className="underline hover:text-amber-300" href={h.data.link} target="_blank" rel="noreferrer noopener" data-testid={`my-hb-link-${h.id}`}>{L("Open link", "Apri il link")}</a>}
+          {h.data.file && <a className="underline hover:text-amber-300" href={fileUrl(h.data.file)} target="_blank" rel="noreferrer" data-testid={`my-hb-file-${h.id}`}>{h.data.file_name || L("Attached file", "File allegato")}</a>}</div>
       </article>))}</div>
   );
 }
@@ -49,6 +51,9 @@ export default function MyHomebrew() {
           <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder={L("Name", "Nome")} maxLength={80} data-testid="my-hb-name" />
           {FIELDS[draft.kind].length > 0 && <div className="grid gap-3 sm:grid-cols-2">{FIELDS[draft.kind].map(([k, en, it, ph]) => <Input key={k} value={draft.data[k] || ""} onChange={(e) => set(k, e.target.value)} placeholder={`${L(en, it)}${ph ? ` (${ph})` : ""}`} maxLength={200} data-testid={`my-hb-${k}`} />)}</div>}
           <Textarea rows={10} value={draft.data.text || ""} onChange={(e) => set("text", e.target.value)} placeholder={draft.kind === "class" ? L("Features level by level, subclasses, notes…", "Privilegi livello per livello, sottoclassi, note…") : L("Text of the rule…", "Testo della regola…")} data-testid="my-hb-text" />
+          <Input value={draft.data.link || ""} onChange={(e) => set("link", e.target.value)} placeholder={L("Link (https://…) to a page or document", "Link (https://…) a una pagina o a un documento")} maxLength={500} data-testid="my-hb-link" />
+          <div className="flex flex-wrap items-center gap-2 text-xs"><UploadButton accept="image/*,application/pdf" onUploaded={(f, file) => setDraft((d) => ({ ...d, data: { ...d.data, file: f.url, file_name: file.name.slice(0, 120) } }))} testid="my-hb-upload">{L("Attach file (PDF or image)", "Allega file (PDF o immagine)")}</UploadButton>
+            {draft.data.file && <span className="text-muted-foreground">{draft.data.file_name} <button className="underline" onClick={() => setDraft({ ...draft, data: { ...draft.data, file: "", file_name: "" } })}>{L("remove", "togli")}</button></span>}</div>
           <div className="flex justify-end"><Button className="min-h-10" disabled={!draft.name.trim()} onClick={save} data-testid="my-hb-save">{L("Save", "Salva")}</Button></div>
         </div>}
       </Modal>

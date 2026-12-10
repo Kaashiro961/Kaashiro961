@@ -158,7 +158,7 @@ export default function CharacterSheet() {
             <SpellSlots ch={ch} d={d} save={save} />
             <div className="flex flex-wrap gap-1.5">{[...ch.cantrips, ...ch.spells].map((s) => { const sp = lookup("spells", s); return <button key={s} className="chip normal-case hover:text-amber-300" onClick={() => setDetail(sp)} data-testid={`sheet-spell-${s}`}>{sp ? N(sp.n) : s}{inv && FORBIDDEN[sp?.school] && <span className="text-red-400" title={L("Forbidden school", "Scuola proibita")}>{FORBIDDEN[sp.school] === "world" ? "☠" : "⚠"}</span>}</button>; })}</div>
           </Box>}
-          {inv && <Notebook ch={ch} cid={cid} save={canEdit ? save : null} />}
+          {inv && <Notebook ch={ch} cid={cid} gm={gm} save={canEdit ? save : null} />}
           <Box title={L("Notes & story", "Note e storia")}>
             {[["concept", L("Concept", "Concetto")], ["motivation", L("Motivation", "Motivazione")], ["likes", L("Likes", "Gli piace")], ["dislikes", L("Dislikes", "Non gli piace")], ["family", L("Family", "Famiglia")], ["risk", L("Would risk their life for", "Rischierebbe la vita per")]].map(([k, l]) => ch.extra?.[k] && <p key={k} className="mb-2 text-sm text-slate-300" data-testid={`sheet-${k}`}><b className="text-amber-200/90">{l}:</b> {ch.extra[k]}</p>)}
             {ch.appearance && <p className="mb-2 text-sm text-slate-300">{ch.appearance}</p>}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eraser, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,7 @@ import { api, fileUrl, uid } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 import { ClueBoard } from "@/components/ClueBoard";
 
-const PARTS = [["who", "Sex and age", "Sesso ed età"], ["shape", "Face shape", "Forma del viso"], ["hair", "Hair", "Capelli"], ["eyes", "Eyes and eyebrows", "Occhi e sopracciglia"], ["nose", "Nose", "Naso"], ["mouth", "Mouth, beard", "Bocca, barba"], ["marks", "Distinguishing marks", "Segni particolari"]];
+const PARTS = [["species", "Species (human, elf, dwarf…)", "Specie (umano, elfo, nano…)"], ["who", "Sex and age", "Sesso ed età"], ["shape", "Face shape", "Forma del viso"], ["hair", "Hair", "Capelli"], ["eyes", "Eyes and eyebrows", "Occhi e sopracciglia"], ["nose", "Nose", "Naso"], ["mouth", "Mouth, beard", "Bocca, barba"], ["marks", "Distinguishing marks", "Segni particolari"]];
 
 function SketchPad({ pad, onDraw }) {
   const { L } = useL();
@@ -27,7 +28,41 @@ function SketchPad({ pad, onDraw }) {
 }
 
 // Investigator's notebook: case notes and identikits (hand sketch and/or AI sketch from a description).
-export function Notebook({ ch, save, cid }) {
+const poll = async (id) => { for (let i = 0; i < 80; i++) { await new Promise((r) => setTimeout(r, 2500)); const t = await api.get(`/identikit/${id}`); if (t.status === "done") return t; if (t.status === "error") throw new Error(t.error); } throw new Error("timeout"); };
+
+// Pro AI tools: full suspect (text) and scene documents (image). Results are pinned to the shared campaign board.
+export function AiTools({ cid, gm }) {
+  const { L } = useL();
+  const qc = useQueryClient();
+  const { data: cr } = useQuery({ queryKey: ["ai-credits", cid], retry: false, queryFn: () => api.get(`/ai/credits?campaign_id=${cid}`).catch(() => null) });
+  const [busy, setBusy] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [style, setStyle] = useState("letter");
+  const [out, setOut] = useState(null);
+  const run = async (kind) => {
+    setBusy(kind); setOut(null);
+    try { const { id } = await api.post("/ai/generate", { kind, campaign_id: cid, prompt, style }); setOut({ kind, ...(await poll(id)) }); toast.success(L("Done: pinned to the shared clue board.", "Fatto: appeso alla lavagna degli indizi condivisa.")); }
+    catch (e) { const code = e.response?.data?.detail || e.message; if (e.response?.status !== 402) toast.error(code === "ai_credits" ? L("This month's AI generations are used up.", "Le generazioni IA di questo mese sono finite.") : code === "credits" ? L("Image credits (Universal Key) need a top-up.", "I crediti immagine (Universal Key) vanno ricaricati.") : L("Generation failed, the credit was returned.", "Generazione non riuscita, il credito è stato restituito.")); }
+    finally { setBusy(""); qc.invalidateQueries({ queryKey: ["ai-credits"] }); }
+  };
+  return (
+    <div className="space-y-3 rounded-md border border-amber-500/30 p-3" data-testid="ai-tools">
+      <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-slate-200">{L("AI generator (Pro)", "Generatore IA (Pro)")}</span>
+        <span className="text-xs text-muted-foreground" data-testid="ai-credits">{cr ? `${L("AI credits left", "Crediti IA rimasti")}: ${cr.left}/${cr.limit} · ${L("renew on", "si rinnovano il")} ${new Date(cr.renews).toLocaleDateString()}` : L("Part of the master's Pro plan", "Fa parte del piano Pro del master")}</span></div>
+      <Textarea rows={2} value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={600} placeholder={L("Short prompt: the case, or what the document says…", "Breve spunto: il caso, oppure cosa dice il documento…")} data-testid="ai-prompt" />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={!!busy || !cr} onClick={() => run("suspect")} data-testid="ai-suspect"><Sparkles className="mr-1 h-4 w-4" />{busy === "suspect" ? "…" : L("Generate full suspect", "Genera Sospettato Completo")}</Button>
+        {gm && <><select className="sel h-9 w-44" value={style} onChange={(e) => setStyle(e.target.value)} data-testid="ai-style">{[["letter", "Lettera strappata"], ["news", "Articolo di cronaca"], ["telegram", "Telegramma"], ["diary", "Pagina di diario"], ["free", "Immagine libera"]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <Button size="sm" variant="secondary" disabled={!!busy || !cr || !prompt.trim()} onClick={() => run("handout")} data-testid="ai-handout">{busy === "handout" ? L("Drawing…", "Sto disegnando…") : L("Generate scene document", "Genera Documento di Scena")}</Button></>}
+      </div>
+      {out?.kind === "suspect" && out.data && <dl className="grid gap-1 rounded-md bg-background/60 p-3 text-sm sm:grid-cols-[110px_1fr]" data-testid="ai-suspect-result">{[["nome", "Nome"], ["occupazione", "Occupazione"], ["tratto", "Tratto distintivo"], ["alibi", "Alibi dichiarato"], ["segreto", "Segreto (solo master)"]].filter(([k]) => out.data[k]).map(([k, l]) => <div key={k} className="contents"><dt className="eyebrow">{l}</dt><dd className={k === "segreto" ? "text-red-300" : ""}>{out.data[k]}</dd></div>)}</dl>}
+      {out?.kind === "handout" && out.url && <a href={fileUrl(out.url)} target="_blank" rel="noreferrer"><img src={fileUrl(out.url)} alt="" className="max-h-72 rounded-md border" data-testid="ai-handout-result" /></a>}
+      <p className="text-xs text-muted-foreground">{gm ? L("Scene documents start as master-only on the board: reveal them or show them full screen from the tabletop.", "I documenti nascono come Solo Master sulla lavagna: rivelali o mostrali a schermo intero dal tavolo virtuale.") : L("The suspect's secret is visible only to the master.", "Il segreto del sospettato lo vede solo il master.")}</p>
+    </div>
+  );
+}
+
+export function Notebook({ ch, save, cid, gm }) {
   const { L } = useL();
   const nb = ch.extra?.notebook || {}, notes = nb.notes || [], faces = nb.faces || [];
   const put = (patch) => save({ extra: { ...ch.extra, notebook: { ...nb, ...patch } } });
@@ -60,6 +95,7 @@ export function Notebook({ ch, save, cid }) {
     } catch (e) {
       const code = e.response?.data?.detail || e.message;
       if (code === "plan_identikit") return;
+      if (code === "ai_credits") { toast.error(L("This month's AI generations are used up.", "Le generazioni IA di questo mese sono finite.")); return; }
       toast.error(code === "credits" ? L("The image credits (Universal Key) are used up for today or need a top-up.", "I crediti immagine (Universal Key) sono finiti per oggi o vanno ricaricati.") : code === "too_many" ? L("Too many identikits today, try again tomorrow.", "Troppi identikit oggi, riprova domani.") : L("The identikit could not be generated.", "Non sono riuscito a generare l'identikit."));
     } finally { setBusy(""); }
   };
@@ -94,6 +130,7 @@ export function Notebook({ ch, save, cid }) {
           <div className="mt-1 flex items-center justify-between gap-1 text-sm"><span className="truncate">{f.name}</span>{save && <button className="text-muted-foreground hover:text-red-400" onClick={() => put({ faces: faces.filter((x) => x.id !== f.id) })} aria-label="delete" data-testid={`identikit-del-${f.id}`}><Trash2 className="h-4 w-4" /></button>}</div>
           {f.desc && <p className="mt-0.5 line-clamp-3 text-[11px] text-muted-foreground">{f.desc}</p>}</li>)}</ul>}
       </div>
+      {save && <AiTools cid={cid} gm={gm} />}
       <ClueBoard nb={nb} put={put} canEdit={!!save} />
     </section>
   );

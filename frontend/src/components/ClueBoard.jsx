@@ -11,7 +11,7 @@ const W = 1100, H = 560, CW = 140;
 const KINDS = { clue: ["Clue", "Indizio", "#eab308", "#fef3a6"], suspect: ["Suspect", "Sospettato", "#dc2626", "#fecaca"], place: ["Place", "Luogo", "#16a34a", "#bbf7d0"], note: ["Note", "Appunto", "#a3a3a3", "#f5f0e6"], face: ["Identikit", "Identikit", "#c084fc", "#f5f0e6"], image: ["Picture", "Immagine", "#38bdf8", "#f5f0e6"], entity: ["Codex", "Codex", "#fb923c", "#ffedd5"] };
 
 // Cork board: notes, identikits and free cards, joined by red threads. Stored in extra.notebook.board.
-export function ClueBoard({ nb, put, canEdit, shared, faces = [], entities = [], cid }) {
+export function ClueBoard({ nb, put, canEdit, shared, faces = [], entities = [], cid, gm, onShow }) {
   const { L } = useL();
   const board = nb.board || {}, links = board.links || [], own = board.cards || [];
   const cards = [...(nb.notes || []).map((n) => ({ id: `n:${n.id}`, kind: "note", text: n.title || n.text?.slice(0, 40) || L("Untitled note", "Appunto senza titolo") })),
@@ -51,7 +51,7 @@ export function ClueBoard({ nb, put, canEdit, shared, faces = [], entities = [],
       {!shared && <div className="mb-2 text-sm text-slate-200">{L("Clue board (personal)", "Bacheca degli indizi (personale)")}</div>}
       <div className="mb-2 flex flex-wrap gap-3 text-xs text-muted-foreground" data-testid="board-legend">{["clue", "suspect", "place"].map((k) => <span key={k} className="flex items-center gap-1"><i className="inline-block h-3 w-3 rounded-sm" style={{ background: KINDS[k][2] }} />{L(KINDS[k][0], KINDS[k][1])}</span>)}</div>
       {canEdit && <div className="mb-2 flex flex-wrap items-center gap-2">
-        <select className="sel h-8 w-32" value={kind} onChange={(e) => setKind(e.target.value)} data-testid="board-kind">{["clue", "suspect", "place"].map((k) => <option key={k} value={k}>{L(KINDS[k][0], KINDS[k][1])}</option>)}</select>
+        <select className="sel h-8 w-32" value={kind} onChange={(e) => setKind(e.target.value)} data-testid="board-kind">{["clue", "suspect", "place", ...(shared ? ["note"] : [])].map((k) => <option key={k} value={k}>{L(KINDS[k][0], KINDS[k][1])}</option>)}</select>
         <Input className="h-8 w-56" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder={L("New card…", "Nuovo cartellino…")} data-testid="board-text" />
         <Button size="sm" variant="secondary" onClick={add} data-testid="board-add"><Plus className="mr-1 h-4 w-4" />{L("Pin it", "Appendi")}</Button>
         {shared && <UploadButton onUploaded={(f, file) => pin({ kind: "image", text: file.name.replace(/\.[^.]+$/, "").slice(0, 80), img: f.url })} testid="board-upload">{L("Picture", "Immagine")}</UploadButton>}
@@ -74,11 +74,16 @@ export function ClueBoard({ nb, put, canEdit, shared, faces = [], entities = [],
               </div>); })}
           {cards.map((c) => { const [, , color, paper] = KINDS[c.kind] || KINDS.clue; return (
             <div key={c.id} onPointerDown={(e) => down(e, c)} onClick={() => click(c)} data-testid={`board-card-${c.id}`}
-              className={`absolute select-none rounded-sm p-1.5 text-[12px] leading-tight text-slate-900 shadow-lg ${from === c.id ? "ring-2 ring-red-500" : ""}`} style={{ left: at[c.id].x, top: at[c.id].y, width: CW, minHeight: hOf(c), touchAction: "none", background: paper, borderTop: `5px solid ${color}` }}>
+              className={`absolute select-none rounded-sm p-1.5 text-[12px] leading-tight text-slate-900 shadow-lg ${from === c.id ? "ring-2 ring-red-500" : ""}`} style={{ left: at[c.id].x, top: at[c.id].y, width: CW, minHeight: hOf(c), touchAction: "none", opacity: c.hidden ? 0.6 : 1, background: c.kind === "note" && shared ? "#fef08a" : paper, borderTop: `5px solid ${color}` }}>
               <span className="absolute -top-2 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full border border-black/40" style={{ background: color }} />
               {c.img && <img src={fileUrl(c.img)} alt="" draggable={false} className="mb-1 h-24 w-full rounded-sm object-cover" />}
               <div className="text-[9px] font-semibold uppercase tracking-wide opacity-60">{L(KINDS[c.kind][0], KINDS[c.kind][1])}</div>
               <div className="break-words">{c.text}</div>
+              {c.note && <div className="mt-0.5 whitespace-pre-wrap text-[10px] opacity-80">{c.note}</div>}
+              {c.secret && <div className="mt-0.5 rounded bg-red-900/15 px-1 text-[10px] text-red-800" data-testid={`board-secret-${c.own}`}>{L("Secret", "Segreto")}: {c.secret}</div>}
+              {shared && gm && c.own && !linking && <div className="mt-1 flex flex-wrap gap-1" onPointerDown={(e) => e.stopPropagation()}>
+                <button className={`rounded px-1 text-[9px] font-semibold ${c.hidden ? "bg-slate-800 text-amber-200" : "bg-black/10"}`} onClick={() => save({ cards: own.map((x) => (x.id === c.own ? { ...x, hidden: !x.hidden } : x)) })} data-testid={`board-hide-${c.own}`}>{c.hidden ? L("Master only · reveal", "Solo Master · rivela") : L("Hide", "Nascondi")}</button>
+                {c.img && onShow && <button className="rounded bg-black/10 px-1 text-[9px] font-semibold" onClick={() => onShow(c)} data-testid={`board-show-${c.own}`}>{L("Show to all", "Mostra a tutti")}</button>}</div>}
               {c.kind === "entity" && c.ref && cid && !linking && <Link to={`/c/${cid}/world/${c.ref}`} className="text-[10px] text-orange-700 underline" onPointerDown={(e) => e.stopPropagation()} data-testid={`board-open-${c.own}`}>{L("Open entry", "Apri la voce")}</Link>}
               {canEdit && c.own && !linking && <button className="absolute right-0.5 top-0.5 text-slate-500 hover:text-red-600" onPointerDown={(e) => e.stopPropagation()} onClick={() => save({ cards: own.filter((x) => x.id !== c.own), links: links.filter((l) => l.a !== c.id && l.b !== c.id) })} aria-label="delete" data-testid={`board-del-${c.own}`}><Trash2 className="h-3 w-3" /></button>}
             </div>); })}

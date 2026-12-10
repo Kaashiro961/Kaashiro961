@@ -364,7 +364,7 @@ def personal_out(d: dict) -> dict:
 
 
 def personal_data(body: PersonalIn) -> dict:
-    return {k: str(body.data.get(k, ""))[:n] for k, n in (("hd", 200), ("prim", 200), ("saves", 200), ("train", 200), ("text", 20000))}
+    return {k: str(body.data.get(k, ""))[:n] for k, n in (("hd", 200), ("prim", 200), ("saves", 200), ("train", 200), ("text", 20000), ("link", 500), ("file", 200), ("file_name", 120))}
 
 
 @api.get("/my/homebrew")
@@ -430,16 +430,36 @@ class BoardIn(BaseModel):
 @api.get("/campaigns/{cid}/board")
 async def get_board(cid: str, user: User):
     ctx = await access(cid, user)
-    return ctx["camp"].get("board") or {"cards": [], "pos": {}, "links": []}
+    if not await owner_is_pro(ctx["camp"]):
+        raise HTTPException(402, "plan_board")
+    board = ctx["camp"].get("board") or {"cards": [], "pos": {}, "links": []}
+    if ctx["camp"].get("owner_id") == user["user_id"]:
+        return board
+    gone = {f"c:{c['id']}" for c in board["cards"] if c.get("hidden")}
+    return {"cards": [{k: v for k, v in c.items() if k != "secret"} for c in board["cards"] if not c.get("hidden")], "pos": board.get("pos", {}), "links": [x for x in board.get("links", []) if x["a"] not in gone and x["b"] not in gone]}
 
 
 @api.put("/campaigns/{cid}/board")
 async def put_board(cid: str, body: BoardIn, user: User):
     ctx = await access(cid, user)
-    cards = [{"id": str(c.get("id", ""))[:24], "kind": c.get("kind") if c.get("kind") in ("clue", "suspect", "place", "image", "face", "entity") else "clue", "text": str(c.get("text", ""))[:80],
+    if not await owner_is_pro(ctx["camp"]):
+        raise HTTPException(402, "plan_board")
+    master = ctx["camp"].get("owner_id") == user["user_id"]
+    old = (ctx["camp"].get("board") or {})
+    old_cards = {c["id"]: c for c in old.get("cards", [])}
+    keep = lambda c: {k: (c if master else old_cards.get(str(c.get("id")), {})).get(k) for k in ("hidden", "secret") if (c if master else old_cards.get(str(c.get("id")), {})).get(k)}  # noqa: E731
+    cards = [{"id": str(c.get("id", ""))[:24], "kind": c.get("kind") if c.get("kind") in ("clue", "suspect", "place", "image", "face", "entity", "note") else "clue", "text": str(c.get("text", ""))[:80],
+              **({"note": str(c["note"])[:700]} if c.get("note") else {}), **keep(c),
               **({"img": c["img"][:200]} if isinstance(c.get("img"), str) and c["img"].startswith("/api/files/") else {}),
               **({"ref": c["ref"][:40]} if isinstance(c.get("ref"), str) else {})} for c in body.cards]
     board = {"cards": cards, "pos": dict(list(body.pos.items())[:400]), "links": [{"id": x.get("id", "")[:24], "a": x.get("a", "")[:40], "b": x.get("b", "")[:40], "label": x.get("label", "")[:40]} for x in body.links]}
+    if not master:  # players never see the master-only cards: keep them and their threads
+        sent = {c["id"] for c in cards}
+        hid = [c for c in old.get("cards", []) if c.get("hidden") and c["id"] not in sent]
+        gone = {f"c:{c['id']}" for c in hid}
+        board["cards"] += hid
+        board["links"] += [x for x in old.get("links", []) if x["a"] in gone or x["b"] in gone]
+        board["pos"] = {**{k: v for k, v in old.get("pos", {}).items() if k in gone}, **board["pos"]}
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"board": board}})
     return board
 
@@ -956,13 +976,146 @@ def fal_generate(endpoint: str, payload: dict) -> bytes:
     raise RuntimeError("timeout")
 
 
+AI_MONTHLY = 40
+
+
+async def ai_account(user: dict, campaign_id: str) -> str:
+    """The Pro account whose monthly AI credits are used: the caller if Pro, else the Pro master of the campaign."""
+    if user["pro"]:
+        return user["user_id"]
+    if campaign_id:
+        camp = (await access(campaign_id, user))["camp"]
+        if await owner_is_pro(camp):
+            return camp["owner_id"]
+    raise HTTPException(402, "plan_identikit")
+
+
+def ai_month() -> tuple[str, str]:
+    now = datetime.now(timezone.utc)
+    nxt = datetime(now.year + (now.month == 12), now.month % 12 + 1, 1, tzinfo=timezone.utc)
+    return now.strftime("%Y-%m"), nxt.date().isoformat()
+
+
+async def ai_credits(account: str) -> dict:
+    month, renews = ai_month()
+    used = (await db.ai_usage.find_one({"owner_id": account, "month": month}) or {}).get("n", 0)
+    return {"used": used, "limit": AI_MONTHLY, "left": max(0, AI_MONTHLY - used), "renews": renews}
+
+
+async def ai_spend(account: str, n: int = 1):
+    """Atomically takes one credit (or gives it back with n=-1); 429 when the month is used up."""
+    month, _ = ai_month()
+    if n > 0 and (await ai_credits(account))["left"] <= 0:
+        raise HTTPException(429, "ai_credits")
+    await db.ai_usage.update_one({"owner_id": account, "month": month}, {"$inc": {"n": n}}, upsert=True)
+
+
+@api.get("/ai/credits")
+async def get_ai_credits(user: User, campaign_id: str = ""):
+    return await ai_credits(await ai_account(user, campaign_id))
+
+
+def fal_text(prompt: str) -> str:
+    headers = {"Authorization": f"Bearer {os.environ['EMERGENT_LLM_KEY']}", "Content-Type": "application/json"}
+    sub = requests.post(f"{FAL_BASE}/proxy", headers={**headers, "X-Fal-Target-Url": "https://queue.fal.run/fal-ai/any-llm"}, json={"prompt": prompt, "model": "google/gemini-2.5-flash"}, timeout=60)
+    if sub.status_code == 402 or "daily_limit" in sub.text:
+        raise FalCredits()
+    sub.raise_for_status()
+    urls = sub.json()
+    for u in (urls["status_url"], urls["response_url"]):
+        if not u.startswith(f"{FAL_BASE}/queue/"):
+            raise RuntimeError("untrusted queue url")
+    for _ in range(60):
+        state = (requests.get(urls["status_url"], headers=headers, timeout=30).json().get("status") or "").upper()
+        if state in ("COMPLETED", "OK"):
+            return requests.get(urls["response_url"], headers=headers, timeout=60).json().get("output") or ""
+        if state in ("FAILED", "CANCELLED", "CANCELED", "ERROR"):
+            raise RuntimeError(f"generation {state}")
+        time.sleep(2)
+    raise RuntimeError("timeout")
+
+
+HANDOUT_STYLE = {
+    "letter": "a torn handwritten letter on aged yellowed paper, ink stains, creases, ragged edges",
+    "news": "a vintage newspaper clipping from the 1920s, printed columns, bold headline, yellowed and frayed paper",
+    "telegram": "a vintage telegram form with typewritten strips of text glued on, stamps and creases",
+    "diary": "a page torn from an old diary, cursive handwriting in ink, date at the top, aged paper",
+    "free": "a period prop for a mystery tabletop game, aged, realistic",
+}
+
+
+class AiIn(BaseModel):
+    kind: Literal["suspect", "handout"]
+    campaign_id: str
+    prompt: str = Field(default="", max_length=600)
+    style: Literal["letter", "news", "telegram", "diary", "free"] = "letter"
+
+
+async def pin_card(camp_id, card: dict):
+    await db.campaigns.update_one({"_id": camp_id}, {"$push": {"board.cards": card}})
+
+
+async def run_ai(tid, account: str, user_id: str, camp: dict, body: AiIn):
+    try:
+        if body.kind == "suspect":
+            ask = ("Sei l'assistente di un master di un gioco investigativo. Inventa un sospettato originale" + (f" per questo caso: {body.prompt}" if body.prompt else "") +
+                   '. Rispondi SOLO con JSON valido, in italiano, con le chiavi: "nome", "occupazione", "tratto" (tratto distintivo), "alibi" (alibi dichiarato), "segreto" (segreto nascosto). Frasi brevi.')
+            raw = await asyncio.to_thread(fal_text, ask)
+            data = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+            sus = {k: str(data.get(k, ""))[:300] for k in ("nome", "occupazione", "tratto", "alibi", "segreto")}
+            await pin_card(camp["_id"], {"id": secrets.token_hex(6), "kind": "suspect", "text": f"{sus['nome']} — {sus['occupazione']}"[:80], "note": f"Tratto: {sus['tratto']}\nAlibi: {sus['alibi']}"[:700], "secret": sus["segreto"]})
+            is_master = camp.get("owner_id") == user_id
+            await db.identikits.update_one({"_id": tid}, {"$set": {"status": "done", "data": sus if is_master else {**sus, "segreto": ""}}})
+        else:
+            prompt = f"{HANDOUT_STYLE[body.style]}. Content of the document: {body.prompt}. The text on the document is written in Italian and is legible. Photographed flat from above on a dark wooden desk."
+            img = await asyncio.to_thread(fal_generate, "fal-ai/nano-banana", {"prompt": prompt, "num_images": 1, "output_format": "jpeg", "aspect_ratio": "3:4"})
+            stored = await asyncio.to_thread(put_object, f"{APP_NAME}/uploads/{uuid.uuid4()}.jpg", img, "image/jpeg")
+            key = secrets.token_urlsafe(18)
+            res = await db.files.insert_one({"key": key, "owner_id": user_id, "storage_path": stored["path"], "original_filename": "handout.jpg", "content_type": "image/jpeg", "size": len(img), "is_deleted": False, "created_at": now_iso()})
+            url = f"/api/files/{res.inserted_id}?k={key}"
+            await pin_card(camp["_id"], {"id": secrets.token_hex(6), "kind": "image", "text": (body.prompt or "Documento")[:80], "img": url, "hidden": True})
+            await db.identikits.update_one({"_id": tid}, {"$set": {"status": "done", "url": url}})
+    except Exception as exc:
+        await ai_spend(account, -1)
+        logger.error("ai generation failed: %s", exc)
+        await db.identikits.update_one({"_id": tid}, {"$set": {"status": "error", "error": "credits" if isinstance(exc, FalCredits) else "failed"}})
+
+
+@api.post("/ai/generate")
+async def ai_generate(body: AiIn, user: User):
+    ctx = await access(body.campaign_id, user)
+    if body.kind == "handout" and (ctx["camp"].get("owner_id") != user["user_id"] or not body.prompt.strip()):
+        raise HTTPException(403, "Only the master creates scene documents")
+    account = await ai_account(user, body.campaign_id)
+    await ai_spend(account)
+    res = await db.identikits.insert_one({"owner_id": user["user_id"], "status": "running", "ts": time.time()})
+    task = asyncio.create_task(run_ai(res.inserted_id, account, user["user_id"], ctx["camp"], body))
+    identikit_tasks.add(task)
+    task.add_done_callback(identikit_tasks.discard)
+    return {"id": str(res.inserted_id)}
+
+
+@api.get("/campaigns/{cid}/export")
+async def export_campaign(cid: str, user: User):
+    """Backup for the Pro master: characters, identikits and the clue board."""
+    ctx = await access(cid, user)
+    camp = ctx["camp"]
+    if camp.get("owner_id") != user["user_id"]:
+        raise HTTPException(403, "Only the master exports the campaign")
+    if not await owner_is_pro(camp):
+        raise HTTPException(402, "plan_export")
+    chars = [Character.from_mongo(d).out() async for d in db.characters.find({"campaign_id": cid, **LIVE})]
+    faces = [{**f, "character": c["name"]} for c in chars for f in ((c.get("extra") or {}).get("notebook") or {}).get("faces", [])]
+    return {"exported_at": now_iso(), "campaign": {"id": cid, "name": camp.get("name"), "description": camp.get("description", ""), "ruleset": camp.get("ruleset", "")}, "characters": chars, "identikits": faces, "board": camp.get("board") or {"cards": [], "pos": {}, "links": []}}
+
+
 class IdentikitIn(BaseModel):
     description: str = Field(default="", max_length=1500)
     sketch: str = Field(default="", max_length=1_500_000, pattern=r"^(data:image/(jpeg|png);base64,[A-Za-z0-9+/=]+)?$")
     campaign_id: str = ""
 
 
-async def run_identikit(tid, user_id: str, body: IdentikitIn):
+async def run_identikit(tid, user_id: str, body: IdentikitIn, account: str = ""):
     try:
         face = f" The face: {body.description}." if body.description else ""
         if body.sketch:
@@ -975,8 +1128,10 @@ async def run_identikit(tid, user_id: str, body: IdentikitIn):
         res = await db.files.insert_one({"key": key, "owner_id": user_id, "storage_path": stored["path"], "original_filename": "identikit.jpg", "content_type": "image/jpeg", "size": len(data), "is_deleted": False, "created_at": now_iso()})
         await db.identikits.update_one({"_id": tid}, {"$set": {"status": "done", "url": f"/api/files/{res.inserted_id}?k={key}"}})
     except FalCredits:
+        await ai_spend(account, -1)
         await db.identikits.update_one({"_id": tid}, {"$set": {"status": "error", "error": "credits"}})
     except Exception as exc:
+        await ai_spend(account, -1)
         logger.error("identikit failed: %s", exc)
         await db.identikits.update_one({"_id": tid}, {"$set": {"status": "error", "error": "failed"}})
 
@@ -988,12 +1143,10 @@ identikit_tasks: set = set()
 async def start_identikit(body: IdentikitIn, user: User):
     if not body.description.strip() and not body.sketch:
         raise HTTPException(422, "Describe the face or draw it")
-    if not user["pro"] and not (body.campaign_id and await owner_is_pro((await access(body.campaign_id, user))["camp"])):
-        raise HTTPException(402, "plan_identikit")
-    if await db.identikits.count_documents({"owner_id": user["user_id"], "ts": {"$gt": time.time() - 86400}}) >= 15:
-        raise HTTPException(429, "too_many")
+    account = await ai_account(user, body.campaign_id)
+    await ai_spend(account)
     res = await db.identikits.insert_one({"owner_id": user["user_id"], "status": "running", "ts": time.time()})
-    task = asyncio.create_task(run_identikit(res.inserted_id, user["user_id"], body))
+    task = asyncio.create_task(run_identikit(res.inserted_id, user["user_id"], body, account))
     identikit_tasks.add(task)
     task.add_done_callback(identikit_tasks.discard)
     return {"id": str(res.inserted_id)}
@@ -1004,17 +1157,19 @@ async def identikit_status(tid: str, user: User):
     doc = await db.identikits.find_one({"_id": oid(tid), "owner_id": user["user_id"]})
     if not doc:
         raise HTTPException(404, "Not found")
-    return {"status": doc["status"], "url": doc.get("url", ""), "error": doc.get("error", "")}
+    return {"status": doc["status"], "url": doc.get("url", ""), "error": doc.get("error", ""), "data": doc.get("data")}
 
 
 @api.post("/files")
 async def upload_file(user: User, file: UploadFile = File(...)):
     ctype = file.content_type or ""
-    if not (ctype.startswith("image/") or ctype.startswith("audio/")):
+    if not (ctype.startswith("image/") or ctype.startswith("audio/") or ctype == "application/pdf"):
         raise HTTPException(415, "Sono ammessi solo immagini o audio")
     data = await file.read()
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "File troppo grande (massimo 25 MB)")
+    if ctype == "application/pdf" and data[:5] != b"%PDF-":
+        raise HTTPException(415, "PDF non valido")
     if ctype.startswith("image/"):
         # Only raster images, recognised by their first bytes: SVG and other scriptable formats are refused.
         ctype = image_type(data)
