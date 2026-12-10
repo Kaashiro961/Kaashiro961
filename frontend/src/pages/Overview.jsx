@@ -4,7 +4,13 @@ import { toast as xToast } from "sonner";
 const esc = (v) => String(v ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 // Pro: JSON download, or a printable page (the browser's "Save as PDF").
 async function exportBackup(cid, kind) {
-  const win = kind === "pdf" ? window.open("", "_blank") : null;
+  const save = (blob, ext) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `backup-campagna.${ext}`; a.click(); };
+  if (kind === "pdf") {
+    const t = xToast.loading("Preparo il PDF…");
+    try { save(await xApi.blob(`/campaigns/${cid}/export.pdf`), "pdf"); xToast.success("PDF scaricato", { id: t }); } catch (e) { xToast.dismiss(t); if (e.response?.status !== 402) xToast.error("Esportazione non riuscita"); }
+    return;
+  }
+  const win = null;
   let d;
   try { d = await xApi.get(`/campaigns/${cid}/export`); } catch (e) { win?.close(); if (e.response?.status !== 402) xToast.error("Esportazione non riuscita"); return; }
   if (kind === "json") { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = `${d.campaign.name || "campagna"}-backup.json`; a.click(); return; }

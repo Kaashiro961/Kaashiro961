@@ -181,3 +181,8 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Plans aggiornata; Homebrew Personale con link e file (PDF/immagine); login con illustrazione grande e d20 nel riquadro di accesso.
 ### Backlog
 - P1: pubblicare in produzione; restrizione CORS; P2: PDF generato lato server, immagini incantesimi rimaste in coda.
+
+## Dic 2026 — PDF diretto, Cronologia del caso, ritratto sul segnalino (auto-test: pytest + curl + render PDF + screenshot)
+- `GET /api/campaigns/{cid}/export.pdf` (reportlab): PDF impaginato con personaggi, identikit, lavagna, collegamenti e immagini; solo master Pro.
+- Carte della lavagna con `at` (momento in cui diventano visibili); "Cronologia del caso" sotto la lavagna, raggruppata per giorno di gioco.
+- I segnalini dei personaggi nel VTT mostrano sempre il ritratto attuale della scheda.

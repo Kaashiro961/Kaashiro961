@@ -352,7 +352,7 @@ export default function TabletopSession() {
           {master && <button title={L("Add token", "Aggiungi segnalino")} aria-label="add token" onClick={() => setAdding(true)} data-testid="tool-add-token" className="rounded-md p-2 text-amber-400 hover:bg-accent"><UserPlus className="h-4 w-4" /></button>}
         </div>
         <div className="relative min-w-0 flex-1">
-          <VttCanvas artOf={(t) => (t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref)?.image : "")} s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck} aim={aimPick ? { ...aimPick, ok: aimOk } : null} onAimToken={onAimToken}
+          <VttCanvas artOf={(t) => (t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref)?.image : "")} charArt={(t) => (t.kind === "character" ? characters.find((c) => c.id === t.ref)?.portrait : "") || ""} s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck} aim={aimPick ? { ...aimPick, ok: aimOk } : null} onAimToken={onAimToken}
             cast={cast} onCastPoint={(pin) => setCast((c) => c && { ...c, pin })}
             canDrag={player ? (kind, item) => kind === "token" && item.kind === "character" && mine.has(item.ref) : null} onPlaced={() => {}} />
           {aimPick && <div className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-red-500/60 bg-background/95 px-4 py-2 text-sm shadow-xl" data-testid="aim-bar">

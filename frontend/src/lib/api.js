@@ -29,6 +29,7 @@ http.interceptors.response.use((r) => r, async (err) => {
 
 export const api = {
   get: (p) => http.get(p).then((r) => r.data),
+  blob: (p) => http.get(p, { responseType: "blob" }).then((r) => r.data),
   post: (p, b) => http.post(p, b).then((r) => r.data),
   put: (p, b) => http.put(p, b).then((r) => r.data),
   del: (p) => http.delete(p).then((r) => r.data),

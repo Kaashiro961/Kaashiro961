@@ -449,10 +449,15 @@ async def put_board(cid: str, body: BoardIn, user: User):
     old_cards = {c["id"]: c for c in old.get("cards", [])}
     keep = lambda c: {k: (c if master else old_cards.get(str(c.get("id")), {})).get(k) for k in ("hidden", "secret") if (c if master else old_cards.get(str(c.get("id")), {})).get(k)}  # noqa: E731
     cards = [{"id": str(c.get("id", ""))[:24], "kind": c.get("kind") if c.get("kind") in ("clue", "suspect", "place", "image", "face", "entity", "note") else "clue", "text": str(c.get("text", ""))[:80],
-              **({"note": str(c["note"])[:700]} if c.get("note") else {}), **keep(c),
+              **({"note": str(c["note"])[:700]} if c.get("note") else {}), **keep(c), **({"at": old_cards[str(c.get("id"))]["at"]} if old_cards.get(str(c.get("id")), {}).get("at") else {}),
               **({"img": c["img"][:200]} if isinstance(c.get("img"), str) and c["img"].startswith("/api/files/") else {}),
               **({"ref": c["ref"][:40]} if isinstance(c.get("ref"), str) else {})} for c in body.cards]
     board = {"cards": cards, "pos": dict(list(body.pos.items())[:400]), "links": [{"id": x.get("id", "")[:24], "a": x.get("a", "")[:40], "b": x.get("b", "")[:40], "label": x.get("label", "")[:40]} for x in body.links]}
+    for c in cards:  # case timeline: when each clue became visible to the table
+        if c.get("hidden"):
+            c.pop("at", None)
+        elif not c.get("at"):
+            c["at"] = now_iso()
     if not master:  # players never see the master-only cards: keep them and their threads
         sent = {c["id"] for c in cards}
         hid = [c for c in old.get("cards", []) if c.get("hidden") and c["id"] not in sent]
@@ -1063,7 +1068,7 @@ async def run_ai(tid, account: str, user_id: str, camp: dict, body: AiIn):
             raw = await asyncio.to_thread(fal_text, ask)
             data = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
             sus = {k: str(data.get(k, ""))[:300] for k in ("nome", "occupazione", "tratto", "alibi", "segreto")}
-            await pin_card(camp["_id"], {"id": secrets.token_hex(6), "kind": "suspect", "text": f"{sus['nome']} — {sus['occupazione']}"[:80], "note": f"Tratto: {sus['tratto']}\nAlibi: {sus['alibi']}"[:700], "secret": sus["segreto"]})
+            await pin_card(camp["_id"], {"id": secrets.token_hex(6), "kind": "suspect", "text": f"{sus['nome']} — {sus['occupazione']}"[:80], "note": f"Tratto: {sus['tratto']}\nAlibi: {sus['alibi']}"[:700], "secret": sus["segreto"], "at": now_iso()})
             is_master = camp.get("owner_id") == user_id
             await db.identikits.update_one({"_id": tid}, {"$set": {"status": "done", "data": sus if is_master else {**sus, "segreto": ""}}})
         else:
@@ -1095,9 +1100,7 @@ async def ai_generate(body: AiIn, user: User):
     return {"id": str(res.inserted_id)}
 
 
-@api.get("/campaigns/{cid}/export")
-async def export_campaign(cid: str, user: User):
-    """Backup for the Pro master: characters, identikits and the clue board."""
+async def export_data(cid: str, user: dict) -> dict:
     ctx = await access(cid, user)
     camp = ctx["camp"]
     if camp.get("owner_id") != user["user_id"]:
@@ -1107,6 +1110,116 @@ async def export_campaign(cid: str, user: User):
     chars = [Character.from_mongo(d).out() async for d in db.characters.find({"campaign_id": cid, **LIVE})]
     faces = [{**f, "character": c["name"]} for c in chars for f in ((c.get("extra") or {}).get("notebook") or {}).get("faces", [])]
     return {"exported_at": now_iso(), "campaign": {"id": cid, "name": camp.get("name"), "description": camp.get("description", ""), "ruleset": camp.get("ruleset", "")}, "characters": chars, "identikits": faces, "board": camp.get("board") or {"cards": [], "pos": {}, "links": []}}
+
+
+@api.get("/campaigns/{cid}/export")
+async def export_campaign(cid: str, user: User):
+    """Backup for the Pro master: characters, identikits and the clue board."""
+    return await export_data(cid, user)
+
+
+async def file_bytes(url: str) -> bytes | None:
+    """Bytes of an app-owned image referenced as /api/files/<id>?k=<key>."""
+    try:
+        fid, _, k = url.removeprefix("/api/files/").partition("?k=")
+        rec = await db.files.find_one({"_id": oid(fid), "is_deleted": False})
+        if not rec or not rec["content_type"].startswith("image/") or (rec.get("key") and rec["key"] != k):
+            return None
+        return await asyncio.to_thread(get_object, rec["storage_path"])
+    except Exception:
+        return None
+
+
+def build_pdf(d: dict, imgs: dict) -> bytes:
+    import io
+    from xml.sax.saxutils import escape as esc
+    from PIL import Image as PILImage
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    ss = getSampleStyleSheet()
+    body = ParagraphStyle("b", parent=ss["BodyText"], fontName="Times-Roman", fontSize=10, leading=13)
+    small = ParagraphStyle("s", parent=body, fontSize=8.5, leading=11, textColor=colors.HexColor("#555555"))
+    h1 = ParagraphStyle("h1", parent=ss["Title"], fontName="Times-Bold", fontSize=24, textColor=colors.HexColor("#5b3a12"))
+    h2 = ParagraphStyle("h2", parent=ss["Heading2"], fontName="Times-Bold", fontSize=15, textColor=colors.HexColor("#5b3a12"), spaceBefore=14, spaceAfter=6)
+    P = lambda t, st=body: Paragraph(esc(str(t or "")).replace("\n", "<br/>"), st)  # noqa: E731
+
+    def pic(url, w=32 * mm):
+        raw = imgs.get(url)
+        if not raw:
+            return ""
+        try:
+            im = PILImage.open(io.BytesIO(raw)).convert("RGB")
+            im.thumbnail((500, 500))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=80)
+            buf.seek(0)
+            return Image(buf, width=w, height=w * im.height / im.width)
+        except Exception:
+            return ""
+
+    def box(rows, widths):
+        t = Table(rows, colWidths=widths)
+        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#b9a27a")), ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fbf6ea")), ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6), ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+        return KeepTogether([t, Spacer(1, 5)])
+
+    W = A4[0] - 36 * mm
+    story = [Paragraph(esc(d["campaign"]["name"] or "Campagna"), h1), P(f"Backup del {d['exported_at'][:10]}", small)]
+    if d["campaign"].get("description"):
+        story.append(P(d["campaign"]["description"]))
+    story.append(Paragraph("Personaggi", h2))
+    AB = (("str", "FOR"), ("dex", "DES"), ("con", "COS"), ("int", "INT"), ("wis", "SAG"), ("cha", "CAR"))
+    for c in d["characters"]:
+        ab = c.get("abilities") or {}
+        lines = [Paragraph(f"<b>{esc(c.get('name') or '')}</b>", body), P(" · ".join(str(x) for x in (c.get("species"), c.get("cls"), c.get("subclass"), f"livello {c.get('level', 1)}") if x), small),
+                 P("   ".join(f"{l} {ab[k]}" for k, l in AB if k in ab) + (f"   PF {c['hp_current']}" if c.get("hp_current") is not None else ""))]
+        if c.get("skills"):
+            lines.append(P("Abilità: " + ", ".join(map(str, c["skills"])), small))
+        if c.get("inventory"):
+            lines.append(P("Inventario: " + ", ".join(str(i.get("name") or i.get("key") or "") for i in c["inventory"][:40]), small))
+        for k, l in (("appearance", "Aspetto"), ("backstory", "Storia"), ("notes", "Note")):
+            if c.get(k):
+                lines.append(P(f"{l}: {str(c[k])[:900]}", small))
+        story.append(box([[pic(c.get("portrait"), 26 * mm), lines]], [30 * mm, W - 30 * mm]))
+    if not d["characters"]:
+        story.append(P("Nessun personaggio.", small))
+    story.append(Paragraph("Identikit", h2))
+    for f in d["identikits"]:
+        story.append(box([[pic(f.get("url")), [Paragraph(f"<b>{esc(str(f.get('name') or 'Identikit'))}</b>", body), P(f"Taccuino di {f.get('character', '')}", small), P(f.get("desc", ""))]]], [36 * mm, W - 36 * mm]))
+    if not d["identikits"]:
+        story.append(P("Nessun identikit.", small))
+    story.append(Paragraph("Lavagna degli indizi", h2))
+    KIND = {"clue": "Indizio", "suspect": "Sospettato", "place": "Luogo", "image": "Immagine", "face": "Identikit", "entity": "Voce del Codex", "note": "Nota"}
+    names = {f"c:{c['id']}": c.get("text", "") for c in d["board"]["cards"]}
+    for c in d["board"]["cards"]:
+        lines = [Paragraph(f"<b>{esc(c.get('text') or '')}</b>", body), P(KIND.get(c.get("kind"), "") + (" · solo master" if c.get("hidden") else "") + (f" · rivelato il {c['at'][:10]}" if c.get("at") else ""), small)]
+        if c.get("note"):
+            lines.append(P(c["note"]))
+        if c.get("secret"):
+            lines.append(P(f"Segreto: {c['secret']}", ParagraphStyle("r", parent=body, textColor=colors.HexColor("#9b1c1c"))))
+        story.append(box([[pic(c.get("img")), lines]], [36 * mm, W - 36 * mm]))
+    if not d["board"]["cards"]:
+        story.append(P("Lavagna vuota.", small))
+    links = [x for x in d["board"].get("links", []) if x["a"] in names and x["b"] in names]
+    if links:
+        story.append(Paragraph("Collegamenti", h2))
+        story += [P(f"• {names[x['a']]}  —  {names[x['b']]}" + (f": {x['label']}" if x.get("label") else "")) for x in links]
+    out = io.BytesIO()
+    foot = lambda cv, doc: (cv.setFont("Times-Roman", 8), cv.setFillColor(colors.grey), cv.drawCentredString(A4[0] / 2, 10 * mm, f"Grimvault · {d['campaign']['name']} · pagina {doc.page}"))  # noqa: E731
+    SimpleDocTemplate(out, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=18 * mm, title=d["campaign"]["name"] or "Grimvault").build(story, onFirstPage=foot, onLaterPages=foot)
+    return out.getvalue()
+
+
+@api.get("/campaigns/{cid}/export.pdf")
+async def export_campaign_pdf(cid: str, user: User):
+    d = await export_data(cid, user)
+    urls = [u for u in dict.fromkeys([c.get("portrait") for c in d["characters"]] + [f.get("url") for f in d["identikits"]] + [c.get("img") for c in d["board"]["cards"]]) if isinstance(u, str) and u.startswith("/api/files/")][:60]
+    imgs = dict(zip(urls, await asyncio.gather(*(file_bytes(u) for u in urls))))
+    pdf = await asyncio.to_thread(build_pdf, d, imgs)
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="grimvault-backup.pdf"'})
 
 
 class IdentikitIn(BaseModel):
