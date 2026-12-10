@@ -3,9 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { ClerkProvider } from "@clerk/react";
 import { dark } from "@clerk/ui/themes";
 
+const D20 = `${window.location.origin}/icon.svg`;
 const appearance = {
   theme: dark,
   captcha: { theme: "dark" },
+  layout: { logoImageUrl: D20, logoPlacement: "inside" },
+  options: { logoImageUrl: D20, logoPlacement: "inside" },
+  elements: { logoBox: { height: "76px", justifyContent: "center" }, logoImage: { height: "76px", width: "76px" } },
   variables: { colorPrimary: "#f4c659", colorPrimaryForeground: "#0c1b29", colorBackground: "#16283a", colorForeground: "#eaf1f6", colorInput: "#0f1e2d", colorInputForeground: "#eaf1f6", colorBorder: "#37516a", fontFamily: "Outfit, system-ui, sans-serif", borderRadius: "0.9rem" },
 };
 

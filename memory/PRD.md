@@ -172,3 +172,12 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Legal: `LegalFooter` on all pages (compact one-line on tabletop and sign-in), pages /licenze, /privacy, /termini (privacy/terms are TEMPLATES, need owner's legal details + professional review).
 - Settings page /impostazioni: plan, "Gestisci o Annulla Abbonamento" → POST /api/payments/portal (Stripe Customer Portal; `users.stripe_customer_id`), links to legal pages.
 - Mobile: modal width/padding, dice/pointer modal touch targets, homebrew grids; sign-in page bigger with app icon (public/icon.svg, also favicon).
+
+## Dic 2026 — Batch PRO investigativo (testato: iteration_8, 71/71 backend, frontend OK)
+- Lavagna Indizi nel VTT (pulsante `tool-board`): post-it, immagini, identikit, fili, carte "Solo Master" (filtrate lato server), "Mostra a tutti" a schermo intero.
+- Taccuino: campo Specie nell'identikit; "Genera Sospettato Completo" (segreto solo master); "Genera Documento di Scena" (solo master: lettera, giornale, telegramma, diario, immagine libera).
+- 40 generazioni IA/mese per account Pro (collezione `ai_usage`, chiave mese; rinnovo il 1° del mese, senza cron; rimborso se la generazione fallisce). I giocatori usano i crediti del master Pro.
+- Export backup JSON / PDF (stampa) per il master Pro dalla Panoramica.
+- Plans aggiornata; Homebrew Personale con link e file (PDF/immagine); login con illustrazione grande e d20 nel riquadro di accesso.
+### Backlog
+- P1: pubblicare in produzione; restrizione CORS; P2: PDF generato lato server, immagini incantesimi rimaste in coda.
