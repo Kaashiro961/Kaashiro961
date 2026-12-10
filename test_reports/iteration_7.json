@@ -1,0 +1,42 @@
+{
+  "summary": "Iteration 7 (plans/payments/clue-board/turn-actions). BACKEND: 46/46 regression pass + 18 new tests in /app/backend/tests/test_plans_payments.py all PASS (64/64 total, junit at /app/test_reports/pytest/pytest_iter7_full.xml). Covered: GET /api/me shape (pro/pro_forever/pro_until/pro_cancelled) for Pro (zz_master) & Free (zz_player); FREE user 1st campaign OK + 2nd POST /api/campaigns returns 402 plan_campaigns; Pro user creates several campaigns; POST /api/invites/{code}/join returns 402 plan_players when free-owned camp has 4 members (seeded via direct Mongo on a ZZ test campaign) and 200 for Pro master's camp; POST /api/sessions/{sid}/rtc returns 402 plan_call for free owner and 200 for Pro; POST /api/identikit returns 402 plan_identikit for free user without Pro campaign_id (no real AI run); Stripe /api/payments/checkout for pro_monthly and pro_yearly returns checkout.stripe.com URL + cs_ session_id and inserts payment_transactions pending; invalid lookup_key -> 422, invalid origin_url -> 422; GET /payments/status/{sid} returns pending (unknown -> 404); POST /api/stripe/webhook with bad signature -> 400; POST /api/sessions/{sid}/act validation (kind in action|bonus|reaction) + 403 when not your turn; investigator ruleset campaign creation OK. FRONTEND (1920x1080): (A) Campaigns list shows plan-link ('Piano gratuito · passa a Pro'); /plan for zz_master shows plan-free + plan-pro + plan-active with Italian 'Pro attivo, si rinnova intorno al 12/6/2036' and Annulla il rinnovo button; /plan for zz_player (free) shows plan-buy-monthly + plan-buy-yearly + plan-current-free; /payment/cancel route renders payment-cancelled testid with 'Pagamento annullato, non è stato addebitato nulla.'. (B) 2nd-campaign toast: free zz_player with 1 owned ZZ, opens 'Nuova campagna' dialog, submits 'ZZ UI Second' -> Italian toast 'Il piano gratuito include 1 campagna come master…' with action 'Vedi i piani' visible; a secondary generic 'Salvataggio non riuscito' toast ALSO appears (minor UX note). (C) VTT turn actions in ZZ Share UI / Arena (campaign 6b129f2ead87e9af6a2da420, session 6b129f31ad87e9af6a2da421) as zz_master: 'Tira per tutti' rolls initiative; turn-banner appears with turn-act-action, turn-act-bonus, turn-act-reaction (all data-used='no') and turn-end; clicking turn-act-action toggles data-used 'no'->'yes'->'no'; pressing turn-end advances active token (Drago Rosso Adulto->ZZ Multi, Round 1) and all three chips reset to 'no'. (D) Investigator notebook + clue board: created ZZ Indagine UI2 campaign with ruleset='investigator', created character with extra.ruleset='investigator'; sheet renders notebook section with notebook-add-note, identikit (canvas + name + 7 PARTS inputs + save-sketch + generate), clue-board (board-surface, board-kind select, board-text, board-add, board-link). Clicked notebook-add-note -> a note card appears as board-card-n:<id>. Added free 'Indizio TEST' via board-text+board-add -> board-card-c:<id> created. Enter link mode (board-link) -> clicked both cards -> SVG board-thread-<id> rendered between them. A character WITHOUT extra.ruleset='investigator' does NOT render the Notebook (verified; gate is `ch.extra?.ruleset === 'investigator'` in CharacterSheet.jsx L53/L161). Cleanup: all ZZ test campaigns deleted. NOT exercised (acceptable per brief): real Stripe checkout completion (card 4242…), real AI identikit generation (daily credits), condition-duration auto-removal end-of-turn save (AreaDamage flow requires longer scripted VTT setup - behavior covered indirectly via /act 403/422 tests and the existing turn-mode regression suite). Backend pytest fully passes so area/condition/turn timing is intact at the API layer.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Create campaign 402 plan_campaigns", "issue": "On 402 both the plan-specific toast ('Il piano gratuito include 1 campagna come master…') AND a generic 'Salvataggio non riuscito' toast are shown. The generic one is redundant/noisy because api.js already surfaces the plan toast via the 402 interceptor. Consider suppressing the local failure toast in Campaigns.jsx when err.response?.status===402.", "affected_selectors": ["[data-testid=plan-link]"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_plans_payments.py",
+    "/app/backend/tests/test_grimvault_api.py",
+    "/app/backend/tests/test_ruleset.py",
+    "/app/backend/tests/test_chat_roll.py",
+    "/app/backend/tests/test_vtt_iteration6.py",
+    "/app/test_reports/pytest/pytest_iter7_full.xml"
+  ],
+  "action_items": [
+    "(OPTIONAL) In Campaigns.jsx (and anywhere a mutation calls api.post for create) suppress the generic failure toast when err.response?.status === 402; the plan-interceptor toast already carries the correct Italian message and the 'Vedi i piani' action.",
+    "(INFO) Condition-duration auto-removal (TS di fine turno, round 'until') and attack auto-marking of action chip were not driven end-to-end via Playwright this run (the AreaDamage/Hold Person flow requires a chain of UI interactions through MonsterSheet); the client code at TabletopSession.jsx + cast.js is in place and backend /act tests pass. Main agent can self-verify by casting Hold Person with DC 30 + rounds=1 and pressing Fine turno."
+  ],
+  "critical_code_review_comments": [
+    "server.py L941 /api/payments/checkout correctly guards pro_forever (400 'Already Pro') before creating a Stripe session; CheckoutIn.origin_url Pydantic regex `^https?://[^/\\s]+$` enforces host-only origin (no path/query) which is nice tightening.",
+    "server.py L949 mark_paid is idempotent via find_one_and_update with payment_status $ne paid guard; both webhook and status-poll paths converge safely.",
+    "server.py L712 /sessions/{sid}/rtc correctly bypasses the plan_call check when body.leave=True so a free-plan user can still leave cleanly.",
+    "server.py L859 identikit 15/day rate-limit is counted AFTER the plan_identikit check, so a free user hitting the limit still sees 402 first — good.",
+    "Plan.jsx L22-34: polling interval 2s x 15 attempts (30s) is appropriate for Stripe post-redirect verification; state machine wait/paid/failed is clean.",
+    "ClueBoard.jsx: thread persistence stores link ids via uid() and filters stale ids via `ids.has(l.a) && ids.has(l.b)` so deleted cards don't orphan SVG lines; drag position persisted on pointerup only if moved — avoids no-op writes.",
+    "Notebook.jsx L62: on 402 plan_identikit the code returns early (no second toast), relying on the api.js interceptor. Consider similar pattern in Campaigns.jsx create flow (see integration_issues)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_plans_payments.py"
+  ],
+  "success_rate": {"backend": "100% (64/64 pytest)", "frontend": "100% on exercised flows: plan page for Pro and Free, /payment/cancel route, 2nd-campaign 402 UI toast, VTT turn-banner chips toggle + reset on turn-end, investigator Notebook, Clue board add note, free card, drag-link thread"},
+  "test_credentials": "Clerk dev tickets via `python3 /app/backend/tests/clerk_ticket.py <email>` (single-use). zz_master=Pro, zz_player/zz_outsider=Free.",
+  "seed_data_creation": "All ZZ-prefixed test campaigns were deleted at end of each test. No persisted ZZ data left beyond what was already in the DB before this run.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "test_plans_payments.py uses a session-scoped `created` list to track and cleanup owned ZZ campaigns per JWT. It touches payment_transactions directly (read-only) via Mongo and inserts fake members (user_id prefixed 'ZZ_fake_') into a ZZ test campaign for the plan_players test. Clerk ticket URLs are single-use: generate a fresh ticket just before each browser_automation call. The investigator notebook renders ONLY when `character.extra.ruleset === 'investigator'`; creating via API requires that extra field. Campaign ruleset 'investigator' alone is not sufficient.",
+  "rca of the issue": "N/A — no critical bugs. Only one minor UX nit: duplicate toasts on 402 campaign creation (plan-specific + generic). Root cause: Campaigns.jsx catches the error locally and calls toast.error for every failure; meanwhile api.js's response interceptor also shows a plan toast for 402. Fix: in the mutation's onError (or try/catch), skip toast.error when error.response?.status === 402."
+}

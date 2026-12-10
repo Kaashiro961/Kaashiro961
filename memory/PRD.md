@@ -129,3 +129,11 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Investigator notebook (`Notebook.jsx`, `extra.notebook = {notes, faces}`), identikit: canvas sketch upload + AI (POST/GET /api/identikit, fal nano-banana & nano-banana/edit via Universal Key, 15/day per user). AI path NOT verified live (daily limit).
 - Art: 221 more spell images; 69 left in scripts/art_jobs_left.json (daily limit).
 - Idea discussed, not built: free vs paid plan.
+
+## Implemented (2026-12, iteration 16) — testing_agent iteration_7.json (64/64 backend; UI flows passed)
+- Plans: Free (1 owned campaign, 4 players, no webcam/mic, no AI identikit) vs Pro (4.99 EUR/month, 49 EUR/year). Limits follow the campaign master (`owner_is_pro`), OWNER_EMAIL is Pro forever. 402 `plan_*` codes, toast via api.js interceptor. `users.pro_until`, `/api/payments/checkout|status|cancel`, `/api/stripe/webhook`, `payment_transactions`. Stripe claimable sandbox (Flow A, account IT), catalog in backend/setup_stripe.py, tax mode "full" (managed payments) with fallback to Stripe Tax. Page /plan (+ /payment/success, /payment/cancel).
+- Clue board: `ClueBoard.jsx`, `extra.notebook.board = {cards, pos, links}`.
+- Turn actions: `session.acts` {key, action, bonus, reaction}; players via POST /sessions/{sid}/act (inbox.acts); auto-marked on attack and cast.
+- Condition durations: `token.cond_meta[cond] = {until, ab, dc}`; master effect on turn change rolls end-of-turn save and removes expired conditions.
+- NOT verified end-to-end: real Stripe payment completion, renewal webhook, condition auto-removal, auto-marking of the action chip, AI identikit generation.
+- Known nit: duplicate toast on 402 when creating a 2nd campaign (Campaigns.jsx generic + plan toast).
