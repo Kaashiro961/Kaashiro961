@@ -95,11 +95,13 @@ function useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf, 
   const { L, N } = useL();
   const [aim, setAim] = useState("");
   const [busy, setBusy] = useState(false);
-  const tgt = tokens.find((t) => t.id === aim) || null, m = attackMode(token, tgt, grid, mode);
+  const [pending, setPending] = useState(null);
   const say = (label, r) => r && update((p) => ({ chat: [...p.chat, makeMsg(`${who || token.name} · ${label}`, "", r)].slice(-200) }));
   // One click: d20 against the target's AC, then the damage (dice doubled on a critical), applied to the target.
-  const strike = async (name, bonus, dmg, fx) => {
-    if (busy) return;
+  const strike = (name, bonus, dmg, fx) => !busy && setPending({ name, bonus, dmg, fx });
+  const run = async (tgt) => {
+    const { name, bonus, dmg, fx } = pending, m = attackMode(token, tgt, grid, mode);
+    setPending(null); setAim(tgt?.id || "");
     setBusy(true);
     try {
       const r = await roll3d(`1d20${fmt(bonus)}`, m.mode);
@@ -121,10 +123,15 @@ function useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf, 
       else setLast({ total: hits.reduce((n, h) => n + h.n, 0), label: name, type: hits[0].type, fx });
     } finally { setBusy(false); }
   };
-  const ui = (pre) => <div className="space-y-1" data-testid={`${pre}-aim`}>
-    <select className="sel h-8" value={aim} onChange={(e) => setAim(e.target.value)} data-testid={`${pre}-aim-target`}><option value="">{L("1. Choose the target…", "1. Scegli il bersaglio…")}</option>{tokens.filter((t) => t.id !== token.id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-    {(m.adv.length > 0 || m.dis.length > 0) && <p className={`text-xs ${m.mode === "adv" ? "text-emerald-300" : m.mode === "dis" ? "text-red-300" : "text-muted-foreground"}`} data-testid={`${pre}-aim-note`}>{L("Attacks", "Attacchi")}{modeNote(m, L, N)}</p>}
-  </div>;
+  const others = tokens.filter((t) => t.id !== token.id && !t.hidden);
+  const ui = (pre) => pending && <Modal open onClose={() => setPending(null)} title={`${pending.name}: ${L("who do you attack?", "chi colpisci?")}`} testid={`${pre}-target-picker`}>
+    <ul className="space-y-1.5">{others.map((t) => { const m = attackMode(token, t, grid, mode), ac = acOf ? acOf(t) : null; return (
+      <li key={t.id}><button className="flex w-full items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2 text-left text-sm hover:border-amber-500/60" onClick={() => run(t)} data-testid={`${pre}-target-${t.id}`}>
+        <span className="min-w-0"><span className="block truncate text-slate-100">{t.name}</span>{(m.adv.length > 0 || m.dis.length > 0) && <span className={`block text-xs ${m.mode === "adv" ? "text-emerald-300" : m.mode === "dis" ? "text-red-300" : "text-muted-foreground"}`}>{modeNote(m, L, N).trim()}</span>}</span>
+        <span className="shrink-0 font-mono text-xs text-muted-foreground">{onHit && ac != null ? `${L("AC", "CA")} ${ac} · ` : ""}{L("HP", "PF")} {onHit ? `${t.hp}/${t.hp_max}` : "?"}</span></button></li>); })}</ul>
+    {!others.length && <p className="text-sm text-muted-foreground">{L("No other token on the map.", "Nessun altro segnalino sulla mappa.")}</p>}
+    <button className="mt-3 text-xs text-muted-foreground underline hover:text-amber-300" onClick={() => run(null)} data-testid={`${pre}-target-none`}>{L("No target: just roll", "Nessun bersaglio: tira soltanto")}</button>
+  </Modal>;
   return { aim, strike, busy, ui };
 }
 
@@ -150,7 +157,7 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
           <div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(m)}</div></button>); })}</div>
       <Modes mode={mode} setMode={setMode} L={L} pre="monster" />
       {aim.ui("monster")}
-      <p className="text-[11px] text-muted-foreground">{L("Pick the target, then press Attack: the d20 is rolled against its AC, then the damage (doubled dice on a critical) is rolled and applied.", "Scegli il bersaglio e premi Attacca: tira il d20 contro la sua CA, poi i danni (dadi doppi col critico) e li applica.")}</p>
+      <p className="text-[11px] text-muted-foreground">{L("Press Attack and choose who you hit: the d20 is rolled against the target's AC, then the damage (doubled dice on a critical) is rolled and applied.", "Premi Attacca e scegli chi colpisci: tira il d20 contro la CA del bersaglio, poi i danni (dadi doppi col critico) e li applica.")}</p>
       {onHit && <DamageBox last={last} setLast={setLast} tokens={tokens} selfId={token.id} onHit={onHit} onCond={onCond} preset={aim.aim} />}
       {blocks.map(([key, label]) => { const list = parseActions(N(monster.raw[key])); return list.length > 0 && (
         <div key={key} data-testid={`monster-${key}`}>
@@ -193,7 +200,7 @@ export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHi
       </div>
       <Modes mode={mode} setMode={setMode} L={L} pre="char" />
       {aim.ui("char")}
-      <p className="text-[11px] text-muted-foreground">{L("Pick the target, then press Attack: the d20 is rolled against its AC, then the damage (doubled dice on a critical) is rolled and applied.", "Scegli il bersaglio e premi Attacca: tira il d20 contro la sua CA, poi i danni (dadi doppi col critico) e li applica.")}</p>
+      <p className="text-[11px] text-muted-foreground">{L("Press Attack and choose who you hit: the d20 is rolled against the target's AC, then the damage (doubled dice on a critical) is rolled and applied.", "Premi Attacca e scegli chi colpisci: tira il d20 contro la CA del bersaglio, poi i danni (dadi doppi col critico) e li applica.")}</p>
       <ClassResources ch={ch} d={d} save={onSave} compact />
       <div><div className="eyebrow mb-1">{L("Checks", "Prove")}</div><div className="grid grid-cols-6 gap-1">{ABILITIES.map(([k, en, itn]) => <button key={k} className={cell} data-testid={`char-ability-${k}`} onClick={() => d20(L(en, itn), d.mods[k])}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(d.mods[k])}</div></button>)}</div></div>
       <div><div className="eyebrow mb-1">{L("Saving throws", "Tiri salvezza")}</div><div className="grid grid-cols-6 gap-1">{d.saves.map((sv) => { const [, en, itn] = ABILITIES.find((a) => a[0] === sv.k); return <button key={sv.k} className={`${cell} ${sv.prof ? "border-amber-500/40" : ""}`} data-testid={`char-save-${sv.k}`} onClick={() => d20(`${L("Save", "TS")} ${L(en, itn)}`, sv.bonus)}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(sv.bonus)}</div></button>; })}</div></div>

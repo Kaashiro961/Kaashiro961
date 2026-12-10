@@ -148,3 +148,7 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Security: uploads accept only PNG/JPEG/GIF/WEBP (magic bytes) and audio; SVG refused (415); files served with nosniff + sandbox CSP, unknown types as attachment; per-user quota 100 files / 300 MB per 24 h (429).
 - Shared board: pin uploaded pictures, identikits (from visible characters' notebooks) and Codex entries (`kind: image|face|entity`, `img`, `ref`); thread colour = category colour of the first card. Identikit/Codex selectors not browser-tested (test campaign had none).
 - Still open from the audit (hardening): CORS allowlist, fixed checkout return URL, chat inbox cap, dependency pinning.
+
+## Implemented (iteration 19) — self-tested in browser as master
+- Board threads have an optional label (`link.label`, max 40 chars), edited by clicking the tag at the middle of the thread.
+- VTT attacks: "Attacca" always opens a target picker modal (`<pre>-target-picker`, shows AC/HP to the master and adv/dis reason), then d20 vs AC, damage, auto-apply. The old target select was removed.

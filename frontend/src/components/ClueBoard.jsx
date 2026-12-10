@@ -22,6 +22,7 @@ export function ClueBoard({ nb, put, canEdit, shared, faces = [], entities = [],
   const [from, setFrom] = useState("");
   const [text, setText] = useState("");
   const [kind, setKind] = useState("clue");
+  const [editing, setEditing] = useState("");
   const box = useRef(null), moved = useRef(false);
   const save = (patch) => put({ board: { ...board, ...patch } });
   const hOf = (c) => (c.img ? 150 : 64);
@@ -64,6 +65,13 @@ export function ClueBoard({ nb, put, canEdit, shared, faces = [], entities = [],
           <svg width={W} height={H} className="pointer-events-none absolute inset-0">
             {links.filter((l) => ids.has(l.a) && ids.has(l.b)).map((l) => { const [x1, y1] = centre(l.a), [x2, y2] = centre(l.b); return <line key={l.id} x1={x1} y1={y1} x2={x2} y2={y2} stroke={(KINDS[cards.find((c) => c.id === l.a)?.kind] || KINDS.note)[2]} strokeWidth="3" strokeLinecap="round" data-testid={`board-thread-${l.id}`} />; })}
           </svg>
+          {links.filter((l) => ids.has(l.a) && ids.has(l.b)).map((l) => { const [x1, y1] = centre(l.a), [x2, y2] = centre(l.b), col = (KINDS[cards.find((c) => c.id === l.a)?.kind] || KINDS.note)[2];
+            const setLabel = (v) => { setEditing(""); if ((l.label || "") !== v.trim()) save({ links: links.map((x) => (x.id === l.id ? { ...x, label: v.trim().slice(0, 40) } : x)) }); };
+            return (
+              <div key={l.id} className="absolute z-10 -translate-x-1/2 -translate-y-1/2" style={{ left: (x1 + x2) / 2, top: (y1 + y2) / 2 }}>
+                {editing === l.id ? <input autoFocus defaultValue={l.label || ""} maxLength={40} onBlur={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && setLabel(e.target.value)} className="h-6 w-36 rounded border bg-white px-1 text-[11px] text-slate-900" data-testid={`board-label-input-${l.id}`} />
+                  : (l.label || canEdit) && <button disabled={!canEdit || linking} onClick={() => setEditing(l.id)} title={L("Write what links these two cards", "Scrivi cosa collega questi due cartellini")} className={`rounded px-1.5 py-0.5 text-[10px] font-medium shadow ${l.label ? "bg-white text-slate-900" : "bg-white/70 text-slate-600"}`} style={{ border: `1.5px solid ${col}` }} data-testid={`board-label-${l.id}`}>{l.label || "✎"}</button>}
+              </div>); })}
           {cards.map((c) => { const [, , color, paper] = KINDS[c.kind] || KINDS.clue; return (
             <div key={c.id} onPointerDown={(e) => down(e, c)} onClick={() => click(c)} data-testid={`board-card-${c.id}`}
               className={`absolute select-none rounded-sm p-1.5 text-[12px] leading-tight text-slate-900 shadow-lg ${from === c.id ? "ring-2 ring-red-500" : ""}`} style={{ left: at[c.id].x, top: at[c.id].y, width: CW, minHeight: hOf(c), touchAction: "none", background: paper, borderTop: `5px solid ${color}` }}>

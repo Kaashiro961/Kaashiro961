@@ -368,7 +368,7 @@ async def put_board(cid: str, body: BoardIn, user: User):
     cards = [{"id": str(c.get("id", ""))[:24], "kind": c.get("kind") if c.get("kind") in ("clue", "suspect", "place", "image", "face", "entity") else "clue", "text": str(c.get("text", ""))[:80],
               **({"img": c["img"][:200]} if isinstance(c.get("img"), str) and c["img"].startswith("/api/files/") else {}),
               **({"ref": c["ref"][:40]} if isinstance(c.get("ref"), str) else {})} for c in body.cards]
-    board = {"cards": cards, "pos": dict(list(body.pos.items())[:400]), "links": [{"id": x.get("id", "")[:24], "a": x.get("a", "")[:40], "b": x.get("b", "")[:40]} for x in body.links]}
+    board = {"cards": cards, "pos": dict(list(body.pos.items())[:400]), "links": [{"id": x.get("id", "")[:24], "a": x.get("a", "")[:40], "b": x.get("b", "")[:40], "label": x.get("label", "")[:40]} for x in body.links]}
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"board": board}})
     return board
 
