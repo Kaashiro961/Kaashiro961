@@ -1,67 +1,13 @@
-// Psion (Unearthed Arcana 2025, "Psion Update"). Playtest material, summarised.
-export const PSI_DICE = [[1, 4, 6], [5, 6, 8], [9, 8, 8], [11, 8, 10], [13, 10, 10], [17, 12, 12]];
-export const psiDice = (lvl) => { const r = [...PSI_DICE].reverse().find((x) => lvl >= x[0]); return { n: r[1], die: r[2] }; };
-export const disciplineCount = (lvl) => (lvl < 2 ? 0 : 2 + [5, 10, 13, 17].filter((l) => lvl >= l).length);
-
-export const DISCIPLINES = [
-  ["Biofeedback", "Quando lanci un incantesimo di Necromanzia o Trasmutazione, spendi fino a mod. Int dadi: ottieni PF temporanei pari al totale + mod. Int."],
-  ["Bolstering Precognition", "Quando lanci un incantesimo di Abiurazione o Divinazione, spendi 1 dado: una creatura entro 18 m aggiunge il risultato alla sua prossima prova con d20."],
-  ["Destructive Thoughts", "Quando un incantesimo di Evocazione o Invocazione impone un tiro salvezza, spendi fino a mod. Int dadi: il bersaglio subisce danni psichici pari al totale + mod. Int, anche se supera il tiro."],
-  ["Devilish Tongue", "Azione Influenzare: tira 1 dado e sommalo alla prova. Il dado si consuma solo se così la prova riesce."],
-  ["Expanded Awareness", "Azione Cercare: tira 1 dado e sommalo alla prova. Il dado si consuma solo se così la prova riesce."],
-  ["Id Insinuation", "Quando un incantesimo di Ammaliamento o Illusione impone un tiro salvezza, spendi 1 dado: un bersaglio sottrae metà del risultato (per eccesso) dal tiro."],
-  ["Inerrant Aim", "Quando manchi un tiro per colpire, tira 1 dado e sommalo. Il dado si consuma solo se così colpisci."],
-  ["Observant Mind", "Azione Studiare: tira 1 dado e sommalo alla prova. Il dado si consuma solo se così la prova riesce."],
-  ["Psionic Backlash", "Reazione quando vieni colpito: spendi 1 dado e riduci i danni di 2 × risultato + mod. Int. L'attaccante fa un TS Saggezza o subisce danni psichici pari alla riduzione."],
-  ["Psionic Guards", "A inizio turno spendi 1 dado: fino al tuo prossimo turno sei immune ad Affascinato e Spaventato e hai vantaggio ai TS Intelligenza. Puoi usare anche un'altra disciplina nel turno."],
-  ["Sharpened Mind", "A inizio turno spendi 1 dado e annota il risultato: per 1 minuto i tuoi danni ignorano la resistenza ai danni psichici e una volta per turno sostituisci un dado di danno psichico con il numero annotato."],
-];
-
-export const PSI_BASE = [
-  ["Telekinetic Propel", "Azione bonus: una creatura Grande o più piccola entro 9 m fa un TS Forza o viene spostata di 1,5 m verso di te o lontano da te. Puoi tirare un dado di energia: lo spostamento diventa 1,5 m × risultato (il dado si consuma solo se il TS fallisce)."],
-  ["Telepathic Connection", "Hai telepatia entro 9 m. Azione bonus: tira un dado di energia, per 1 ora il raggio aumenta di 3 m × risultato. Il primo uso dopo ogni riposo lungo non consuma il dado."],
-  ["Psionic Spellcasting", "I tuoi incantesimi da Psion non richiedono componenti verbali né materiali (tranne quelli consumati o con un costo)."],
-];
-
-export const PSI_SUBCLASS = {
-  Metamorph: { spells: { 3: ["Alter Self", "Cure Wounds", "Inflict Wounds", "Lesser Restoration"], 5: ["Aura of Vitality", "Haste"], 7: ["Polymorph", "Stoneskin"], 9: ["Contagion", "Mass Cure Wounds"] },
-    features: [[3, "Mutable Form", "Azione bonus, 1 dado: per 1 minuto PF temporanei (dado + mod. Int), portata e velocità +1,5 m, incantesimi a contatto fino a 3 m."], [3, "Organic Weapons", "Trasformi la mano in un'arma che usa l'Intelligenza: Lama d'Osso (1d8 perforanti, accurata), Maglio di Carne (1d10 contundenti) o Lancia-Viscere (1d6 acido, 9/27 m)."], [6, "Extra Attack", "Due attacchi con l'azione di Attacco; uno può essere un trucchetto."], [6, "Flesh Weaver", "Con Mutable Form puoi spendere un altro dado: +2 CA e cure potenziate."], [10, "Improved Mutable Form", "Mutable Form dura 10 minuti e concede un beneficio a scelta."], [14, "Life-Bending Weapons", "Le armi organiche infliggono danni necrotici extra pari a un dado di energia."]] },
-  Psykinetic: { spells: { 3: ["Cloud of Daggers", "Levitate", "Shield", "Thunderwave"], 5: ["Slow", "Telekinetic Crush"], 7: ["Resilient Sphere", "Stone Shape"], 9: ["Telekinesis", "Wall of Force"] },
-    features: [[3, "Stronger Telekinesis", "Mano Magica ha gittata +9 m e solleva fino a 10 kg."], [3, "Telekinetic Techniques", "Telekinetic Propel può usare 1d4 senza consumare dadi; se il TS fallisce aggiungi un effetto: Spinta (+3 m velocità), Disorientare (niente attacchi di opportunità) o Dardo (danni da forza pari al dado)."], [6, "Destructive Trance", "A inizio turno, 1 dado: per 10 minuti voli a 6 m e aggiungi un dado di energia a un tiro di danno degli incantesimi con slot."], [6, "Rebounding Field", "Quando Scudo fa mancare un attacco, 1 dado: l'attaccante fa un TS Destrezza o subisce danni da forza (dado + mod. Int), metà se riesce."], [10, "Enhanced Telekinetic Crush", "Telekinetic Crush dimezza comunque la velocità e aggiunge un dado ai danni."], [14, "Heightened Telekinesis", "Lanci Telecinesi spendendo 4 dadi invece di uno slot, anche senza concentrazione."]] },
-  Telepath: { spells: { 3: ["Bane", "Command", "Detect Thoughts", "Mind Spike"], 5: ["Counterspell", "Slow"], 7: ["Compulsion", "Confusion"], 9: ["Modify Memory", "Yolande's Regal Presence"] },
-    features: [[3, "Mind Infiltrator", "Individuazione dei Pensieri con 1 dado: niente componenti né concentrazione, e il bersaglio non si accorge della sonda se fallisce il TS."], [3, "Telepathic Distraction", "Reazione: sottrai un dado di energia al tiro per colpire di una creatura entro la tua telepatia (si consuma solo se l'attacco manca)."], [6, "Bulwark Mind", "A inizio turno, 1 dado: per 10 minuti resistenza ai danni psichici e un dado di energia in più ai TS Int, Sag e Car."], [6, "Potent Thoughts", "Telepatia a 18 m; aggiungi il mod. Int ai danni dei trucchetti."], [10, "Telepathic Bolstering", "Reazione: aggiungi un dado a una prova o a un attacco fallito entro la tua telepatia."], [14, "Scramble Minds", "Lanci Confusione spendendo 4 dadi invece di uno slot, con raggio 9 m."]] },
-};
-
-export const PSION_SPELLS = new Set(`Blade Ward,Dancing Lights,Friends,Light,Mage Hand,Mending,Message,Mind Sliver,Minor Illusion,Prestidigitation,Telekinetic Fling,True Strike,
-Animal Friendship,Charm Person,Command,Comprehend Languages,Detect Magic,Dissonant Whispers,Feather Fall,Identify,Jump,Life Siphon,Longstrider,Mage Armor,Sanctuary,Shield,Silent Image,Sleep,Speak with Animals,Hideous Laughter,Tasha's Hideous Laughter,Floating Disk,Tenser's Floating Disk,Thunderwave,
-Animal Messenger,Blindness/Deafness,Calm Emotions,Crown of Madness,Detect Thoughts,Ectoplasmic Trail,Ego Whip,Enhance Ability,Enlarge/Reduce,Enthrall,Heat Metal,Hold Person,Invisibility,Knock,Levitate,Locate Animals or Plants,Locate Object,Magic Mouth,Mind Spike,Mirror Image,Phantasmal Force,See Invisibility,Shatter,Silence,Suggestion,Tasha's Mind Whip,Zone of Truth,
-Bestow Curse,Bleeding Darkness,Clairvoyance,Dispel Magic,Enemies Abound,Fear,Fly,Hypnotic Pattern,Intellect Fortress,Major Image,Nondetection,Sending,Summon Astral Entity,Telekinetic Crush,Tongues,
-Arcane Eye,Banishment,Charm Monster,Compulsion,Confusion,Dimension Door,Freedom of Movement,Greater Invisibility,Hallucinatory Terrain,Life Inversion Field,Locate Creature,Phantasmal Killer,Polymorph,Raulothim's Psychic Lance,Summon Aberration,
-Animate Objects,Awaken,Contact Other Plane,Dominate Person,Dream,Geas,Hold Monster,Legend Lore,Mislead,Modify Memory,Telepathic Bond,Rary's Telepathic Bond,Scrying,Seeming,Synaptic Static,Telekinesis,Teleportation Circle,
-Blade Barrier,Disintegrate,Eyebite,Find the Path,Mass Suggestion,Mental Prison,Move Earth,Irresistible Dance,Otto's Irresistible Dance,Programmed Illusion,Psionic Blast,Thought Form,True Seeing,
-Etherealness,Forcecage,Mirage Arcane,Plane Shift,Power Word Fortify,Project Image,Reverse Gravity,Teleport,
-Abi-Dalzim's Horrid Wilting,Antimagic Field,Antipathy/Sympathy,Befuddlement,Dominate Monster,Glibness,Maze,Mind Blank,Power Word Stun,Telepathy,
-Astral Projection,Foresight,Power Word Heal,Power Word Kill,Psychic Scream,Shapechange,Time Stop,Weird`.split(",").map((x) => x.trim()));
-
-const S = (id, it, level, school, cast, range, duration, desc, itDesc) => ({ id, n: [id, it], level, school, classes: ["psion"], cast, range, duration, conc: /^Concentration/.test(duration), ritual: false, comp: "", desc: [desc, itDesc] });
-// Spells that appear only in the UA document (own-words summaries).
-export const PSION_NEW_SPELLS = [
-  S("Telekinetic Fling", "Lancio Telecinetico", 0, "Evocation", "action", "60 feet", "instantaneous", "You hurl a small nearby object at a creature. Ranged spell attack: 1d10 Force damage. Scales at levels 5, 11 and 17.", "Scagli un piccolo oggetto vicino contro una creatura. Attacco a distanza con incantesimo: 1d10 danni da forza. Scala ai livelli 5, 11 e 17."),
-  S("Life Siphon", "Sifone Vitale", 1, "Evocation", "action", "120 feet", "instantaneous", "Ranged spell attack: 1d10 Psychic damage; you can spend one Hit Point Die to add 1d10.", "Attacco a distanza con incantesimo: 1d10 danni psichici; puoi spendere un Dado Vita per aggiungere 1d10."),
-  S("Ectoplasmic Trail", "Scia Ectoplasmatica", 2, "Necromancy", "bonus action", "Self", "instantaneous", "Until the end of your turn you pass through creatures without provoking; creatures you cross are slowed by 10 feet and take 2d8 Necrotic damage at the start of their turn.", "Fino a fine turno attraversi le creature senza provocare attacchi; quelle attraversate sono rallentate di 3 m e subiscono 2d8 danni necrotici a inizio turno."),
-  S("Ego Whip", "Frusta dell'Ego", 2, "Enchantment", "reaction", "120 feet", "instantaneous", "When a creature makes a Charisma check or save: Charisma saving throw or it subtracts 1d8 from the roll.", "Quando una creatura fa una prova o un TS di Carisma: TS Carisma o sottrae 1d8 dal tiro."),
-  S("Tasha's Mind Whip", "Frusta Mentale di Tasha", 2, "Enchantment", "action", "90 feet", "instantaneous", "Intelligence saving throw: 3d6 Psychic damage and the target gets only a move, an action or a bonus action on its next turn; half damage on a success.", "TS Intelligenza: 3d6 danni psichici e nel suo prossimo turno il bersaglio può solo muoversi, o agire, o usare un'azione bonus; metà danni se riesce."),
-  S("Bleeding Darkness", "Oscurità Sanguinante", 3, "Evocation", "action", "60 feet", "Concentration, up to 1 minute", "Magical darkness pours down in a 10-foot-radius cylinder. Constitution saving throw: 3d8 Cold damage and Blinded until the end of the creature's next turn.", "Oscurità magica cola in un cilindro di raggio 3 m. TS Costituzione: 3d8 danni da freddo e Accecato fino alla fine del prossimo turno."),
-  S("Enemies Abound", "Nemici Ovunque", 3, "Enchantment", "action", "120 feet", "Concentration, up to 1 minute", "Intelligence saving throw or the target is Frightened and treats every creature as an enemy, choosing targets at random.", "TS Intelligenza o il bersaglio è Spaventato e considera nemica ogni creatura, scegliendo i bersagli a caso."),
-  S("Intellect Fortress", "Fortezza dell'Intelletto", 3, "Abjuration", "action", "30 feet", "Concentration, up to 1 hour", "A willing creature gains Resistance to Psychic damage and Advantage on Intelligence, Wisdom and Charisma saving throws.", "Una creatura consenziente ottiene resistenza ai danni psichici e vantaggio ai TS di Intelligenza, Saggezza e Carisma."),
-  S("Summon Astral Entity", "Evoca Entità Astrale", 3, "Conjuration", "action", "90 feet", "Concentration, up to 1 hour", "You summon a psionic spirit (crystal, ectoplasmic or ghostly) that fights at your side.", "Evochi uno spirito psionico (di cristallo, ectoplasmatico o spettrale) che combatte al tuo fianco."),
-  S("Telekinetic Crush", "Schiacciamento Telecinetico", 3, "Transmutation", "action", "120 feet", "instantaneous", "Each creature in a 30-foot cube makes a Strength saving throw: 5d6 Force damage and Prone, or half damage on a success.", "Ogni creatura in un cubo di 9 m fa un TS Forza: 5d6 danni da forza e Prono, metà danni se riesce."),
-  S("Life Inversion Field", "Campo di Inversione Vitale", 4, "Abjuration", "action", "Self", "Concentration, up to 1 minute", "A 30-foot emanation surrounds you and you regain 4d8 Hit Points. Whenever you regain Hit Points, a creature in the aura makes a Constitution saving throw or takes Necrotic damage equal to half the healing.", "Un'emanazione di 9 m ti circonda e recuperi 4d8 PF. Ogni volta che recuperi PF, una creatura nell'aura fa un TS Costituzione o subisce danni necrotici pari a metà della cura."),
-  S("Raulothim's Psychic Lance", "Lancia Psichica di Raulothim", 4, "Enchantment", "action", "120 feet", "instantaneous", "Intelligence saving throw: 7d6 Psychic damage and Incapacitated until your next turn, or half damage on a success.", "TS Intelligenza: 7d6 danni psichici e Incapacitato fino al tuo prossimo turno, metà danni se riesce."),
-  S("Synaptic Static", "Statica Sinaptica", 5, "Enchantment", "action", "120 feet", "instantaneous", "Each creature in a 20-foot-radius sphere makes an Intelligence saving throw: 8d6 Psychic damage, or half on a success.", "Ogni creatura in una sfera di raggio 6 m fa un TS Intelligenza: 8d6 danni psichici, metà se riesce."),
-  S("Mental Prison", "Prigione Mentale", 6, "Illusion", "action", "60 feet", "Concentration, up to 1 minute", "Intelligence saving throw: 8d10 Psychic damage and the target is Charmed and Restrained in an illusory cell; half damage on a success.", "TS Intelligenza: 8d10 danni psichici e il bersaglio è Affascinato e Trattenuto in una cella illusoria; metà danni se riesce."),
-  S("Psionic Blast", "Raffica Psionica", 6, "Evocation", "action", "Self", "instantaneous", "Each creature in a 60-foot cone makes an Intelligence saving throw: 6d8 Psychic damage and Stunned until your next turn, or half damage on a success.", "Ogni creatura in un cono di 18 m fa un TS Intelligenza: 6d8 danni psichici e Stordito fino al tuo prossimo turno, metà danni se riesce."),
-  S("Thought Form", "Forma di Pensiero", 6, "Transmutation", "bonus action", "Self", "Concentration, up to 1 minute", "You become a psionic spirit: immune to Poison and Psychic damage, Fly Speed 60 feet, and you can restore a spent spell slot to a creature.", "Diventi uno spirito psionico: immune a veleno e danni psichici, volo 18 m, e puoi restituire uno slot speso a una creatura."),
-  S("Abi-Dalzim's Horrid Wilting", "Orrido Avvizzimento di Abi-Dalzim", 8, "Necromancy", "action", "150 feet", "instantaneous", "Each creature in a 30-foot cube makes a Constitution saving throw: 12d8 Necrotic damage, or half on a success.", "Ogni creatura in un cubo di 9 m fa un TS Costituzione: 12d8 danni necrotici, metà se riesce."),
-  S("Psychic Scream", "Urlo Psichico", 9, "Enchantment", "action", "90 feet", "instantaneous", "Up to ten creatures make an Intelligence saving throw: 14d6 Psychic damage and Stunned, or half damage on a success.", "Fino a dieci creature fanno un TS Intelligenza: 14d6 danni psichici e Stordito, metà danni se riesce."),
-];
+// Psionic class registry. The content itself is private: it is loaded from the server only for the
+// owner account and for the campaigns the owner runs (see lib/privatePack.js). Empty for everyone else.
+export const PSI_DICE = [];
+export const DISC_LEVELS = [];
+export const DISCIPLINES = [];
+export const PSI_BASE = [];
+export const PSI_SUBCLASS = {};
+export const PSION_SPELLS = new Set();
+export const PSION_NEW_SPELLS = [];
+export const ORGANIC = [];
+export const ORGANIC_SUB = [];
+export const psiDice = (lvl) => { const r = [...PSI_DICE].reverse().find((x) => lvl >= x[0]); return r ? { n: r[1], die: r[2] } : { n: 0, die: 4 }; };
+export const disciplineCount = (lvl) => (lvl < 2 || !DISC_LEVELS.length ? 0 : 2 + DISC_LEVELS.filter((l) => lvl >= l).length);

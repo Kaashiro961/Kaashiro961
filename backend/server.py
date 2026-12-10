@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+import json
 import requests
 import stripe
 from bson import ObjectId
@@ -218,6 +219,7 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
     until = doc.get("pro_until") or 0
     return {"user_id": uid, "email": doc.get("email", ""), "name": doc.get("name", ""), "pro": forever or until > time.time(), "pro_forever": forever,
             "pro_until": until, "pro_cancelled": bool(doc.get("pro_cancelled")),
+            "has_subscription": bool(doc.get("stripe_subscription_id")),
             "trial": not forever and doc.get("pro_plan") == "trial" and until > time.time(), "trial_used": bool(doc.get("trial_started"))}
 
 
@@ -348,6 +350,75 @@ async def rotate_invite(cid: str, user: User):
     code = secrets.token_urlsafe(16)
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"invite_code": code}})
     return {"invite_code": code}
+
+
+# ---------- personal homebrew (private to its author, shown to the tables the author runs) ----------
+class PersonalIn(BaseModel):
+    kind: Literal["class", "rule"]
+    name: str = Field(min_length=1, max_length=80)
+    data: dict[str, str] = {}
+
+
+def personal_out(d: dict) -> dict:
+    return {"id": str(d["_id"]), "kind": d["kind"], "name": d["name"], "data": d.get("data") or {}}
+
+
+def personal_data(body: PersonalIn) -> dict:
+    return {k: str(body.data.get(k, ""))[:n] for k, n in (("hd", 200), ("prim", 200), ("saves", 200), ("train", 200), ("text", 20000))}
+
+
+@api.get("/my/homebrew")
+async def my_homebrew(user: User):
+    return [personal_out(d) async for d in db.personal_homebrew.find({"owner_id": user["user_id"]}).sort("name", 1)]
+
+
+@api.post("/my/homebrew")
+async def create_my_homebrew(body: PersonalIn, user: User):
+    if await db.personal_homebrew.count_documents({"owner_id": user["user_id"]}) >= 200:
+        raise HTTPException(429, "Too many entries")
+    doc = {"owner_id": user["user_id"], "kind": body.kind, "name": body.name.strip(), "data": personal_data(body), "created_at": now_iso()}
+    res = await db.personal_homebrew.insert_one(doc)
+    return personal_out({**doc, "_id": res.inserted_id})
+
+
+@api.put("/my/homebrew/{hid}")
+async def update_my_homebrew(hid: str, body: PersonalIn, user: User):
+    res = await db.personal_homebrew.find_one_and_update({"_id": oid(hid), "owner_id": user["user_id"]}, {"$set": {"kind": body.kind, "name": body.name.strip(), "data": personal_data(body)}}, return_document=True)
+    if not res:
+        raise HTTPException(404, "Not found")
+    return personal_out(res)
+
+
+@api.delete("/my/homebrew/{hid}")
+async def delete_my_homebrew(hid: str, user: User):
+    res = await db.personal_homebrew.delete_one({"_id": oid(hid), "owner_id": user["user_id"]})
+    if not res.deleted_count:
+        raise HTTPException(404, "Not found")
+    return {"ok": True}
+
+
+@api.get("/campaigns/{cid}/table-homebrew")
+async def table_homebrew(cid: str, user: User):
+    """The master's personal homebrew, read-only for the members of the campaign."""
+    ctx = await access(cid, user)
+    return [personal_out(d) async for d in db.personal_homebrew.find({"owner_id": ctx["camp"].get("owner_id")}).sort("name", 1)]
+
+
+# ---------- private content (non-SRD material, owner's private class) ----------
+PRIVATE_PACK = json.loads((ROOT_DIR / "private" / "pack.json").read_text())
+
+
+@api.get("/private/pack")
+async def private_pack(user: User, campaign_id: str = ""):
+    """Only the owner account, and members of a campaign the owner runs, receive the private pack."""
+    if not user["pro_forever"]:
+        if not campaign_id:
+            raise HTTPException(404, "Not found")
+        camp = (await access(campaign_id, user))["camp"]
+        owner = await db.users.find_one({"user_id": camp.get("owner_id")}) or {}
+        if (camp.get("owner_email") or owner.get("email") or "").lower() not in owner_emails():
+            raise HTTPException(404, "Not found")
+    return PRIVATE_PACK
 
 
 class BoardIn(BaseModel):
@@ -1032,6 +1103,7 @@ async def mark_paid(session_id: str, subscription: str | None):
     u = await db.users.find_one({"user_id": res["user_id"]}) or {}
     until = max(time.time(), u.get("pro_until") or 0) + PLANS[res["lookup_key"]] * 86400
     await db.users.update_one({"user_id": res["user_id"]}, {"$set": {"pro_until": until, "pro_plan": res["lookup_key"], "stripe_subscription_id": subscription, "pro_cancelled": False}})
+    return res["user_id"]
 
 
 @api.get("/payments/status/{session_id}")
@@ -1044,8 +1116,31 @@ async def payment_status(session_id: str):
             s = await asyncio.to_thread(stripe.checkout.Session.retrieve, session_id)
             if s.payment_status == "paid" or s.status == "complete":
                 await mark_paid(session_id, s.subscription)
+                await db.users.update_one({"user_id": record["user_id"]}, {"$set": {"stripe_customer_id": s.customer}})
                 record = await db.payment_transactions.find_one({"session_id": session_id})
     return {"session_id": record["session_id"], "status": record["status"], "payment_status": record["payment_status"]}
+
+
+class PortalIn(BaseModel):
+    origin_url: str = Field(pattern=r"^https?://[^/\\s]+$", max_length=200)
+
+
+def _portal_url(u: dict, return_url: str) -> str:
+    customer = u.get("stripe_customer_id") or stripe.Subscription.retrieve(u["stripe_subscription_id"]).customer
+    return stripe.billing_portal.Session.create(customer=customer, return_url=return_url).url
+
+
+@api.post("/payments/portal")
+async def customer_portal(body: PortalIn, user: User):
+    """Stripe Customer Portal: card, invoices, cancellation. Only for the caller's own subscription."""
+    u = await db.users.find_one({"user_id": user["user_id"]}) or {}
+    if not u.get("stripe_subscription_id"):
+        raise HTTPException(404, "No subscription")
+    try:
+        return {"url": await asyncio.to_thread(_portal_url, u, f"{body.origin_url}/impostazioni")}
+    except stripe.error.StripeError as exc:
+        logger.error("portal failed: %s", exc)
+        raise HTTPException(502, "Portal unavailable")
 
 
 @api.post("/payments/cancel")
@@ -1068,6 +1163,9 @@ async def stripe_webhook(request: Request):
     obj, kind = event["data"]["object"], event["type"]
     if kind == "checkout.session.completed" and obj.get("payment_status") in ("paid", "no_payment_required"):
         await mark_paid(obj["id"], obj.get("subscription"))
+        rec = await db.payment_transactions.find_one({"session_id": obj["id"]})
+        if rec and obj.get("customer"):
+            await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"stripe_customer_id": obj["customer"]}})
     elif kind == "checkout.session.expired":
         await db.payment_transactions.update_one({"session_id": obj["id"], "payment_status": {"$ne": "paid"}}, {"$set": {"status": "expired", "payment_status": "expired", "updated_at": now_iso()}})
     elif kind == "invoice.paid" and obj.get("billing_reason") == "subscription_cycle":

@@ -1,8 +1,9 @@
 import { BACKGROUND, BACKGROUNDS, CLASS, CLASSES, SKILLS, SPECIE, SPECIES, SPECIES_GROUPS } from "@/data/rules";
 import { uid } from "@/lib/api";
+import { packVersion } from "@/lib/privatePack";
 
 export const RULESETS = [
-  ["dnd2024", ["D&D 2024", "D&D 2024"], ["Standard character creation with the 2024 rules.", "Creazione standard con le regole 2024."]],
+  ["dnd2024", ["5E (SRD 5.2.1)", "5E (SRD 5.2.1)"], ["Standard character creation, compatible with 5th Edition.", "Creazione standard, compatibile con la 5ª Edizione."]],
   ["investigator", ["Investigator's Handbook", "Manuale dell'Investigatore"], ["Urban fantasy: guided concept, investigative skills, class roles and period gear.", "Urban fantasy: concetto guidato, abilità investigative, ruoli di classe ed equipaggiamento d'epoca."]],
 ];
 
@@ -107,6 +108,7 @@ const pack = (skills, classes, backgrounds, species, groups) => ({
   skills, classes, backgrounds, species, groups,
   CLASS: Object.fromEntries(classes.map((c) => [c.id, c])), BACKGROUND: Object.fromEntries(backgrounds.map((b) => [b.id, b])), SPECIE: Object.fromEntries(species.map((s) => [s.id, s])),
 });
+const build = () => {
 const STD = { ...pack(SKILLS, CLASSES, BACKGROUNDS, SPECIES, SPECIES_GROUPS), CLASS, BACKGROUND, SPECIE };
 const ALL = INV_SKILLS.map((s) => s[0]);
 const INV = pack(
@@ -121,4 +123,8 @@ const INV = pack(
   SPECIES.map((sp) => { const [n, note, lin] = SP_NOTE[sp.id] || []; return note ? { ...sp, n: n || sp.n, note, lin: [...sp.lin, ...(lin || [])] } : sp; }),
   SPECIES_GROUPS,
 );
-export const rulesOf = (ruleset) => (ruleset === "investigator" ? INV : STD);
+return { STD, INV };
+};
+// Rebuilt when the private content pack is loaded or removed.
+let built = null, builtFor = -1;
+export const rulesOf = (ruleset) => { if (builtFor !== packVersion()) { built = build(); builtFor = packVersion(); } return ruleset === "investigator" ? built.INV : built.STD; };

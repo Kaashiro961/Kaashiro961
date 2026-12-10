@@ -1,3 +1,4 @@
+import { LegalFooter } from "@/components/LegalFooter";
 import { DiceStyle } from "@/components/DiceStyle";
 import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
@@ -34,11 +35,11 @@ export default function Campaigns() {
           <div className="medal"><Swords className="h-5 w-5" /></div>
           <span className="font-display text-xl tracking-wide text-amber-100" data-testid="app-name">Grimvault</span>
         </div>
-        <div className="flex items-center gap-3"><Link to="/plan" className="chip normal-case hover:text-amber-300" data-testid="plan-link">{me?.pro ? "Pro" : L("Free plan · go Pro", "Piano gratuito · passa a Pro")}</Link><DiceStyle pro={!!me?.pro} /><LangSwitch /><UserButton /></div>
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3"><Link to="/homebrew-personale" className="chip normal-case hover:text-amber-300" data-testid="my-homebrew-link">{L("Personal homebrew", "Homebrew Personale")}</Link><Link to="/impostazioni" className="chip normal-case hover:text-amber-300" data-testid="settings-link">{L("Settings", "Impostazioni")}</Link><Link to="/plan" className="chip normal-case hover:text-amber-300" data-testid="plan-link">{me?.pro ? "Pro" : L("Free plan · go Pro", "Piano gratuito · passa a Pro")}</Link><DiceStyle pro={!!me?.pro} /><LangSwitch /><UserButton /></div>
       </header>
       <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="eyebrow mb-2 text-amber-500/80">D&D 5e · 2024</div>
+          <div className="eyebrow mb-2 text-amber-500/80">{L("Compatible with 5th Edition (5E)", "Compatibile con la 5ª Edizione (5E)")}</div>
           <h1 className="text-4xl font-semibold text-amber-50 sm:text-5xl">{L("Your campaigns", "Le tue campagne")}</h1>
           <p className="mt-3 max-w-xl text-muted-foreground">{L("Everything lives inside a campaign: characters, world, tabletop and homebrew.", "Tutto vive dentro una campagna: personaggi, mondo, tavolo e homebrew.")}</p>
         </div>
@@ -91,6 +92,7 @@ export default function Campaigns() {
           </form>
         )}
       </Modal>
+      <LegalFooter />
     </div>
   );
 }

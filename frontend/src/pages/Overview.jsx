@@ -57,7 +57,7 @@ export default function Overview() {
     events: useList(cid, "events").data?.length ?? 0, homebrew: useList(cid, "homebrew").data?.length ?? 0,
   };
   const cards = [
-    ["characters", Users, L("Characters", "Personaggi"), counts.characters, L("Build heroes step by step with the 2024 rules.", "Crea eroi passo passo con le regole 2024.")],
+    ["characters", Users, L("Characters", "Personaggi"), counts.characters, L("Build heroes step by step with the 5E rules.", "Crea eroi passo passo con le regole 5E.")],
     ["tabletop", Dices, L("Tabletop", "Tavolo virtuale"), counts.sessions, L("Maps, tokens, fog, dice and soundtrack on one screen.", "Mappe, segnalini, nebbia, dadi e colonna sonora su un solo schermo.")],
     ["world", BookOpen, L("World codex", "Codex del mondo"), counts.entities, L("People, places, gods and legends, all linked.", "Persone, luoghi, divinità e leggende, tutti collegati.")],
     ["maps", MapPin, L("Maps", "Mappe"), counts.maps, L("Upload a map and pin your world onto it.", "Carica una mappa e appunta sopra il tuo mondo.")],

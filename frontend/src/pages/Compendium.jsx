@@ -31,7 +31,7 @@ export default function Compendium() {
   const quick = QUICK.map((q) => Object.values(comp).flat().find((i) => i.id === q)).filter(Boolean);
   const index = (
     <div className="mx-auto max-w-3xl">
-      <PageHead eyebrow="D&D 5e · 2024" title={L("Compendium", "Compendio")} sub={L("The rules, always open. Includes your homebrew.", "Le regole, sempre aperte. Include il tuo homebrew.")} />
+      <PageHead eyebrow={L("Compatible with 5th Edition (5E) · SRD 5.2.1", "Compatibile con la 5ª Edizione (5E) · SRD 5.2.1")} title={L("Compendium", "Compendio")} sub={L("The rules, always open. Includes your homebrew.", "Le regole, sempre aperte. Include il tuo homebrew.")} />
       <div className="mb-6 flex flex-wrap justify-center gap-2">{quick.map((i) => <button key={i.key} onClick={() => setOpen(i)} data-testid={`quick-${i.id}`} className="rounded-full border bg-white/5 px-4 py-1.5 text-sm font-medium transition-colors hover:border-amber-400/60 hover:text-amber-200">{N(i.n)}</button>)}</div>
       <div className="panel divide-y overflow-hidden" data-testid="compendium-sections">
         {SECTIONS.map(([k, en, it]) => { const [Icon, color] = META[k]; return (

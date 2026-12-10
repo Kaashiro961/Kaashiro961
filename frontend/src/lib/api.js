@@ -41,6 +41,8 @@ export function useList(cid, name) {
 export function useDoc(name, id) {
   return useQuery({ queryKey: [name, "doc", id], queryFn: () => api.get(`/${name}/${id}`), enabled: !!id, retry: false });
 }
+// Private content pack: only the owner account and the owner's campaigns receive it (null for everyone else).
+export const usePack = (cid) => useQuery({ queryKey: ["pack", cid || ""], staleTime: Infinity, retry: false, queryFn: () => api.get(`/private/pack${cid ? `?campaign_id=${cid}` : ""}`).catch(() => null) });
 export function useCamp(cid) {
   const { data: camp, isError } = useDoc("campaigns", cid);
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });

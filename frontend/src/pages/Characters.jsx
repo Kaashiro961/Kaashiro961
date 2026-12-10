@@ -19,7 +19,7 @@ export default function Characters() {
   const add = <Button asChild data-testid="new-character-button"><Link to="new"><Plus className="mr-1 h-4 w-4" />{L("New character", "Nuovo personaggio")}</Link></Button>;
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHead eyebrow={L("Party", "Gruppo")} title={L("Characters", "Personaggi")} sub={L("Guided creation with the 2024 rules.", "Creazione guidata con le regole 2024.")}>{list.length > 0 && add}</PageHead>
+      <PageHead eyebrow={L("Party", "Gruppo")} title={L("Characters", "Personaggi")} sub={L("Guided creation with the 5E rules.", "Creazione guidata con le regole 5E.")}>{list.length > 0 && add}</PageHead>
       {!isLoading && !list.length && <Empty icon={Users} testid="characters-empty" title={L("No characters yet", "Nessun personaggio creato")} desc={L("Forge your first adventurer with the step-by-step creator.", "Forgia il tuo primo avventuriero con la procedura guidata.")}>{add}</Empty>}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {list.map((c) => {

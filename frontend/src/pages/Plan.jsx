@@ -52,6 +52,7 @@ export default function Plan() {
       {paying === "paid" && <p className="mt-6 rounded-md border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm text-emerald-200" data-testid="payment-ok">{L("Payment received: you are Pro. Thank you!", "Pagamento ricevuto: sei Pro. Grazie!")}</p>}
       {paying === "failed" && <p className="mt-6 rounded-md border border-red-500/50 p-3 text-sm text-red-200" data-testid="payment-failed">{L("The payment was not confirmed. If you were charged, reload this page in a minute.", "Il pagamento non risulta confermato. Se ti è stato addebitato, ricarica questa pagina tra un minuto.")}</p>}
       {pathname.endsWith("/cancel") && <p className="mt-6 rounded-md border p-3 text-sm text-muted-foreground" data-testid="payment-cancelled">{L("Payment cancelled, nothing was charged.", "Pagamento annullato, non è stato addebitato nulla.")}</p>}
+      <p className="mt-2 text-xs text-muted-foreground"><Link to="/impostazioni" className="underline hover:text-amber-300" data-testid="plan-settings">{L("Manage or cancel subscription", "Gestisci o Annulla Abbonamento")}</Link></p>
       <div className="mt-8 grid gap-6 md:grid-cols-2">
         <section className={`panel p-6 ${me && !me.pro ? "border-amber-500/50" : ""}`} data-testid="plan-free">
           <div className="eyebrow">{L("Free", "Gratis")}</div><div className="mt-1 font-display text-3xl">0 €</div>

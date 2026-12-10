@@ -1,3 +1,4 @@
+import { SPECIE } from "@/data/rules";
 import { useL } from "@/lib/i18n";
 
 export const DMG_TYPES = [["acid", "Acido"], ["bludgeoning", "Contundenti"], ["cold", "Freddo"], ["fire", "Fuoco"], ["force", "Forza"], ["lightning", "Fulmine"], ["necrotic", "Necrotici"], ["piercing", "Perforanti"], ["poison", "Veleno"], ["psychic", "Psichici"], ["radiant", "Radiosi"], ["slashing", "Taglienti"], ["thunder", "Tuono"]];
@@ -6,10 +7,10 @@ const FIEND = { Abyssal: "poison", Chthonic: "necrotic", Infernal: "fire" };
 
 // Resistances a character has from species and lineage, plus the ones set by hand on the sheet.
 export function charResist(ch) {
-  const auto = { Aasimar: ["necrotic", "radiant"], Dwarf: ["poison"], Kalashtar: ["psychic"] }[ch?.species] || [];
+  const auto = (ch?.species === "Dwarf" ? ["poison"] : SPECIE[ch?.species]?.resist) || [];
   if (ch?.species === "Dragonborn" && DRAGON[ch.lineage]) auto.push(DRAGON[ch.lineage]);
   if (ch?.species === "Tiefling" && FIEND[ch.lineage]) auto.push(FIEND[ch.lineage]);
-  const autoImmune = ch?.species === "Yuan-ti" ? ["poison"] : [];
+  const autoImmune = SPECIE[ch?.species]?.immune || [];
   return { auto: [...auto, ...autoImmune], resist: [...auto, ...(ch?.extra?.resist || [])], immune: [...autoImmune, ...(ch?.extra?.immune || [])] };
 }
 

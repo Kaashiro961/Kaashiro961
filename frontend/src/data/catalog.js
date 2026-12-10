@@ -29,7 +29,6 @@ Starry Wisp|Scia Stellare|0|Evocation|Bd,Dr|Azione|18 m|Istantanea|Attacco a dis
 Thaumaturgy|Taumaturgia|0|Transmutation|Cl|Azione|9 m|1 min|Piccoli prodigi: voce tonante, tremori, fiamme che tremolano.
 True Strike|Colpo Accurato|0|Divination|Bd,So,Wl,Wz|Azione|Incantatore|Istantanea|Attacchi con un'arma usando la caratteristica da incantatore; danni radiosi opzionali.
 Vicious Mockery|Beffa Crudele|0|Enchantment|Bd|Azione|18 m|Istantanea|TS Sag o 1d6 psichici e svantaggio al prossimo tiro per colpire.
-Armor of Agathys|Armatura di Agathys|1|Abjuration|Wl|Azione bonus|Incantatore|1 ora|5 PF temporanei; chi ti colpisce in mischia subisce 5 danni da freddo.
 Bless|Benedizione|1|Enchantment|Cl,Pa|Azione|9 m|Conc. 1 min|Fino a tre creature aggiungono 1d4 a tiri per colpire e tiri salvezza.
 Burning Hands|Mani Brucianti|1|Evocation|So,Wz|Azione|Cono 4,5 m|Istantanea|TS Des: 3d6 da fuoco, metà se riuscito.
 Charm Person|Charme su Persone|1|Enchantment|Bd,Dr,So,Wl,Wz|Azione|9 m|1 ora|TS Sag o l'umanoide è Affascinato da te.
@@ -130,7 +129,6 @@ Mimic|Mimic|2|Medium Monstrosity|12|58|6 m|17,12,15,5,13,8|Morso +5 (1d8+3 perfo
 Gelatinous Cube|Cubo Gelatinoso|2|Large Ooze|6|63|4,5 m|14,3,20,1,6,1|Pseudopodo +4 (3d6+2 acido); Inglobare (TS Des CD 12)|Trasparente; Cubo di melma.
 Werewolf|Lupo Mannaro|3|Medium Monstrosity|15|71|9 m (12 m da lupo)|16,14,14,10,11,10|Multiattacco (2); Morso +5 (2d8+3 perforanti, TS Cos CD 12 o maledizione); Graffio +5 (2d6+3 taglienti)|Mutaforma; Tattiche di Branco.
 Owlbear|Orsogufo|3|Large Monstrosity|13|59|12 m, scalare 12 m|20,12,17,3,12,7|Multiattacco (2); Dilaniare +7 (2d8+5 taglienti)|
-Minotaur|Minotauro|3|Large Monstrosity|14|85|12 m|18,11,16,6,16,9|Ascia a due mani +6 (1d12+4 taglienti + 3d6 dopo una carica); Incornata (ricarica 5-6)|
 Basilisk|Basilisco|3|Medium Monstrosity|15|52|6 m|16,8,15,2,8,7|Morso +5 (2d6+3 perforanti + 2d6 veleno); Sguardo pietrificante (TS Cos CD 12)|
 Wight|Wight|3|Medium Undead|14|82|9 m|15,14,16,10,13,15|Multiattacco (2); Spada necrotica +4 (1d8+2 taglienti + 1d8 necrotici); Risucchio vitale +4 (riduce i PF massimi)|Sensibilità alla luce solare.
 Troll|Troll|5|Large Giant|15|94|9 m|18,13,20,7,9,7|Multiattacco (3); Dilaniare +7 (2d6+4 taglienti)|Rigenerazione 15 PF per turno, bloccata da acido o fuoco.
@@ -145,9 +143,6 @@ Adult Red Dragon|Drago Rosso Adulto|17|Huge Dragon|19|256|12 m, volare 24 m|27,1
 
 // en|it|category|rarity|attunement|desc
 export const MAGIC_ITEMS = rows(`
-Potion of Healing|Pozione di Guarigione|Potion|Common|no|Bevendola recuperi 2d4+2 PF.
-Potion of Greater Healing|Pozione di Guarigione Maggiore|Potion|Uncommon|no|Bevendola recuperi 4d4+4 PF.
-Spell Scroll|Pergamena Magica|Scroll|Varies|no|Contiene un incantesimo lanciabile una volta da chi lo ha nella propria lista.
 Bag of Holding|Borsa Conservante|Wondrous|Uncommon|no|Contiene fino a 250 kg in uno spazio extradimensionale, pesando sempre 2,5 kg.
 Cloak of Protection|Mantello della Protezione|Wondrous|Uncommon|yes|+1 alla CA e ai tiri salvezza.
 Ring of Protection|Anello di Protezione|Ring|Rare|yes|+1 alla CA e ai tiri salvezza.
@@ -156,10 +151,6 @@ Cloak of Elvenkind|Mantello Elfico|Wondrous|Uncommon|yes|Con il cappuccio alzato
 Gauntlets of Ogre Power|Guanti del Potere dell'Ogre|Wondrous|Uncommon|yes|La tua Forza diventa 19.
 Headband of Intellect|Fascia dell'Intelletto|Wondrous|Uncommon|yes|La tua Intelligenza diventa 19.
 Amulet of Health|Amuleto della Salute|Wondrous|Rare|yes|La tua Costituzione diventa 19.
-Weapon +1|Arma +1|Weapon|Uncommon|no|+1 ai tiri per colpire e ai danni.
-Weapon +2|Arma +2|Weapon|Rare|no|+2 ai tiri per colpire e ai danni.
-Armor +1|Armatura +1|Armor|Rare|no|+1 alla CA mentre la indossi.
-Shield +1|Scudo +1|Armor|Uncommon|no|+1 alla CA oltre al normale bonus dello scudo.
 Flame Tongue|Lingua di Fiamma|Weapon|Rare|yes|A comando la lama si infiamma: +2d6 danni da fuoco.
 Javelin of Lightning|Giavellotto del Fulmine|Weapon|Uncommon|no|Scagliato diventa un fulmine: linea di 36 m, 4d6 da fulmine.
 Wand of Magic Missiles|Bacchetta dei Dardi Incantati|Wand|Uncommon|no|7 cariche: lancia Dardo Incantato spendendo cariche.
@@ -177,9 +168,7 @@ Necklace of Fireballs|Collana delle Palle di Fuoco|Wondrous|Rare|no|Perle stacca
 Ring of Invisibility|Anello dell'Invisibilità|Ring|Legendary|yes|Diventi Invisibile a volontà finché non attacchi.
 Ring of Spell Storing|Anello Accumula Incantesimi|Ring|Rare|yes|Immagazzina fino a 5 livelli di incantesimi.
 Belt of Giant Strength|Cintura della Forza dei Giganti|Wondrous|Varies|yes|La tua Forza diventa da 21 a 29 secondo il tipo di gigante.
-Vorpal Sword|Spada Vorpal|Weapon|Legendary|yes|+3; con un 20 naturale decapita il bersaglio.
 Holy Avenger|Vendicatrice Sacra|Weapon|Legendary|yes|+3; +2d10 radiosi contro immondi e non morti, aura protettiva. Solo paladini.
-Deck of Many Things|Mazzo delle Meraviglie|Wondrous|Legendary|no|Ogni carta pescata ha un effetto potente e imprevedibile.
 `).map(([en, it, category, rarity, att, desc]) => ({ id: en, n: [en, it], category, rarity, attunement: att === "yes", desc }));
 
 // en|it|category|cost|damage|properties|mastery
@@ -310,65 +299,16 @@ export const EQUIPMENT = [...WEAPONS, ...ARMOR, ...GEAR];
 // en|it|category|desc
 export const FEATS = rows(`
 Alert|Allerta|Origin|Aggiungi il bonus di competenza all'iniziativa e puoi scambiare l'iniziativa con un alleato.
-Crafter|Artigiano|Origin|Competenza in tre strumenti da artigiano, sconto del 20% e creazione rapida.
-Healer|Guaritore|Origin|Con una Borsa del Guaritore fai spendere un Dado Vita; ritiri gli 1 nelle cure.
-Lucky|Fortunato|Origin|Punti Fortuna pari al bonus di competenza per ottenere vantaggio o imporre svantaggio.
 Magic Initiate|Iniziato alla Magia|Origin|Due trucchetti e un incantesimo di 1° livello dalla lista di Chierico, Druido o Mago.
-Musician|Musicista|Origin|Competenza in tre strumenti; dopo un riposo concedi Ispirazione Eroica agli alleati.
 Savage Attacker|Attaccante Selvaggio|Origin|Una volta per turno tira due volte i danni dell'arma e scegli il migliore.
 Skilled|Abile|Origin|Competenza in tre abilità o strumenti a scelta.
-Tavern Brawler|Rissaiolo da Taverna|Origin|Colpo senz'armi da 1d4, ritiri gli 1, spingi di 1,5 m, competenza in armi improvvisate.
-Tough|Robusto|Origin|+2 PF massimi per ogni livello.
 Ability Score Improvement|Aumento dei Punteggi di Caratteristica|General|+2 a una caratteristica o +1 a due, massimo 20.
-Actor|Attore|General|+1 Car; vantaggio per farti passare per altri e imitare voci.
-Athlete|Atleta|General|+1 For o Des; velocità di scalata e rialzarsi costa solo 1,5 m.
-Charger|Aggressore|General|+1 For o Des; dopo uno Scatto +1d8 danni o spingi di 3 m.
-Chef|Cuoco|General|+1 Cos o Sag; pasti che curano e dolcetti con PF temporanei.
-Crossbow Expert|Esperto di Balestre|General|+1 Des; ignori Ricarica, spari in mischia senza svantaggio.
-Crusher|Frantumatore|General|+1 For o Cos; sposti il bersaglio di 1,5 m con danni contundenti.
-Defensive Duelist|Duellante Difensivo|General|+1 Des; reazione per aggiungere la competenza alla CA con un'arma di precisione.
-Dual Wielder|Combattente a Due Armi|General|+1 For o Des; attacco extra con un'arma non leggera ed estrazione rapida.
-Durable|Coriaceo|General|+1 Cos; vantaggio ai TS contro morte e Dado Vita come azione bonus.
-Elemental Adept|Adepto Elementale|General|+1 caratteristica da incantatore; ignori la resistenza a un tipo di danno.
-Fey-Touched|Tocco Fatato|General|+1 Int, Sag o Car; Passo Velato e un incantesimo di 1° livello.
 Grappler|Lottatore|General|+1 For o Des; colpisci e afferri, vantaggio contro chi afferri.
-Great Weapon Master|Maestro d'Armi Pesanti|General|+1 For; danni extra pari alla competenza con armi pesanti e attacco bonus su critico.
-Heavily Armored|Corazzato Pesante|General|+1 For o Cos; competenza nelle armature pesanti.
-Heavy Armor Master|Maestro d'Armature Pesanti|General|+1 For o Cos; riduci i danni fisici pari al bonus di competenza.
-Inspiring Leader|Condottiero Ispiratore|General|+1 Sag o Car; PF temporanei a sei alleati dopo un riposo.
-Keen Mind|Mente Acuta|General|+1 Int; competenza o maestria in un'abilità di conoscenza, Studio come azione bonus.
-Lightly Armored|Corazzato Leggero|General|+1 For o Des; competenza in armature leggere e scudi.
-Mage Slayer|Uccisore di Maghi|General|+1 For o Des; spezzi la concentrazione e superi un TS mentale fallito.
-Medium Armor Master|Maestro d'Armature Medie|General|+1 For o Des; +3 Des massimo in armatura media.
-Moderately Armored|Corazzato Medio|General|+1 For o Des; competenza nelle armature medie.
-Mounted Combatant|Combattente in Sella|General|+1 For, Des o Sag; vantaggio contro creature più piccole della cavalcatura.
-Observant|Osservatore|General|+1 Int o Sag; maestria in un'abilità e Cercare come azione bonus.
-Piercer|Perforatore|General|+1 For o Des; ritiri un dado di danno perforante, dado extra sui critici.
-Poisoner|Avvelenatore|General|+1 Des o Int; ignori la resistenza al veleno e prepari dosi velenose.
-Polearm Master|Maestro d'Armi su Asta|General|+1 For o Des; attacco bonus con l'asta e attacco reattivo.
-Resilient|Resiliente|General|+1 a una caratteristica e competenza nel relativo tiro salvezza.
-Ritual Caster|Incantatore Rituale|General|+1 Int, Sag o Car; incantesimi rituali e rituale rapido.
-Sentinel|Sentinella|General|+1 For o Des; gli attacchi di opportunità azzerano la velocità.
-Shadow-Touched|Tocco d'Ombra|General|+1 Int, Sag o Car; Invisibilità e un incantesimo di 1° livello.
-Sharpshooter|Tiratore Scelto|General|+1 Des; ignori coperture parziali e gittata lunga.
-Shield Master|Maestro di Scudi|General|+1 For; spingi con lo scudo e ti proteggi dagli effetti ad area.
-Skill Expert|Esperto di Abilità|General|+1 a una caratteristica, una competenza e una maestria.
-Skulker|Furtivo|General|+1 Des; vista cieca 3 m, nasconderti quando sei leggermente oscurato.
-Slasher|Squartatore|General|+1 For o Des; riduci la velocità di 3 m con danni taglienti.
-Speedy|Veloce|General|+1 Des o Cos; +3 m di velocità, ignori il terreno difficile con lo Scatto.
-Spell Sniper|Incantatore Cecchino|General|+1 caratteristica da incantatore; ignori coperture e +18 m di gittata.
-Telekinetic|Telecinetico|General|+1 Int, Sag o Car; Mano Magica invisibile e spinta come azione bonus.
-Telepathic|Telepatico|General|+1 Int, Sag o Car; parli telepaticamente e lanci Individuazione dei Pensieri.
-War Caster|Incantatore da Guerra|General|+1 caratteristica da incantatore; vantaggio alla concentrazione, incantesimi come attacchi di opportunità.
-Weapon Master|Maestro d'Armi|General|+1 For o Des; ottieni la proprietà Maestria di un tipo di arma.
 Archery|Tiro|Fighting Style|+2 ai tiri per colpire con armi a distanza.
 Defense|Difesa|Fighting Style|+1 alla CA mentre indossi un'armatura.
-Dueling|Duello|Fighting Style|+2 ai danni con un'arma a una mano e nessun'altra arma.
 Great Weapon Fighting|Combattere con Armi Possenti|Fighting Style|Tratti gli 1 e i 2 sui dadi di danno come 3 con armi a due mani.
-Protection|Protezione|Fighting Style|Con lo scudo imponi svantaggio agli attacchi contro un alleato vicino.
 Two-Weapon Fighting|Combattere con Due Armi|Fighting Style|Aggiungi il modificatore ai danni dell'attacco extra.
 Boon of Combat Prowess|Dono della Prodezza in Combattimento|Epic Boon|+1 a una caratteristica (max 30); un attacco mancato per turno colpisce.
-Boon of Fortitude|Dono della Tempra|Epic Boon|+1 a una caratteristica; +40 PF massimi e cure potenziate.
 Boon of Irresistible Offense|Dono dell'Offesa Irresistibile|Epic Boon|+1 For o Des; ignori la resistenza a contundenti, perforanti e taglienti.
 Boon of Spell Recall|Dono del Richiamo Magico|Epic Boon|+1 caratteristica da incantatore; possibilità di non consumare lo slot.
 Boon of Fate|Dono del Fato|Epic Boon|+1 a una caratteristica; aggiungi o sottrai 2d4 a una prova entro 18 m.

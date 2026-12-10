@@ -9,7 +9,7 @@ import { useL } from "@/lib/i18n";
 export function Modal({ open, onClose, title, children, wide, testid }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent aria-describedby={undefined} data-testid={testid} className={`max-h-[90vh] overflow-y-auto ${wide ? "max-w-3xl" : "max-w-lg"}`}>
+      <DialogContent aria-describedby={undefined} data-testid={testid} className={`max-h-[88dvh] w-[calc(100vw-1.25rem)] overflow-y-auto p-4 sm:p-6 ${wide ? "max-w-3xl" : "max-w-lg"}`}>
         <DialogHeader><DialogTitle className="font-display text-xl text-amber-100">{title}</DialogTitle></DialogHeader>
         {children}
       </DialogContent>

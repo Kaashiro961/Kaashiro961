@@ -3,6 +3,7 @@ import { WEAPONS } from "@/data/catalog";
 import { rulesOf } from "@/data/investigator";
 import { ARMOR, EQUIPMENT } from "@/data/catalog";
 import { uid } from "@/lib/api";
+import { ORGANIC, ORGANIC_SUB } from "@/data/psion";
 import { martialDie, monkSpeed } from "@/data/features";
 
 export const mod = (s) => Math.floor((s - 10) / 2);
@@ -107,7 +108,7 @@ export function derive(ch) {
   };
 }
 
-// Weapon attacks from the inventory, plus the Metamorph's organic weapons.
+// Weapon attacks from the inventory, plus subclass weapons from the private pack.
 export function attacksOf(ch, d) {
   const monk = d.parts.find((p) => p.id === "monk")?.level || 0, md = martialDie(monk), best = Math.max(d.mods.str, d.mods.dex);
   const out = (ch.inventory || []).map((i) => WEAPONS.find((w) => w.id === i.name)).filter((w, i, a) => w && a.indexOf(w) === i).map((w) => {
@@ -117,11 +118,9 @@ export function attacksOf(ch, d) {
     return { id: w.id, n: w.n, props: w.properties, hit: am + d.pb, dmg: `${monkW && die && Number(die[1]) < md ? `1d${md}` : dice}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "" };
   });
   if (monk) out.unshift({ id: "Unarmed Strike", n: ["Unarmed Strike", "Colpo Senz'Armi"], props: `Arti marziali d${md} · un colpo extra come azione bonus${monk >= 6 ? " · contundenti o forza" : ""}`, hit: best + d.pb, dmg: `1d${md}${best ? fmt(best) : ""}`, type: "contundenti" });
-  if (ch.cls === "psion" && ch.subclass === "Metamorph" && d.parts[0].level >= 3) {
+  if (ch.cls === "psion" && ORGANIC.length && ch.subclass === ORGANIC_SUB[0] && d.parts[0].level >= 3) {
     const m = d.mods.int, mk = (id, itn, die, type, props) => ({ id, n: [id, itn], props, hit: m + d.pb, dmg: `${die}${m ? fmt(m) : ""}`, type });
-    out.push(mk("Bone Blade", "Lama d'Osso", "1d8", "perforanti", "Arma organica · Accurata · vantaggio se un alleato è entro 1,5 m dal bersaglio"),
-      mk("Flesh Maul", "Maglio di Carne", "1d10", "contundenti", "Arma organica · il bersaglio ha svantaggio al prossimo TS di Forza o Costituzione"),
-      mk("Viscera Launcher", "Lancia-Viscere", "1d6", "acido", "Arma organica · 9/27 m · +1d6 acido una volta per turno"));
+    out.push(...ORGANIC.map((o) => mk(...o)));
   }
   return out;
 }

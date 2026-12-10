@@ -1,7 +1,8 @@
 import { featureDesc } from "@/data/features";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useList } from "@/lib/api";
+import { useList, usePack } from "@/lib/api";
+import { applyPack } from "@/lib/privatePack";
 import { ARMOR, CONDITIONS, EQUIPMENT, FEATS, MAGIC_ITEMS, MONSTERS, SPELLS } from "@/data/catalog";
 import { ABIL, BACKGROUNDS, CLASS, CLASSES, SKILLS, SPECIES } from "@/data/rules";
 import { rulesOf } from "@/data/investigator";
@@ -53,7 +54,7 @@ export function buildCompendium(homebrew = [], srd = null) {
       Object.entries(c.features).map(([l, f]) => `${l}° — ${f.join(", ")}${f.map((x) => (featureDesc(c.id, x) && !["ASI", "Subclass", "Subclass feature", "Epic Boon"].includes(x) ? `\n   • ${x}: ${featureDesc(c.id, x)}` : "")).join("")}`).join("\n\n"))),
     skills: [...SKILLS.map((k) => [k, ""]), ...rulesOf("investigator").skills.filter((k) => !SKILLS.some((x) => x[0] === k[0])).map((k) => [k, "inv"])].map(([[id, en, itn, ab], inv]) => {
       const tip = rulesOf("investigator").skills.find((x) => x[0] === id)?.[4], d = SKILL_DESC[id];
-      const only = inv ? "Investigator" : tip ? "" : "D&D 2024";
+      const only = inv ? "Investigator" : tip ? "" : "5E";
       return it("skills", id, [en, itn], ABIL[ab][0], `${ABIL[ab][0]}${only ? ` · ${only}` : ""}`, [R("Ability", "Caratteristica", ABIL[ab]), R("Investigator's Handbook", "Manuale dell'Investigatore", tip ? ["", tip] : "")], d ? [d[0], d[1]] : ["", tip || ""]);
     }),
     backgrounds: BACKGROUNDS.map((b) => it("backgrounds", b.id, b.n, "", "Background",
@@ -71,10 +72,12 @@ export function useCompendium(cid) {
   const { data: homebrew } = useList(cid, "homebrew");
   const { data: srd } = useQuery({ queryKey: ["srd"], staleTime: Infinity, queryFn: () => fetch(`${process.env.PUBLIC_URL}/data/srd.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null) });
   const { data: art } = useQuery({ queryKey: ["art"], staleTime: Infinity, queryFn: () => fetch(`${process.env.PUBLIC_URL}/art/index.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})) });
+  const { data: pack } = usePack(cid);
+  applyPack(pack);
   return useMemo(() => {
     const out = buildCompendium(homebrew || [], srd || null);
     if (art) ["monsters", "equipment", "spells", "skills"].forEach((k) => out[k].forEach((i) => { if (art[i.key]) i.image = art[i.key]; }));
     return out;
-  }, [homebrew, srd, art]);
+  }, [homebrew, srd, art, pack]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 export const armorByName = (name) => ARMOR.find((a) => a.id === name);

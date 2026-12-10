@@ -1,3 +1,7 @@
+import { LegalFooter } from "@/components/LegalFooter";
+import { Licenses, Privacy, Terms } from "@/pages/Legal";
+import Settings from "@/pages/Settings";
+import MyHomebrew from "@/pages/MyHomebrew";
 import { applyCursor } from "@/lib/cursor";
 import { setDicePro } from "@/lib/dice3d";
 import Board from "@/pages/Board";
@@ -14,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { BookOpen, ChevronLeft, Compass, Dices, History, Library, MapPin, Network, Search, Sparkles, Users } from "lucide-react";
 import { Toaster } from "@/components/ui/sonner";
 import { LangProvider, useL } from "@/lib/i18n";
-import { api, fileUrl, useCamp } from "@/lib/api";
+import { api, fileUrl, useCamp, usePack } from "@/lib/api";
+import { applyPack } from "@/lib/privatePack";
 import { SearchPalette } from "@/components/SearchPalette";
 import { DiceStyle } from "@/components/DiceStyle";
 import Campaigns from "@/pages/Campaigns";
@@ -47,7 +52,7 @@ function CampaignLayout() {
   const { L } = useL();
   const loc = useLocation();
   const [search, setSearch] = useState(false);
-  const { camp, isError, can } = useCamp(cid);
+  const { camp, me, isError, can } = useCamp(cid);
   const slim = /\/tabletop\/.+/.test(loc.pathname);
   const nav = [
     ["", Compass, L("Overview", "Panoramica")], ["characters", Users, L("Characters", "Personaggi")], ["tabletop", Dices, L("Tabletop", "Tavolo virtuale")],
@@ -83,10 +88,11 @@ function CampaignLayout() {
               className="flex h-9 w-full min-w-0 max-w-md items-center gap-2 rounded-full border bg-background/60 px-3 text-sm text-muted-foreground transition-colors hover:border-amber-500/50">
               <Search className="h-4 w-4" /><span className="flex-1 text-left">{L("Search everything…", "Cerca ovunque…")}</span><kbd className="hidden font-mono text-[10px] sm:block">Ctrl K</kbd>
             </button>
-            <div className="flex items-center gap-3"><DiceStyle /><LangSwitch /><UserButton /></div>
+            <div className="flex items-center gap-3"><DiceStyle pro={!!me?.pro} /><LangSwitch /><UserButton /></div>
           </header>
         )}
-        <main className={`min-h-0 flex-1 ${slim ? "" : "overflow-y-auto px-4 py-8 sm:px-8"}`}><Outlet context={{ openSearch: () => setSearch(true) }} /></main>
+        <main className={`min-h-0 flex-1 ${slim ? "" : "overflow-y-auto px-4 py-8 sm:px-8"}`}><Outlet context={{ openSearch: () => setSearch(true) }} />{!slim && <LegalFooter />}</main>
+        {slim && <LegalFooter compact />}
       </div>
       <SearchPalette cid={cid} open={search} setOpen={setSearch} />
     </div>
@@ -97,6 +103,15 @@ function CursorSync() {
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
   useEffect(() => { setDicePro(!!me?.pro); applyCursor(!!me?.pro); }, [me?.pro]);
   return null;
+}
+
+// Waits for the private content check, so rule tables are complete (or clean) before any page reads them.
+function PackGate({ children }) {
+  const { cid } = useParams();
+  const { data, isFetched } = usePack(cid);
+  if (!isFetched) return null;
+  applyPack(data);
+  return children;
 }
 
 function Protected({ children }) {
@@ -116,13 +131,16 @@ function SignedOut({ onMount }) {
 function AuthPage({ children }) {
   const { L } = useL();
   return (
-    <div className="flex min-h-full flex-col items-center justify-center gap-6 px-4 py-10" data-testid="auth-page">
+    <div className="flex min-h-full flex-col items-center gap-7 overflow-y-auto px-4 py-10 sm:justify-center sm:py-14" data-testid="auth-page">
       <div className="text-center">
-        <div className="font-display text-4xl">Grimvault</div>
+        <img src={`${process.env.PUBLIC_URL}/icon.svg`} alt="Grimvault" className="mx-auto mb-4 h-24 w-24 sm:h-28 sm:w-28" data-testid="auth-icon" />
+        <div className="font-display text-5xl sm:text-6xl">Grimvault</div>
+        <div className="eyebrow mt-2 text-amber-500/80">{L("Compatible with 5th Edition (5E)", "Compatibile con la 5ª Edizione (5E)")}</div>
         <p className="mt-2 text-sm text-muted-foreground">{L("Sign in to open your campaigns or join a friend's.", "Accedi per aprire le tue campagne o unirti a quella di un amico.")}</p>
       </div>
-      {children}
+      <div className="w-full max-w-md origin-top sm:scale-110 sm:pb-8 [&_.cl-rootBox]:mx-auto [&_.cl-rootBox]:w-full [&_.cl-cardBox]:w-full [&_.cl-cardBox]:max-w-none">{children}</div>
       <LangSwitch />
+      <LegalFooter compact />
     </div>
   );
 }
@@ -170,8 +188,13 @@ export default function App() {
           <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
           <Route path="/join/:code" element={<JoinGate />} />
           <Route path="/" element={<Protected><Campaigns /></Protected>} />
+          <Route path="/licenze" element={<Licenses />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/termini" element={<Terms />} />
+          <Route path="/impostazioni" element={<Protected><Settings /></Protected>} />
+          <Route path="/homebrew-personale" element={<Protected><MyHomebrew /></Protected>} />
           {["/plan", "/payment/success", "/payment/cancel"].map((p) => <Route key={p} path={p} element={<Protected><Plan /></Protected>} />)}
-          <Route path="/c/:cid" element={<Protected><CampaignLayout /></Protected>}>
+          <Route path="/c/:cid" element={<Protected><PackGate><CampaignLayout /></PackGate></Protected>}>
             <Route index element={<Overview />} />
             <Route path="characters" element={<Characters />} />
             <Route path="characters/new" element={<CharacterCreator />} />

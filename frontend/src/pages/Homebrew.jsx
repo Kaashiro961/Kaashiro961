@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { PersonalCards } from "@/pages/MyHomebrew";
+import { api as hbApi } from "@/lib/api";
 import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Pencil, Plus, Sparkles } from "lucide-react";
@@ -59,7 +62,7 @@ function Creator({ draft, onSave, busy }) {
       {visible.map((s) => (
         <fieldset key={s.n[0]} className="space-y-3">
           <legend className="font-display mb-2 text-amber-200">{N(s.n)}</legend>
-          <div className={s.fields.length === 6 ? "grid grid-cols-3 gap-3" : "space-y-3"}>
+          <div className={s.fields.length === 6 ? "grid grid-cols-2 gap-3 sm:grid-cols-3" : "space-y-3"}>
             {s.fields.map((f) => <Field key={f.k} label={L(f.en, f.it)}>{input(f)}</Field>)}
           </div>
         </fieldset>
@@ -80,6 +83,7 @@ export default function Homebrew() {
   const [draft, setDraft] = useState(null);
   const [view, setView] = useState(null);
   const { gm } = useCamp(cid);
+  const { data: table = [] } = useQuery({ queryKey: ["table-homebrew", cid], queryFn: () => hbApi.get(`/campaigns/${cid}/table-homebrew`) });
   const comp = useMemo(() => buildCompendium(list), [list]);
   const find = (h) => [...comp.monsters, ...comp.magic, ...comp.equipment].find((i) => i.id === h.id);
   const save = (d) => {
@@ -116,6 +120,11 @@ export default function Homebrew() {
           </section>
         );
       })}
+      {table.length > 0 && <section className="mb-8" data-testid="hb-master-personal">
+        <h2 className="mb-1 text-lg text-amber-200">{L("Master's personal homebrew", "Homebrew personale del master")}</h2>
+        <p className="mb-3 text-xs text-muted-foreground">{L("Classes and rules written by the master, visible only at this table.", "Classi e regole scritte dal master, visibili solo a questo tavolo.")}</p>
+        <PersonalCards list={table} />
+      </section>}
       <Modal open={!!draft} onClose={() => setDraft(null)} testid="hb-dialog" title={draft ? `${draft.id ? L("Edit", "Modifica") : L("New", "Nuovo")}: ${N(KINDS[draft.kind].n)}` : ""}>
         {draft && <Creator key={draft.id || draft.kind} draft={draft} onSave={save} busy={m.create.isPending || m.update.isPending} />}
       </Modal>
