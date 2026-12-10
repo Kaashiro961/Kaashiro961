@@ -143,3 +143,8 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Single toast on 402 when creating a campaign.
 - Pro trial: 14 days, starts at first campaign creation (`users.trial_started`, `pro_plan: "trial"`); /me returns `trial`, `trial_used`; paying during trial allowed.
 - Security audit done (report in chat): open items SVG upload XSS (HIGH), upload quota (MEDIUM) — NOT fixed yet.
+
+## Implemented (iteration 18) — self-tested (curl + one browser check), no testing_agent run
+- Security: uploads accept only PNG/JPEG/GIF/WEBP (magic bytes) and audio; SVG refused (415); files served with nosniff + sandbox CSP, unknown types as attachment; per-user quota 100 files / 300 MB per 24 h (429).
+- Shared board: pin uploaded pictures, identikits (from visible characters' notebooks) and Codex entries (`kind: image|face|entity`, `img`, `ref`); thread colour = category colour of the first card. Identikit/Codex selectors not browser-tested (test campaign had none).
+- Still open from the audit (hardening): CORS allowlist, fixed checkout return URL, chat inbox cap, dependency pinning.

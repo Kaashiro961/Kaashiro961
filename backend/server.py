@@ -365,7 +365,9 @@ async def get_board(cid: str, user: User):
 @api.put("/campaigns/{cid}/board")
 async def put_board(cid: str, body: BoardIn, user: User):
     ctx = await access(cid, user)
-    cards = [{"id": str(c.get("id", ""))[:24], "kind": c.get("kind") if c.get("kind") in ("clue", "suspect", "place") else "clue", "text": str(c.get("text", ""))[:80]} for c in body.cards]
+    cards = [{"id": str(c.get("id", ""))[:24], "kind": c.get("kind") if c.get("kind") in ("clue", "suspect", "place", "image", "face", "entity") else "clue", "text": str(c.get("text", ""))[:80],
+              **({"img": c["img"][:200]} if isinstance(c.get("img"), str) and c["img"].startswith("/api/files/") else {}),
+              **({"ref": c["ref"][:40]} if isinstance(c.get("ref"), str) else {})} for c in body.cards]
     board = {"cards": cards, "pos": dict(list(body.pos.items())[:400]), "links": [{"id": x.get("id", "")[:24], "a": x.get("a", "")[:40], "b": x.get("b", "")[:40]} for x in body.links]}
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"board": board}})
     return board
@@ -777,6 +779,19 @@ STORAGE_URL = STORAGE_BASE.rstrip("/") + "/objstore/api/v1/storage"
 APP_NAME = "grimvault"
 MAX_UPLOAD = 25 * 1024 * 1024
 storage_key = None
+UPLOADS_PER_DAY, UPLOAD_BYTES_PER_DAY = 100, 300 * 1024 * 1024
+
+
+def image_type(data: bytes) -> str:
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return ""
 
 
 def init_storage(force: bool = False):
@@ -902,10 +917,19 @@ async def identikit_status(tid: str, user: User):
 async def upload_file(user: User, file: UploadFile = File(...)):
     ctype = file.content_type or ""
     if not (ctype.startswith("image/") or ctype.startswith("audio/")):
-        raise HTTPException(415, "Only image or audio files are allowed")
+        raise HTTPException(415, "Sono ammessi solo immagini o audio")
     data = await file.read()
     if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "File too large (max 25 MB)")
+        raise HTTPException(413, "File troppo grande (massimo 25 MB)")
+    if ctype.startswith("image/"):
+        # Only raster images, recognised by their first bytes: SVG and other scriptable formats are refused.
+        ctype = image_type(data)
+        if not ctype:
+            raise HTTPException(415, "Formato immagine non ammesso: usa PNG, JPG, WEBP o GIF")
+    since = datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat()
+    today = await db.files.aggregate([{"$match": {"owner_id": user["user_id"], "created_at": {"$gt": since}}}, {"$group": {"_id": None, "n": {"$sum": 1}, "bytes": {"$sum": "$size"}}}]).to_list(1)
+    if today and (today[0]["n"] >= UPLOADS_PER_DAY or today[0]["bytes"] + len(data) > UPLOAD_BYTES_PER_DAY):
+        raise HTTPException(429, "Limite giornaliero di caricamenti raggiunto: riprova domani")
     name = file.filename or "file"
     ext = name.rsplit(".", 1)[-1].lower()[:8] if "." in name else "bin"
     path = f"{APP_NAME}/uploads/{uuid.uuid4()}.{ext}"
@@ -931,7 +955,12 @@ async def download_file(fid: str, k: str = ""):
     except Exception as exc:
         logger.error("download failed: %s", exc)
         raise HTTPException(502, "Storage unavailable")
-    return Response(content=data, media_type=record["content_type"], headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    ctype = record["content_type"]
+    safe = ctype in ("image/png", "image/jpeg", "image/gif", "image/webp") or ctype.startswith("audio/")
+    headers = {"Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"}
+    if not safe:  # older uploads (e.g. SVG) are only ever downloaded, never rendered
+        headers["Content-Disposition"] = "attachment"
+    return Response(content=data, media_type=ctype if safe else "application/octet-stream", headers=headers)
 
 
 # ---------- plans & payments (Stripe) ----------
