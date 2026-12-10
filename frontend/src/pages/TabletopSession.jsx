@@ -19,7 +19,7 @@ import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapP
 import { DEFAULT_MAP } from "@/pages/Tabletop";
 import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
 import { audioOn, enableAudio, localVolume, playEffect, playTrack, setAmbience, setLocalVolume, stopAll } from "@/lib/ambience";
-import { actsOf, addCond, condMeta, dropCond, rollSave, addWard, dropConc, holdsConc, isConc, wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
+import { edgeCells, actsOf, addCond, condMeta, dropCond, rollSave, addWard, dropConc, holdsConc, isConc, wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, visionCells } from "@/lib/cast";
 import { useCompendium } from "@/lib/compendium";
 import { useL } from "@/lib/i18n";
 
@@ -42,6 +42,8 @@ export default function TabletopSession() {
   const [pings, setPings] = useState([]);
   const [cast, setCast] = useState(null);
   const [picking, setPicking] = useState(false);
+  const [aimPick, setAimPick] = useState(null);
+  const onHitRef = useRef(null);
   const [areaJob, setAreaJob] = useState(null);
   const sheetSeen = useRef({}), tokSeen = useRef({});
   const [sound, setSound] = useState(audioOn());
@@ -94,10 +96,11 @@ export default function TabletopSession() {
       incoming.forEach((p) => { if (!seenPings.current.has(p.id)) { seenPings.current.add(p.id); showPing(p); } });
       if (!master) { if (Date.now() > hold.current) { const next = { ...d, map: { ...DEFAULT_MAP, ...d.map } }; latest.current = next; setS(next); } return; }
       const fresh = (o) => Object.entries(o || {}).filter(([, v]) => v.ts > seen.current);
-      const moves = fresh(d.inbox?.moves), chats = fresh(d.inbox?.chat).map(([, v]) => v).sort((a, b) => a.ts - b.ts), areas = fresh(d.inbox?.areas).map(([, v]) => v), wards = fresh(d.inbox?.wards).map(([, v]) => v), acts = fresh(d.inbox?.acts);
+      const moves = fresh(d.inbox?.moves), chats = fresh(d.inbox?.chat).map(([, v]) => v).sort((a, b) => a.ts - b.ts), areas = fresh(d.inbox?.areas).map(([, v]) => v), wards = fresh(d.inbox?.wards).map(([, v]) => v), acts = fresh(d.inbox?.acts), hits = fresh(d.inbox?.hits).map(([, v]) => v).sort((a, b) => a.ts - b.ts);
       const end = d.inbox?.endturn?.key === turnKey(latest.current);
-      if (!moves.length && !chats.length && !areas.length && !wards.length && !acts.length && !end) return;
-      seen.current = Math.max(seen.current, ...moves.map(([, v]) => v.ts), ...chats.map((v) => v.ts), ...areas.map((v) => v.ts), ...wards.map((v) => v.ts), ...acts.map(([, v]) => v.ts));
+      if (!moves.length && !chats.length && !areas.length && !wards.length && !acts.length && !hits.length && !end) return;
+      seen.current = Math.max(seen.current, ...moves.map(([, v]) => v.ts), ...chats.map((v) => v.ts), ...areas.map((v) => v.ts), ...wards.map((v) => v.ts), ...acts.map(([, v]) => v.ts), ...hits.map((v) => v.ts));
+      hits.forEach((h) => onHitRef.current?.([{ id: h.token_id, n: h.n, type: h.type }]));
       update((p) => {
         const key = turnKey(p), moved = p.moved?.key === key ? { ...p.moved } : { key };
         moves.forEach(([id, mv]) => { if (mv.key === key) moved[id] = Math.max(moved[id] || 0, mv.used || 0); });
@@ -253,6 +256,11 @@ export default function TabletopSession() {
     return { chat: [...p.chat, makeMsg("DM", text)].slice(-200), ...(ok ? {} : { tokens: p.tokens.map((x) => (x.id === id ? addCond(x, cond, condMeta(p, { ability, dc }, rounds || 0, !!repeat && !!ability)) : x)) }) };
   });
   const acOf = (t) => { if (t.kind === "character") { const c = characters.find((x) => x.id === t.ref); return c ? derive(c).ac : null; } const m = comp.monsters.find((x) => x.key === t.ref), n = m ? parseInt(m.ac, 10) : NaN; return Number.isFinite(n) ? n : null; };
+  const pickTarget = (o) => new Promise((resolve) => setAimPick((prev) => { prev?.resolve(undefined); return { ...o, resolve }; }));
+  const endAim = (v) => { aimPick?.resolve(v); setAimPick(null); };
+  const aimOk = (t) => { const a = s.tokens.find((x) => x.id === aimPick.tokenId); return !!a && edgeCells(a, t, g) <= aimPick.long - 0.5; };
+  const onAimToken = (t) => { const a = s.tokens.find((x) => x.id === aimPick.tokenId); if (!a) return endAim(undefined); const dist = edgeCells(a, t, g); if (dist > aimPick.long - 0.5) return toast.error(L(`${t.name} is out of reach`, `${t.name} è fuori portata`), { id: "aim" }); return endAim({ token: t, far: dist > aimPick.norm - 0.5 }); };
+  const sendHit = (by, token_id, h) => api.post(`/sessions/${sid}/hit`, { id: uid(), by, token_id, n: h.n, type: h.type || "" }).catch(() => toast.error(L("Damage not applied", "Danni non applicati")));
   const onHit = (list) => update((p) => {
     const lines = [], broken = [];
     let tokens = p.tokens.map((t) => {
@@ -272,6 +280,7 @@ export default function TabletopSession() {
     tokens = broken.reduce(dropConc, tokens);
     return { tokens, chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) };
   });
+  onHitRef.current = onHit;
   const selCh = selTok?.kind === "character" ? characters.find((c) => c.id === selTok.ref) : null;
 
   return (
@@ -303,9 +312,14 @@ export default function TabletopSession() {
           {master && <button title={L("Add token", "Aggiungi segnalino")} aria-label="add token" onClick={() => setAdding(true)} data-testid="tool-add-token" className="rounded-md p-2 text-amber-400 hover:bg-accent"><UserPlus className="h-4 w-4" /></button>}
         </div>
         <div className="relative min-w-0 flex-1">
-          <VttCanvas artOf={(t) => (t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref)?.image : "")} s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck}
+          <VttCanvas artOf={(t) => (t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref)?.image : "")} s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck} aim={aimPick ? { ...aimPick, ok: aimOk } : null} onAimToken={onAimToken}
             cast={cast} onCastPoint={(pin) => setCast((c) => c && { ...c, pin })}
             canDrag={player ? (kind, item) => kind === "token" && item.kind === "character" && mine.has(item.ref) : null} onPlaced={() => {}} />
+          {aimPick && <div className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-red-500/60 bg-background/95 px-4 py-2 text-sm shadow-xl" data-testid="aim-bar">
+            <span><b className="text-red-300">{aimPick.name}</b>: {L("click the target on the map", "clicca il bersaglio sulla mappa")} <span className="text-xs text-muted-foreground">({L("reach", "portata")} {aimPick.norm * 1.5}{aimPick.long > aimPick.norm ? `/${aimPick.long * 1.5}` : ""} m)</span></span>
+            <Button size="sm" variant="secondary" className="h-7" onClick={() => endAim(null)} data-testid="aim-none">{L("Roll without target", "Tira senza bersaglio")}</Button>
+            <Button size="sm" variant="outline" className="h-7" onClick={() => endAim(undefined)} data-testid="aim-cancel">{L("Cancel", "Annulla")}</Button>
+          </div>}
           {cast && <CastBar s={s} cast={cast} setCast={setCast} onConfirm={confirmCast} onChange={() => setPicking(true)} canSpend={!!cast.ch && (master || mine.has(cast.ch.id))} />}
           <CallStrip call={call} me={me?.name} />
           {master && !cast && <SelectionPanel s={s} update={update} selected={selected} setSelected={setSelected} />}
@@ -323,9 +337,9 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
+            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
               onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}
-            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet onAct={onAct} acOf={acOf} grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
+            {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
             {tab === "map" && <MapPanel s={s} update={update} setHandout={(h) => { setHandout(h); update({ shown_handout: h.id }); }} />}
           </div>

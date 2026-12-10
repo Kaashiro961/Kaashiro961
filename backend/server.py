@@ -555,7 +555,7 @@ def register(name: str, Model: type[Scoped]) -> None:
         if name == "sessions":
             inbox = old.get("inbox") or {}
             data.pop("inbox", None)
-            seen = [f"inbox.{kind}.{k}" for kind in ("moves", "chat", "areas", "wards") for k, v in (inbox.get(kind) or {}).items() if v.get("ts", 0) <= body.inbox_seen]
+            seen = [f"inbox.{kind}.{k}" for kind in ("moves", "chat", "areas", "wards", "hits") for k, v in (inbox.get(kind) or {}).items() if v.get("ts", 0) <= body.inbox_seen]
             seen += [f"inbox.pings.{k}" for k, v in (inbox.get("pings") or {}).items() if v.get("ts", 0) < time.time() * 1000 - 15000]
             if seen:
                 update["$unset"] = dict.fromkeys(seen, "")
@@ -683,6 +683,29 @@ async def place_area(sid: str, body: AreaIn, user: User):
 
 
 DamageType = Literal["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"]
+
+
+class HitIn(BaseModel):
+    id: TokenId
+    by: TokenId
+    token_id: TokenId
+    n: int = Field(ge=1, le=999)
+    type: str = Field(default="", max_length=20)
+
+
+@api.post("/sessions/{sid}/hit")
+async def hit_token(sid: str, body: HitIn, user: User):
+    """A player's attack hit: queued for the master's table, which applies resistances and hit points."""
+    doc, ctx = await load("sessions", sid, user)
+    if not await owns_token(doc, body.by, ctx):
+        raise HTTPException(403, "Not your token")
+    visible = (await present("sessions", [Session.from_mongo(doc).out()], ctx))[0]["tokens"]
+    if not any(t.get("id") == body.token_id for t in visible):
+        raise HTTPException(404, "Not found")
+    if len((doc.get("inbox") or {}).get("hits") or {}) >= 40:
+        raise HTTPException(429, "Too many pending hits")
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.hits.{body.id}": {**body.model_dump(), "ts": time.time() * 1000}}})
+    return {"ok": True}
 
 
 class WardIn(BaseModel):

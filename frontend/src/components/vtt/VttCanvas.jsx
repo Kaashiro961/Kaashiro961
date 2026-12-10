@@ -14,7 +14,7 @@ function AreaShape({ a, g, ghost }) {
   return <rect x={0} y={-g / 2} width={L} height={g} {...common} />;
 }
 
-export function VttCanvas({ artOf, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active }) {
+export function VttCanvas({ artOf, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active, aim, onAimToken }) {
   const svg = useRef(null);
   const [view, setView] = useState({ x: 24, y: 24, k: 1 });
   const [drag, setDrag] = useState(null);
@@ -49,6 +49,7 @@ export function VttCanvas({ artOf, s, update, tool, opts, gm, selected, setSelec
     return undefined;
   };
   const grab = (e, kind, item) => {
+    if (aim) { if (kind === "token" && e.button === 0 && item.id !== aim.tokenId) { e.stopPropagation(); onAimToken(item); } return; }
     if (cast || tool !== "select" || e.button !== 0 || (canDrag && !canDrag(kind, item))) return;
     e.stopPropagation();
     svg.current.setPointerCapture(e.pointerId);
@@ -117,11 +118,17 @@ export function VttCanvas({ artOf, s, update, tool, opts, gm, selected, setSelec
             <g key={a.id} transform={`translate(${x},${y}) rotate(${a.rot || 0})`} onPointerDown={(e) => grab(e, "area", a)} data-testid={`vtt-area-${a.id}`} style={{ cursor: tool === "select" ? "move" : undefined }} strokeDasharray={isSel("area", a.id) ? "6 4" : undefined}>
               <AreaShape a={a} g={g} />{a.label && <text x={6} y={-8} transform={`rotate(${-(a.rot || 0)})`} fontSize="14" fontWeight="600" fill="#fde68a" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke" pointerEvents="none">{a.label}</text>}</g>); })}
           {gm && seeing && s.tokens.map((t) => { const v = tokenVision(t), size = (t.size || 1) * g, [x, y] = at("token", t); return v > 0 && !t.hidden && <circle key={t.id} cx={x + size / 2} cy={y + size / 2} r={v * g + size / 2} fill="none" stroke="#7dd3fc" strokeOpacity="0.35" strokeDasharray="6 8" pointerEvents="none" data-testid={`vtt-vision-${t.id}`} />; })}
+          {aim && (() => { const a = s.tokens.find((t) => t.id === aim.tokenId); if (!a) return null; const sz = (a.size || 1) * g, cx = a.x + sz / 2, cy = a.y + sz / 2; return (
+            <g pointerEvents="none" data-testid="aim-range">
+              <rect x={cx - sz / 2 - aim.long * g} y={cy - sz / 2 - aim.long * g} width={sz + 2 * aim.long * g} height={sz + 2 * aim.long * g} rx="10" fill="#ef4444" fillOpacity="0.07" stroke="#ef4444" strokeOpacity="0.8" strokeWidth="2" strokeDasharray="10 6" />
+              {aim.norm < aim.long && <rect x={cx - sz / 2 - aim.norm * g} y={cy - sz / 2 - aim.norm * g} width={sz + 2 * aim.norm * g} height={sz + 2 * aim.norm * g} rx="10" fill="none" stroke="#fca5a5" strokeOpacity="0.7" strokeWidth="1.5" />}
+            </g>); })()}
           {s.tokens.map((t) => {
             const [x, y] = at("token", t), size = (t.size || 1) * g, r = size / 2 - 3;
             if (!gm && (t.hidden || fogSet.has(cellOf(x + 1, y + 1)))) return null;
             return (
-              <g key={t.id} transform={`translate(${x},${y})`} opacity={t.hidden ? 0.45 : 1} onPointerDown={(e) => grab(e, "token", t)} data-testid={`vtt-token-${t.id}`} style={{ cursor: tool === "select" && !cast ? "grab" : undefined }}>
+              <g key={t.id} transform={`translate(${x},${y})`} opacity={t.hidden ? 0.45 : 1} onPointerDown={(e) => grab(e, "token", t)} data-testid={`vtt-token-${t.id}`} style={{ cursor: aim ? "crosshair" : tool === "select" && !cast ? "grab" : undefined }}>
+                {aim && t.id !== aim.tokenId && aim.ok(t) && <circle cx={size / 2} cy={size / 2} r={size / 2 + 3} fill="none" stroke="#ef4444" strokeWidth="3" data-testid={`aim-ok-${t.id}`}><animate attributeName="stroke-opacity" values="1;0.35;1" dur="1.2s" repeatCount="indefinite" /></circle>}
                 <clipPath id={`clip-${t.id}`}><circle cx={size / 2} cy={size / 2} r={r} /></clipPath>
                 {active === t.id && <circle className="turn-ring" cx={size / 2} cy={size / 2} r={r + 6} fill="none" stroke="#fbbf24" strokeWidth="4" pointerEvents="none" data-testid="vtt-turn-ring" />}
                 <circle cx={size / 2} cy={size / 2} r={r} fill={t.color} stroke={isSel("token", t.id) ? "#fbbf24" : "#0b0f15"} strokeWidth={isSel("token", t.id) ? 4 : 2} />

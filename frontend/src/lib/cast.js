@@ -116,6 +116,21 @@ export function visionCells(s) {
 }
 export const turnKey = (s) => `${s.round}:${s.turn}`;
 export const activeToken = (s) => { const o = [...s.initiative].sort((a, b) => b.init - a.init); return o.length ? o[s.turn % o.length].tokenId : ""; };
+// Empty squares between two tokens (0 = adjacent).
+export const edgeCells = (a, b, g) => { const c = (t) => [t.x + ((t.size || 1) * g) / 2, t.y + ((t.size || 1) * g) / 2], [ax, ay] = c(a), [bx, by] = c(b); return Math.max(Math.abs(ax - bx), Math.abs(ay - by)) / g - ((a.size || 1) + (b.size || 1)) / 2; };
+const RANGED = { Shortbow: [80, 320], Longbow: [150, 600], "Light Crossbow": [80, 320], "Heavy Crossbow": [100, 400], "Hand Crossbow": [30, 120], Sling: [30, 120], Dart: [20, 60], Blowgun: [25, 100], Musket: [40, 120], Pistol: [30, 90], Javelin: [30, 120] };
+// Attack reach in squares [normal, long] from a weapon (id + properties) or a monster action text.
+export function attackRange({ id = "", props = "", text = "" }) {
+  const sq = (n, unit) => Math.max(1, Math.round(Number(String(n).replace(",", ".")) / (unit === "m" ? 1.5 : 5)));
+  const src = `${props} ${text}`, thrown = /Thrown/.test(props);
+  const r = src.match(/(?:range|gittata)\s*(\d+(?:[.,]\d+)?)(?:\s*\/\s*(\d+(?:[.,]\d+)?))?\s*(m|ft|feet|foot)?/i);
+  if (r) { const u = /^m$/i.test(r[3] || "") ? "m" : "ft"; return [sq(r[1], u), sq(r[2] || r[1], u)]; }
+  if (RANGED[id] && !thrown) return RANGED[id].map((n) => sq(n, "ft"));
+  const reach = src.match(/(?:reach|portata)\s*(\d+(?:[.,]\d+)?)\s*(m|ft|feet|foot)?/i);
+  const melee = reach ? sq(reach[1], /^m$/i.test(reach[2] || "") ? "m" : "ft") : /Reach/.test(props) ? 2 : 1;
+  if (thrown) return [melee, (RANGED[id] || [20, 60])[1] / 5];
+  return /Ammunition|Firearm/.test(props) || (!reach && /\b(arco|bow|balestra|crossbow|fionda|sling|dardo|dart|giavellotto|javelin|ranged|a distanza)/i.test(text)) ? [16, 64] : [melee, melee];
+}
 export const actsOf = (s) => (s.acts?.key === turnKey(s) ? s.acts : { key: turnKey(s) });
 // Conditions with a duration: token.cond_meta[cond] = { until: round | null, ab, dc }.
 const sameCond = (c, id) => c === id || CONDITIONS.find((x) => x.id === id)?.n.includes(c);

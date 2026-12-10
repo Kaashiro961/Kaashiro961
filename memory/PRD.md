@@ -152,3 +152,7 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 ## Implemented (iteration 19) — self-tested in browser as master
 - Board threads have an optional label (`link.label`, max 40 chars), edited by clicking the tag at the middle of the thread.
 - VTT attacks: "Attacca" always opens a target picker modal (`<pre>-target-picker`, shows AC/HP to the master and adv/dis reason), then d20 vs AC, damage, auto-apply. The old target select was removed.
+
+## Implemented (iteration 20) — self-tested in browser as master + API for player hit
+- VTT attack target is clicked on the map: `aimPick` in TabletopSession, `aim`/`onAimToken` in VttCanvas, range square + pulsing ring on tokens in reach, `attackRange()`/`edgeCells()` in lib/cast.js ([normal, long] squares; beyond normal = disadvantage; out of long = refused). Bar `aim-bar` with "Tira senza bersaglio"/"Annulla".
+- Player attacks apply damage automatically: POST /api/sessions/{sid}/hit (inbox.hits), applied by the master's open table (resistances included). Needs the master's table open.
