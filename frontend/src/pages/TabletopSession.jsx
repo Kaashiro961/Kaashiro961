@@ -9,6 +9,9 @@ import { LangSwitch } from "@/App";
 import { DiceStyle } from "@/components/DiceStyle";
 import Board from "@/pages/Board";
 import { TableManuals } from "@/components/ManualLibrary";
+import { restTraits } from "@/components/Traits";
+
+export const sideOf = (t) => t.side || (t.kind === "character" ? "ally" : "enemy");
 import { Modal } from "@/components/common";
 import { Waypoints } from "lucide-react";
 import { replayRoll, roll3d } from "@/lib/dice3d";
@@ -366,7 +369,7 @@ export default function TabletopSession() {
   // Rests from the table: the clock moves on and every character on the map rests.
   const rest = (long) => {
     if (!window.confirm(long ? L("Long rest for the whole party (8 hours)?", "Riposo lungo per tutto il gruppo (8 ore)?") : L("Short rest (1 hour)?", "Riposo breve (1 ora)?"))) return;
-    if (long) s.tokens.forEach((t) => { const ch = t.kind === "character" && characters.find((c) => c.id === t.ref); if (ch) api.put(`/characters/${ch.id}`, { ...ch, hp_current: derive(ch).hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, trait_used: {}, res: {}, death: null } }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => {}); });
+    if (long) s.tokens.forEach((t) => { const ch = t.kind === "character" && characters.find((c) => c.id === t.ref); if (ch) api.put(`/characters/${ch.id}`, { ...ch, hp_current: derive(ch).hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, traits: restTraits(ch, derive(ch), true), res: {}, death: null } }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => {}); });
     advance(long ? 480 : 60);
     update((p) => ({ chat: [...p.chat, makeMsg("DM", long ? L("Long rest: 8 hours pass, hit points and resources restored.", "Riposo lungo: passano 8 ore, punti ferita e risorse ripristinati.") : L("Short rest: 1 hour passes. Spend hit dice from your sheet.", "Riposo breve: passa 1 ora. Spendete i dadi vita dalla scheda."))].slice(-200) }));
   };
@@ -382,7 +385,7 @@ export default function TabletopSession() {
       const cr = t.kind === "character" ? charResist(characters.find((c) => c.id === t.ref)) : {};
       const f = h.n > 0 ? resistFactor(t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref) : null, h.type, { resist: [...(cr.resist || []), ...(t.resist || []), ...(t.wards || []).flatMap((w) => w.types)], immune: [...(cr.immune || []), ...(t.immune || [])] }) : 1, n = Math.floor(h.n * f);
       const hp = Math.max(0, Math.min(t.hp_max || t.hp - n, t.hp - n));
-      lines.push(`${t.name}: ${n >= 0 ? `-${n}` : `+${-n}`} ${L("HP", "PF")} (${hp}/${t.hp_max})${f === 0 ? ` · ${L("immune to", "immune a")} ${h.type}` : f < 1 ? ` · ${L("resistant to", "resistente a")} ${h.type}` : ""}${hp === 0 ? ` · ${L("down!", "a terra!")}` : ""}`);
+      lines.push(`${t.name}: ${n >= 0 ? `-${n}` : `+${-n}`} ${L("HP", "PF")}${sideOf(t) === "ally" ? ` (${hp}/${t.hp_max})` : ""}${f === 0 ? ` · ${L("immune to", "immune a")} ${h.type}` : f < 1 ? ` · ${L("resistant to", "resistente a")} ${h.type}` : ""}${hp === 0 ? ` · ${L("down!", "a terra!")}` : ""}`);
       const onlyMark = t.kind === "character" && rangerLv(characters.find((c) => c.id === t.ref)) >= 13 && !p.tokens.some((x) => x.wards?.some((w) => w.conc && w.by === t.id && !w.mark));
       if (n > 0 && holdsConc(p.tokens, t.id) && !(onlyMark && hp > 0)) {
         const dc = Math.max(10, Math.floor(n / 2)), d20 = 1 + Math.floor(Math.random() * 20), b = saveBonus(t, "con"), ok = hp > 0 && d20 + b >= dc;
@@ -430,7 +433,7 @@ export default function TabletopSession() {
           {master && <button title={L("Add token", "Aggiungi segnalino")} aria-label="add token" onClick={() => setAdding(true)} data-testid="tool-add-token" className="rounded-md p-2 text-amber-400 hover:bg-accent"><UserPlus className="h-4 w-4" /></button>}
         </div>
         <div className="relative min-w-0 flex-1">
-          <VttCanvas downOf={(t) => { if (!t.hp_max || t.hp > 0) return ""; if (t.kind !== "character") return "dead"; const dz = characters.find((c) => c.id === t.ref)?.extra?.death || {}; return (dz.f || 0) >= 3 ? "dead" : "down"; }} artOf={(t) => (t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref)?.image : "")} charArt={(t) => (t.kind === "character" ? characters.find((c) => c.id === t.ref)?.portrait : "") || ""} s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck} aim={aimPick ? { ...aimPick, ok: aimOk } : null} onAimToken={onAimToken}
+          <VttCanvas showHp={(t) => master || sideOf(t) === "ally"} downOf={(t) => { if (!t.hp_max || t.hp > 0) return ""; if (t.kind !== "character") return "dead"; const dz = characters.find((c) => c.id === t.ref)?.extra?.death || {}; return (dz.f || 0) >= 3 ? "dead" : "down"; }} artOf={(t) => (t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref)?.image : "")} charArt={(t) => (t.kind === "character" ? characters.find((c) => c.id === t.ref)?.portrait : "") || ""} s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck} aim={aimPick ? { ...aimPick, ok: aimOk } : null} onAimToken={onAimToken}
             cast={cast} onCastPoint={(pin) => setCast((c) => c && { ...c, pin })}
             canDrag={player ? (kind, item) => kind === "token" && item.kind === "character" && mine.has(item.ref) : null} onPlaced={() => {}} />
           {aimPick && <div className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-red-500/60 bg-background/95 px-4 py-2 text-sm shadow-xl" data-testid="aim-bar">

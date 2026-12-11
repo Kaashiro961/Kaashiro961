@@ -1,4 +1,4 @@
-import { Traits } from "@/components/Traits";
+import { Traits, restTraits } from "@/components/Traits";
 import { rulesOf as rulesFor } from "@/data/investigator";
 import { VisToggle } from "@/components/common";
 import { useMemo, useState } from "react";
@@ -94,7 +94,7 @@ export default function CharacterSheet() {
               ].map((x) => ({ ...x, rows: (x.rows || []).slice(0, 80).map((r) => r.map((c) => String(c ?? "").slice(0, 300))), text: String(x.text || "").slice(0, 12000) })) };
             try { const a = document.createElement("a"); a.href = URL.createObjectURL(await pdfApi.postBlob(`/characters/${ch.id}/sheet.pdf`, body)); a.download = `${ch.name || "scheda"}.pdf`; a.click(); } catch (e) { toast.error(e.response?.status === 402 ? L("PDF export is part of the Adventurer and Pro plans.", "L'esportazione in PDF è dei piani Adventurer e Pro.") : L("Could not create the PDF", "Non riesco a creare il PDF")); }
           }}>{L("Download PDF", "Scarica PDF")}</Button>
-          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, trait_used: {}, res: {} } }); toast.success(L("Long rest: hit points, spell slots and class resources restored", "Riposo lungo: punti ferita, slot e risorse di classe ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
+          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, traits: restTraits(ch, d, true), res: {} } }); toast.success(L("Long rest: hit points, spell slots and class resources restored", "Riposo lungo: punti ferita, slot e risorse di classe ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
           {d.cls && <Button size="sm" variant="secondary" onClick={() => setResting(true)} data-testid="sheet-short-rest"><Coffee className="mr-1 h-4 w-4" />{L("Short rest", "Riposo breve")}</Button>}
           <Button asChild variant="secondary" size="sm" data-testid="sheet-edit"><Link to="edit"><Pencil className="mr-1 h-4 w-4" />{L("Edit", "Modifica")}</Link></Button>
           <DangerButton testid="sheet-delete" onConfirm={() => m.remove.mutateAsync(id).then(() => nav(`/c/${cid}/characters`))}>{L("Delete", "Elimina")}</DangerButton>

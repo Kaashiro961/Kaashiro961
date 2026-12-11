@@ -85,6 +85,8 @@ export function SelectionPanel({ s, update, selected, setSelected }) {
           <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => patch({ hp: item.hp + 1 })} data-testid="selection-hp-plus">+</Button>
           <span className="text-muted-foreground">/ {item.hp_max}</span><span className="chip ml-auto">CA {item.ac}</span>
         </div>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">{L("For the players it is", "Per i giocatori è")}
+          <select className="sel h-7 w-32" value={item.side || (item.kind === "character" ? "ally" : "enemy")} onChange={(e) => patch({ side: e.target.value })} data-testid="selection-side"><option value="ally">{L("Ally (HP visible)", "Alleato (PF visibili)")}</option><option value="neutral">{L("Neutral", "Neutrale")}</option><option value="enemy">{L("Enemy", "Nemico")}</option></select></label>
         <div className="flex items-center gap-2">
           <select className="sel h-8 w-24" value={item.size} onChange={(e) => patch({ size: Number(e.target.value) })} data-testid="selection-size">{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}×{n}</option>)}</select>
           <Button size="sm" variant={item.hidden ? "default" : "outline"} onClick={() => patch({ hidden: !item.hidden })} data-testid="selection-hidden">{item.hidden ? <EyeOff className="mr-1 h-4 w-4" /> : <Eye className="mr-1 h-4 w-4" />}{item.hidden ? L("Hidden", "Nascosto") : L("Visible", "Visibile")}</Button>

@@ -232,3 +232,12 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Sottoclassi homebrew + privilegi per livello (`data.levels`) nella scheda. Personaggi del master nascondibili (VisToggle; fix load()). Mostri a 0 PF = teschio. Badge manuali sulle card campagna.
 - Test: iteration_13 (backend 137/138 → corretto, pytest seriale 138/138). Lotto successivo (lettore, pacchetto, sconti, email) solo auto-verificato con curl/screenshot.
 - Backlog: filtro compendio per manuale, combinazione 5E+Investigatore, gestione manuali da Panoramica, copertina manuale, promemoria email con account Resend proprio, verifica portale Stripe.
+
+## Dic 2026 — Manuali (pagina /manuali), tratti usabili, lati dei segnalini
+- Piano top rinominato "Master" (tier interno `pro`). Puntatore personalizzabile solo Master; cursore standard a lama per tutti (voluto).
+- /manuali: Manuale dell'Investigatore (file in backend/private/handbook.pdf). Lettore a pagine-immagine (`/api/investigator/handbook/page/{n}`) con clic sx/dx; download (`GET /api/investigator/handbook.pdf`) per pacchetto o abbonati paganti; in prova solo lettura protetta (filigrana, blur). PDF di presentazione pubblico.
+- Tratti (`components/Traits.jsx`, `extra.traits`, `extra.traits_gone`): tratti di classe/specie/custom come schede con tipo d'azione, usi, ricarica (breve/lungo/giornaliero), Usa (consuma, tira dadi, chat nel VTT), modifica/aggiungi/riordina/elimina; riposi ricaricano (`restTraits`). Deduzione automatica di azione/usi dal testo = approssimativa.
+- Segnalini `side` ally/neutral/enemy: i giocatori vedono barra PF e PF in chat solo degli alleati (solo lato client: lo stato della sessione contiene comunque i PF).
+- Overview: card Relazioni e Bacheca (investigator), Compendio prima di Homebrew.
+- Test: iteration_15 (157/157 backend, frontend ok) copre fino alla prima versione dei tratti; riscrittura tratti strutturati + lati segnalini solo auto-verificati (screenshot).
+- NON FATTO (richiesto): Solo Play con IA master (limiti 5/40/150 turni), sistema icone (visibilità/toggle/rimuovi), Manuali Attivi per campagna con filtro contenuti e badge fonte, import JSON/Markdown/CSV, alternativa alla filigrana (da chiarire).
