@@ -10,7 +10,14 @@ CATALOG = [{"emergent_product_id": "grimvault_pro", "name": "Grimvault Codex Pro
                        {"lookup_key": "pro_yearly", "amount": 5900, "currency": "eur", "interval": "year"}]},
            {"emergent_product_id": "grimvault_adventurer", "name": "Grimvault Adventurer", "tax_code": "txcd_10103001",
             "prices": [{"lookup_key": "adv_monthly", "amount": 299, "currency": "eur", "interval": "month"},
-                       {"lookup_key": "adv_yearly", "amount": 2900, "currency": "eur", "interval": "year"}]}]
+                       {"lookup_key": "adv_yearly", "amount": 2900, "currency": "eur", "interval": "year"}]},
+           {"emergent_product_id": "grimvault_investigator_pack", "name": "Investigator's Handbook - Lifetime Pack", "tax_code": "txcd_10103001",
+            "prices": [{"lookup_key": "inv_pack", "amount": 999, "currency": "eur"}]}]
+# Loyalty prices for owners of the Investigator pack (same products, lower price).
+CATALOG[0]["prices"] += [{"lookup_key": "pro_monthly_pack", "amount": 399, "currency": "eur", "interval": "month"}, {"lookup_key": "pro_yearly_pack", "amount": 3900, "currency": "eur", "interval": "year"}]
+CATALOG[1]["prices"] += [{"lookup_key": "adv_monthly_pack", "amount": 199, "currency": "eur", "interval": "month"}, {"lookup_key": "adv_yearly_pack", "amount": 1900, "currency": "eur", "interval": "year"}]
+# Welcome offer: first 3 months at half of the base monthly price, then the loyalty price.
+COUPONS = {"pack_intro_adv": 50, "pack_intro_pro": 150}
 
 
 def get_or_create_product(entry):
@@ -29,5 +36,11 @@ if __name__ == "__main__":
                 stripe.Price.modify(existing[0].id, active=False)
                 existing = []
             if not existing:
-                stripe.Price.create(product=product.id, unit_amount=p["amount"], currency=p["currency"], lookup_key=p["lookup_key"], transfer_lookup_key=True, recurring={"interval": p["interval"]})
+                stripe.Price.create(product=product.id, unit_amount=p["amount"], currency=p["currency"], lookup_key=p["lookup_key"], transfer_lookup_key=True, **({"recurring": {"interval": p["interval"]}} if p.get("interval") else {}))
             print(p["lookup_key"], "ok")
+    for cid, off in COUPONS.items():
+        try:
+            stripe.Coupon.retrieve(cid)
+        except stripe.error.InvalidRequestError:
+            stripe.Coupon.create(id=cid, amount_off=off, currency="eur", duration="repeating", duration_in_months=3, name="Offerta Benvenuto Manuale")
+        print(cid, "ok")

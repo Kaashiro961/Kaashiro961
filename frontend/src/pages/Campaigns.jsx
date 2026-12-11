@@ -62,6 +62,7 @@ export default function Campaigns() {
             {c.image && <img src={fileUrl(c.image)} alt="" data-testid={`campaign-cover-${c.id}`} className="-mx-6 -mt-6 mb-5 h-36 w-[calc(100%+3rem)] max-w-none rounded-t-2xl object-cover" />}
             <div className="flex items-center justify-between gap-2"><span className="eyebrow">{c.setting || L("Campaign", "Campagna")}</span><span className={`chip ${c.role === "master" ? "chip-on" : ""}`} data-testid={`campaign-role-${c.id}`}>{c.role === "master" ? "Master" : L("Player", "Giocatore")}</span></div>
             <h2 className="mt-2 text-2xl text-amber-100">{c.name}</h2>
+            <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`campaign-books-${c.id}`}>{(c.books || []).map((b) => <span key={b} className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-slate-950" style={{ background: { srd: "#f59e0b", investigator: "#38bdf8", pdf: "#a78bfa" }[b] }}>{{ srd: "5E Classic", investigator: "Investigator", pdf: "Custom PDF" }[b]}</span>)}</div>
             <p className="mt-2 line-clamp-3 flex-1 text-sm text-muted-foreground">{c.description}</p>
             <div className="mt-6 flex items-center justify-between">
               <Link to={`/c/${c.id}`} data-testid={`open-campaign-${c.id}`} className="flex items-center gap-1 text-sm font-medium text-amber-400 hover:underline">{L("Enter", "Entra")}<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" /></Link>
@@ -80,14 +81,14 @@ export default function Campaigns() {
             <Field label={L("Name", "Nome")}><Input autoFocus required maxLength={200} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} data-testid="campaign-name-input" /></Field>
             <Field label={L("Setting", "Ambientazione")}><Input value={form.setting} onChange={(e) => setForm({ ...form, setting: e.target.value })} data-testid="campaign-setting-input" /></Field>
             <Field label={L("Description", "Descrizione")}><Textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} data-testid="campaign-description-input" /></Field>
-            <Field label={L("Character creation", "Creazione dei personaggi")}>
+            <Field label={L("Choose the manuals of the campaign", "Scegli i Manuali della Campagna")}>
               <div className="grid gap-2 sm:grid-cols-2" data-testid="campaign-ruleset">{RULESETS.map(([k, n, d]) => (
                 <button type="button" key={k} onClick={() => setForm({ ...form, ruleset: k })} data-testid={`ruleset-${k}`} className={`rounded-md border p-3 text-left text-sm transition-colors ${(form.ruleset || "dnd2024") === k ? "border-amber-500/70 bg-amber-500/10 text-amber-200" : "hover:border-amber-500/40"}`}>
                   <div className="font-medium">{L(...n)}</div><div className="mt-1 text-xs text-muted-foreground">{L(...d)}</div>
                 </button>))}</div>
               <p className="mt-1 text-xs text-muted-foreground">{L("You can change it later, as long as the campaign has no characters.", "Puoi cambiarla anche dopo, finché la campagna non ha personaggi.")}</p>
             </Field>
-            {!form.id && myManuals.length > 0 && <Field label={L("Rules from your PDF manuals", "Regole dai tuoi manuali PDF")}>
+            {!form.id && myManuals.length > 0 && <Field label={L("Your manuals (personal PDFs & homebrew)", "I tuoi Manuali (PDF Personali & Homebrew)")}>
               <div className="space-y-1" data-testid="campaign-manuals">{myManuals.map((m) => <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-md border p-2 text-sm"><input type="checkbox" className="accent-amber-500" checked={(form.manuals || []).includes(m.id)} onChange={(e) => setForm({ ...form, manuals: e.target.checked ? [...(form.manuals || []), m.id] : (form.manuals || []).filter((x) => x !== m.id) })} data-testid={`campaign-manual-${m.id}`} />{m.name}<span className="text-xs text-muted-foreground">{Object.values(m.counts || {}).reduce((a, b) => a + b, 0)} {L("entries", "contenuti")}</span></label>)}</div>
               <p className="mt-1 text-xs text-muted-foreground">{L("Classes, species, spells, monsters and rules of the chosen manuals will be playable in this campaign.", "Classi, specie, incantesimi, mostri e regole dei manuali scelti saranno giocabili in questa campagna.")}</p>
             </Field>}

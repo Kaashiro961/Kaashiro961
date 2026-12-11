@@ -223,3 +223,12 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - `applyHomebrew` (lib/privatePack.js): classi (`hb_<id>`) e specie homebrew giocabili; incantesimi homebrew disponibili a ogni incantatore (`spellFits`). Le classi homebrew non hanno privilegi automatici per livello né sottoclassi.
 - Bacheca indizi (nav + pulsante VTT) solo con ruleset `investigator`.
 - LevelUp: descrizione dell'incantesimo al tocco, scambio di un incantesimo noto.
+
+## Dic 2026 — Tre piani, libreria manuali PDF, lettore, Pacchetto Investigatore, sconti fedeltà
+- Piani: `tier_of` free/adv/pro (server.py). Free 1 campagna/4 giocatori/3 schede/1 PDF 15 MB/2 IA una tantum, niente nebbia né PDF scheda. Adventurer 2,99/29: 3 campagne, 5 giocatori, 5 PDF (25 MB, 100 MB), 10 IA/mese. Pro 5,99/59: tutto, condivisione Pro, 40 IA, PDF 50 MB/500 MB. Prova 14 giorni = Adventurer. Stripe lookup: adv_monthly/adv_yearly/pro_monthly/pro_yearly, inv_pack (9,99 una tantum), *_pack (prezzi fedeltà 1,99/19/3,99/39), coupon pack_intro_adv/pro (3 mesi). `setup_stripe.py` idempotente.
+- Webhook `customer.subscription.updated/deleted` aggiunti, MAI verificati dal vivo.
+- Pacchetto Investigatore: `users.has_investigator_pack`, `investigator_pack_purchased_at`; `owner_inv` sblocca ruleset investigator + bacheca (anche con qualsiasi abbonamento/prova). `POST /api/investigator/handbook.pdf` (compendio dai dati dell'app). Email di conferma acquisto (emailer.py, email gestita). Promemoria promozionali ricorrenti NON costruiti (email gestita solo transazionale).
+- Libreria manuali (`manuals`): caricamento senza IA (`stored`), `POST /my/manuals/{id}/read` (IA, 1 credito) → review → ready → `use`/creazione campagna. Titolo, categoria, descrizione, segnalibri, `shared` (Pro) → `GET /campaigns/{cid}/manuals`. Lettore `components/PdfReader.jsx` (pdfjs-dist 3.11, worker in public/). Scheda "Manuali" nel tavolo con finestra ridimensionabile.
+- Sottoclassi homebrew + privilegi per livello (`data.levels`) nella scheda. Personaggi del master nascondibili (VisToggle; fix load()). Mostri a 0 PF = teschio. Badge manuali sulle card campagna.
+- Test: iteration_13 (backend 137/138 → corretto, pytest seriale 138/138). Lotto successivo (lettore, pacchetto, sconti, email) solo auto-verificato con curl/screenshot.
+- Backlog: filtro compendio per manuale, combinazione 5E+Investigatore, gestione manuali da Panoramica, copertina manuale, promemoria email con account Resend proprio, verifica portale Stripe.

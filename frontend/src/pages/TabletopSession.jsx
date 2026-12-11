@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { LangSwitch } from "@/App";
 import { DiceStyle } from "@/components/DiceStyle";
 import Board from "@/pages/Board";
+import { TableManuals } from "@/components/ManualLibrary";
 import { Modal } from "@/components/common";
 import { Waypoints } from "lucide-react";
 import { replayRoll, roll3d } from "@/lib/dice3d";
@@ -217,7 +218,7 @@ export default function TabletopSession() {
   const shown = player ? s.handouts[0] && s.handouts[0].id !== dismissed && s.handouts[0] : handout;
   const closeHandout = () => { if (player) setDismissed(s.handouts[0]?.id || ""); else { setHandout(null); update({ shown_handout: "" }); } };
   const tools = [["select", MousePointer2, L("Select & move", "Seleziona e sposta")], ["pan", Hand, L("Pan", "Sposta la vista")], ["measure", Ruler, L("Measure", "Misura")], ["draw", Pencil, L("Draw", "Disegna")], ["erase", Eraser, L("Erase drawing", "Cancella disegno")], ["area", Shapes, L("Spell area", "Area incantesimo")], ["fog", CloudFog, L("Fog of war", "Nebbia di guerra")]].filter(([k]) => master || ["select", "pan", "measure"].includes(k)).filter(([k]) => k !== "fog" || camp?.tier !== "free");
-  const tabs = [["initiative", L("Initiative", "Iniziativa")], ["dice", L("Dice", "Dadi")], ["chat", "Chat"], ["sheet", L("Sheet", "Scheda")], ["audio", "Audio"], ["map", L("Map", "Mappa")]].filter(([k]) => master || !["audio", "map"].includes(k));
+  const tabs = [["initiative", L("Initiative", "Iniziativa")], ["dice", L("Dice", "Dadi")], ["chat", "Chat"], ["sheet", L("Sheet", "Scheda")], ["audio", "Audio"], ["map", L("Map", "Mappa")], ["manuals", L("Manuals", "Manuali")]].filter(([k]) => master || !["audio", "map"].includes(k));
   const selTok = selected?.kind === "token" ? s.tokens.find((t) => t.id === selected.id) : null;
   const g = s.map.grid, fighting = s.initiative.length > 0, active = fighting ? activeToken(s) : "", turns = s.turn_mode && fighting;
   const activeTok = s.tokens.find((t) => t.id === active);
@@ -453,6 +454,7 @@ export default function TabletopSession() {
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} playerOf={(tid) => { const t = s.tokens.find((x) => x.id === tid), c = t?.kind === "character" && characters.find((x) => x.id === t.ref); return !c ? "" : c.owner_id === camp.owner_id ? camp.owner_name || "" : camp.members?.find((m) => m.user_id === c.owner_id)?.name || ""; }} />}
             {tab === "dice" && <DicePanel update={update} />}
+            {tab === "manuals" && <TableManuals cid={cid} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
             {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet deathTurn={deathTurn} moveMark={moveMark} stabilize={stabilize} downState={downState} turnCheck={turnCheck} pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
               onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}

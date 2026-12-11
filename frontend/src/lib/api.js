@@ -18,7 +18,9 @@ const PLAN_MSG = {
   plan_pdf: "L'esportazione della scheda in PDF è dei piani Adventurer e Pro.",
   plan_players: "Questa campagna ha raggiunto il numero di giocatori del piano del master (Free 4, Adventurer 5).",
   plan_call: "Webcam e microfono sono del piano Pro del master.",
-  plan_board: "La lavagna degli indizi condivisa è del piano Pro del master.",
+  plan_investigator: "Il Manuale dell'Investigatore si sblocca con un abbonamento, la prova gratuita o il Pacchetto a Vita.",
+  plan_share: "La condivisione dei manuali con i giocatori è del piano Pro.",
+  plan_board: "La lavagna degli indizi si sblocca con un abbonamento del master o con il Pacchetto Investigatore a Vita.",
   plan_export: "L'esportazione della campagna è del piano Pro.",
   plan_identikit: "Le generazioni IA sono finite per il tuo piano.",
 };
