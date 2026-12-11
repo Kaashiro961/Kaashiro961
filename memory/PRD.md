@@ -216,3 +216,4 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Allegati fino a 100 MB su voci del Codex e homebrew della campagna; nickname del giocatore nell'iniziativa; riposo breve/lungo dall'orologio del tavolo.
 - Inventario: schede Equipaggiamento / Oggetti magici / Lo descrivo io (oggetto libero con descrizione). Verificato a schermo.
 - Pagina Homebrew: pulsanti che vanno a capo (fix layout).
+- Salita di livello: scelta di trucchetti/incantesimi nuovi nella finestra (entro i limiti) e tiro 3D del dado vita (verificato a schermo, conferma non cliccata).
