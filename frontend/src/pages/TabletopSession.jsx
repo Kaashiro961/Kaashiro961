@@ -362,6 +362,13 @@ export default function TabletopSession() {
     });
     update((p) => ({ clock: (p.clock ?? 480) + min, chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) }));
   };
+  // Rests from the table: the clock moves on and every character on the map rests.
+  const rest = (long) => {
+    if (!window.confirm(long ? L("Long rest for the whole party (8 hours)?", "Riposo lungo per tutto il gruppo (8 ore)?") : L("Short rest (1 hour)?", "Riposo breve (1 ora)?"))) return;
+    if (long) s.tokens.forEach((t) => { const ch = t.kind === "character" && characters.find((c) => c.id === t.ref); if (ch) api.put(`/characters/${ch.id}`, { ...ch, hp_current: derive(ch).hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, res: {}, death: null } }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => {}); });
+    advance(long ? 480 : 60);
+    update((p) => ({ chat: [...p.chat, makeMsg("DM", long ? L("Long rest: 8 hours pass, hit points and resources restored.", "Riposo lungo: passano 8 ore, punti ferita e risorse ripristinati.") : L("Short rest: 1 hour passes. Spend hit dice from your sheet.", "Riposo breve: passa 1 ora. Spendete i dadi vita dalla scheda."))].slice(-200) }));
+  };
   const clock = s.clock ?? 480, clockText = `${L("Day", "Giorno")} ${Math.floor(clock / 1440) + 1} · ${String(Math.floor((clock % 1440) / 60)).padStart(2, "0")}:${String(clock % 60).padStart(2, "0")}`;
   const stabilize = (t) => api.post(`/characters/${t.ref}/stabilize`).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error(L("Could not stabilize", "Stabilizzazione non riuscita")));
   const downState = (t) => { const dz = characters.find((c) => c.id === t.ref)?.extra?.death || {}; return (dz.s || 0) >= 3 || (dz.f || 0) >= 3; };
@@ -395,7 +402,8 @@ export default function TabletopSession() {
         <Link to={`/c/${cid}/tabletop`} className="text-muted-foreground hover:text-amber-400" data-testid="vtt-back" aria-label="back"><ArrowLeft className="h-4 w-4" /></Link>
         <Input readOnly={player} className="h-8 w-56 border-transparent bg-transparent font-display text-amber-100 hover:border-input" value={s.name} onChange={(e) => e.target.value && update({ name: e.target.value })} data-testid="vtt-name" />
         <span className="flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs text-amber-200" data-testid="vtt-clock"><span data-testid="vtt-clock-text">{clockText}</span>
-          {master && [[10, "+10m"], [60, "+1h"], [480, "+8h"]].map(([m, l]) => <button key={m} className="rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-amber-300" title={L("Advance the game clock", "Fai avanzare l'orologio di gioco")} onClick={() => advance(m)} data-testid={`vtt-clock-${m}`}>{l}</button>)}</span>
+          {master && [[10, "+10m"], [60, "+1h"], [480, "+8h"]].map(([m, l]) => <button key={m} className="rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-amber-300" title={L("Advance the game clock", "Fai avanzare l'orologio di gioco")} onClick={() => advance(m)} data-testid={`vtt-clock-${m}`}>{l}</button>)}
+          {master && <><button className="rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-amber-300" onClick={() => rest(false)} data-testid="vtt-rest-short">{L("Short rest", "Riposo breve")}</button><button className="rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-amber-300" onClick={() => rest(true)} data-testid="vtt-rest-long">{L("Long rest", "Riposo lungo")}</button></>}</span>
         <span className="eyebrow" data-testid="vtt-save-state">{player ? L("Live", "Dal vivo") : saved ? L("Saved", "Salvato") : L("Saving…", "Salvataggio…")}</span>
         <div className="ml-auto flex items-center gap-2">
           {tool === "draw" && <><Swatches value={opts.color} onChange={(color) => setOpts({ ...opts, color })} testid="draw-colors" /><input type="range" min={2} max={14} value={opts.width} onChange={(e) => setOpts({ ...opts, width: Number(e.target.value) })} className="w-20 accent-amber-500" data-testid="draw-width" /></>}
@@ -443,7 +451,7 @@ export default function TabletopSession() {
         <aside className="flex w-80 shrink-0 flex-col border-l bg-card/60">
           <div className="flex border-b" data-testid="vtt-tabs">{tabs.map(([k, l]) => <button key={k} onClick={() => setTab(k)} data-testid={`vtt-tab-${k}`} className={`flex-1 px-1 py-2.5 text-xs transition-colors ${tab === k ? "border-b-2 border-amber-500 text-amber-300" : "text-muted-foreground hover:text-foreground"}`}>{l}</button>)}</div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
+            {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} playerOf={(tid) => { const t = s.tokens.find((x) => x.id === tid), c = t?.kind === "character" && characters.find((x) => x.id === t.ref); return !c ? "" : c.owner_id === camp.owner_id ? camp.owner_name || "" : camp.members?.find((m) => m.user_id === c.owner_id)?.name || ""; }} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
             {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet deathTurn={deathTurn} moveMark={moveMark} stabilize={stabilize} downState={downState} turnCheck={turnCheck} pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}

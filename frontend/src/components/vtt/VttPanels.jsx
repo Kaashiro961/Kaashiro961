@@ -112,7 +112,7 @@ export function SelectionPanel({ s, update, selected, setSelected }) {
   );
 }
 
-export function InitiativePanel({ s, update, readOnly }) {
+export function InitiativePanel({ s, update, readOnly, playerOf }) {
   const { L } = useL();
   const order = [...s.initiative].sort((a, b) => b.init - a.init);
   const rollAll = () => update((p) => ({ initiative: [...p.initiative, ...p.tokens.filter((t) => !p.initiative.some((i) => i.tokenId === t.id)).map((t) => ({ id: uid(), tokenId: t.id, name: t.name, init: 1 + Math.floor(Math.random() * 20) + (t.initBonus || 0) }))] }));
@@ -127,7 +127,7 @@ export function InitiativePanel({ s, update, readOnly }) {
       <ol className="space-y-1" data-testid="initiative-list">{order.map((i, idx) => (
         <li key={i.id} data-testid={`initiative-${idx}`} className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm ${idx === s.turn ? "border-amber-500/70 bg-amber-500/10" : ""}`}>
           <Input type="number" readOnly={readOnly} className="h-7 w-14 font-mono" value={i.init} onChange={(e) => update((p) => ({ initiative: p.initiative.map((x) => (x.id === i.id ? { ...x, init: Number(e.target.value) || 0 } : x)) }))} />
-          <span className="flex-1 truncate">{s.tokens.find((t) => t.id === i.tokenId)?.name || i.name}</span>
+          <span className="flex-1 truncate">{s.tokens.find((t) => t.id === i.tokenId)?.name || i.name}{playerOf?.(i.tokenId) && <span className="ml-1.5 text-xs text-muted-foreground" data-testid={`initiative-player-${idx}`}>· {playerOf(i.tokenId)}</span>}</span>
           {!readOnly && <button onClick={() => update((p) => ({ initiative: p.initiative.filter((x) => x.id !== i.id) }))} aria-label="remove"><X className="h-4 w-4 text-muted-foreground" /></button>}
         </li>))}</ol>
       {order.length > 0 && !readOnly && <Button size="sm" variant="ghost" onClick={() => update({ initiative: [], turn: 0, round: 1 })} data-testid="initiative-clear">{L("End combat", "Fine combattimento")}</Button>}

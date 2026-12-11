@@ -209,3 +209,10 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - `POST /api/files/chunk`: pezzi da 5 MB, max 100 MB (PDF/immagini), record `files.parts`, download in streaming. Usato dall'allegato dell'Homebrew Personale.
 - Clerk: `sign_in` = email + google. `PUT /api/me/nickname` (unico, 3-24); `me.name` = nickname; email dei membri non più inviata al master.
 - Accesso con username NON disponibile nel sign-in gestito: si entra con email+password o Google.
+
+## Dic 2026 — Import manuale PDF, scheda PDF, allegati grandi, riposi dal tavolo, inventario a schede
+- `POST/GET /api/campaigns/{cid}/homebrew/import`: PDF → testo (pymupdf) → IA (fal any-llm) → homebrew campagna. Nuovi tipi homebrew: spell, class, species, rule (compendio + pagina Homebrew; NON selezionabili nel creatore personaggi). Max ~300k caratteri, 1 credito IA, solo master Pro. Provato con un PDF di 1 pagina.
+- `POST /api/characters/{id}/sheet.pdf` (reportlab) + pulsante "Scarica PDF" nella scheda (pulsante non provato a schermo).
+- Allegati fino a 100 MB su voci del Codex e homebrew della campagna; nickname del giocatore nell'iniziativa; riposo breve/lungo dall'orologio del tavolo.
+- Inventario: schede Equipaggiamento / Oggetti magici / Lo descrivo io (oggetto libero con descrizione). Verificato a schermo.
+- Pagina Homebrew: pulsanti che vanno a capo (fix layout).

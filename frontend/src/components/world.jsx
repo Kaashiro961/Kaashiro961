@@ -100,6 +100,8 @@ export function EntityForm({ initial, others, onSave, busy }) {
           </div>
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="entity-file-box"><UploadButton big accept="image/*,application/pdf" onUploaded={(f, file) => set({ fields: { ...e.fields, file: f.url, file_name: file.name.slice(0, 120) } })} testid="entity-attach">{L("Attach file (PDF or image, up to 100 MB)", "Allega file (PDF o immagine, fino a 100 MB)")}</UploadButton>
+        {e.fields?.file && <span className="text-muted-foreground">{e.fields.file_name} <button type="button" className="underline" onClick={() => set({ fields: { ...e.fields, file: "", file_name: "" } })}>{L("remove", "togli")}</button></span>}</div>
       <div><span className="eyebrow">{L("Article (use the Image button to add pictures in the text)", "Articolo (usa il pulsante Immagine per inserire figure nel testo)")}</span><div className="mt-1"><RichEditor key={tpl} value={e.content} onChange={(content) => set({ content })} /></div><div className="mt-1 flex justify-end"><button type="button" className="text-xs text-muted-foreground underline hover:text-amber-300" onClick={() => { if (!e.content || window.confirm(L("Replace the article with the template?", "Sostituire l'articolo con il modello?"))) { set({ content: template(e.type) }); setTpl((n) => n + 1); } }} data-testid="entity-template">{L("Use the template for this type", "Usa il modello per questo tipo")}</button></div></div>
       <div className="space-y-2">
         <div className="flex items-center justify-between"><span className="eyebrow">{L("Relationships", "Relazioni")}</span>

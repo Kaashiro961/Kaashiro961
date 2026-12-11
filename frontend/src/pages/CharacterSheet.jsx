@@ -9,7 +9,7 @@ import { ItemDetail } from "@/components/ItemDetail";
 import { DangerButton, Modal } from "@/components/common";
 import { Portrait } from "@/pages/Characters";
 import { ABILITIES } from "@/data/rules";
-import { uid, useCamp, useDoc, useMutate } from "@/lib/api";
+import { api as pdfApi, uid, useCamp, useDoc, useMutate } from "@/lib/api";
 import { attacksOf, derive, fmt } from "@/lib/charcalc";
 import { useCompendium } from "@/lib/compendium";
 import { CastSpell, LevelUp, ShortRest, SpellSlots } from "@/components/SheetExtras";
@@ -38,6 +38,8 @@ export default function CharacterSheet() {
   const [detail, setDetail] = useState(null);
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState("");
+  const [invTab, setInvTab] = useState("equipment");
+  const [own, setOwn] = useState({ name: "", desc: "", qty: 1 });
   const comp = useCompendium(cid);
   const [leveling, setLeveling] = useState(false);
   const [resting, setResting] = useState(false);
@@ -57,7 +59,7 @@ export default function CharacterSheet() {
   const lookup = (section, name) => comp[section].find((i) => i.id === name);
   const setInv = (inventory) => save({ inventory });
   const t = q.trim().toLowerCase();
-  const addable = [...comp.equipment, ...comp.magic].filter((i) => !t || i.n.some((n) => n.toLowerCase().includes(t))).slice(0, 60);
+  const addable = (invTab === "magic" ? comp.magic : comp.equipment).filter((i) => !t || i.n.some((n) => n.toLowerCase().includes(t))).slice(0, 60);
 
   return (
     <div className="mx-auto max-w-6xl space-y-5" data-testid="character-sheet">
@@ -72,6 +74,21 @@ export default function CharacterSheet() {
         {canEdit && <div className="flex flex-wrap gap-2">
           {gm && people.length > 1 && <select className="sel h-8 w-44" value={ch.owner_id} onChange={(e) => save({ owner_id: e.target.value })} data-testid="sheet-owner" title={L("Player who controls this character", "Giocatore che controlla il personaggio")}>{people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name}</option>)}</select>}
           {ch.level < 20 && d.cls && <Button size="sm" onClick={() => setLeveling(true)} data-testid="sheet-levelup"><ArrowUpCircle className="mr-1 h-4 w-4" />{L("Level up", "Sali di livello")}</Button>}
+          <Button size="sm" variant="outline" data-testid="sheet-pdf" onClick={async () => {
+            const AB = Object.fromEntries(ABILITIES.map(([k, , itn]) => [k, itn])), sc = ch.abilities || {};
+            const body = { subtitle: [ch.species, d.cls ? N(d.cls.n) : ch.cls, ch.subclass, `${L("level", "livello")} ${d.lvl}`, ch.background].filter(Boolean).join(" · "),
+              stats: [["PF", `${hp}/${d.hp}`], ["CA", String(d.ac)], ["Iniziativa", fmt(d.init)], ["Velocità", `${d.speed} m`], ["Competenza", fmt(d.pb)], ["Perc. passiva", String(d.passive)], ...ABILITIES.map(([k, , itn]) => [itn, `${sc[k] ?? ""} (${fmt(d.mods[k])})`])],
+              sections: [
+                { title: "Tiri salvezza", rows: d.saves.map((x) => [`${x.prof ? "● " : ""}${AB[x.k]}`, fmt(x.bonus)]) },
+                { title: "Abilità", rows: d.skills.map((x) => [`${x.exp ? "●● " : x.prof ? "● " : ""}${x.n[1]}`, `${fmt(x.bonus)} (${AB[x.ab].slice(0, 3)})`]) },
+                { title: "Attacchi", rows: attacksOf(ch, d).map((a) => [a.n[1] || a.n[0], `${fmt(a.hit)} · ${a.dmg} ${a.type}`]) },
+                ...(d.spell ? [{ title: "Incantesimi", rows: [["CD / attacco", `${d.spell.dc} / ${fmt(d.spell.atk)}`], ...[...(ch.cantrips || []), ...(ch.spells || [])].map((id) => comp.spells.find((x) => x.id === id)).filter(Boolean).sort((a, b) => a.level - b.level).map((x) => [x.n[1] || x.n[0], x.level ? `livello ${x.level}` : "trucchetto"])] }] : []),
+                { title: "Inventario", rows: (ch.inventory || []).map((i) => [String(i.name || ""), i.qty > 1 ? `×${i.qty}` : ""]) },
+                { title: "Privilegi e talenti", text: [...(d.features || []), ...(d.feats || [])].map((x) => (typeof x === "string" ? x : x?.name || x?.n?.[1] || "")).filter(Boolean).join(" · ") },
+                { title: "Aspetto", text: ch.appearance || "" }, { title: "Storia", text: ch.backstory || "" }, { title: "Note", text: ch.notes || "" },
+              ].map((x) => ({ ...x, rows: (x.rows || []).slice(0, 80).map((r) => r.map((c) => String(c ?? "").slice(0, 300))), text: String(x.text || "").slice(0, 12000) })) };
+            try { const a = document.createElement("a"); a.href = URL.createObjectURL(await pdfApi.postBlob(`/characters/${ch.id}/sheet.pdf`, body)); a.download = `${ch.name || "scheda"}.pdf`; a.click(); } catch { toast.error(L("Could not create the PDF", "Non riesco a creare il PDF")); }
+          }}>{L("Download PDF", "Scarica PDF")}</Button>
           <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, res: {} } }); toast.success(L("Long rest: hit points, spell slots and class resources restored", "Riposo lungo: punti ferita, slot e risorse di classe ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
           {d.cls && <Button size="sm" variant="secondary" onClick={() => setResting(true)} data-testid="sheet-short-rest"><Coffee className="mr-1 h-4 w-4" />{L("Short rest", "Riposo breve")}</Button>}
           <Button asChild variant="secondary" size="sm" data-testid="sheet-edit"><Link to="edit"><Pencil className="mr-1 h-4 w-4" />{L("Edit", "Modifica")}</Link></Button>
@@ -148,7 +165,7 @@ export default function CharacterSheet() {
           <div className="mb-3 flex items-center gap-2 text-sm"><span className="eyebrow">{L("Gold", "Monete d'oro")}</span><Input type="number" className="h-8 w-28" defaultValue={ch.gold} onBlur={(e) => Number(e.target.value) !== ch.gold && save({ gold: Number(e.target.value) || 0 })} data-testid="gold-input" /></div>
           <ul className="divide-y" data-testid="inventory-list">{ch.inventory.map((i) => { const ref = byName[i.name]; return (
             <li key={i.id} className="flex items-center gap-2 py-2 text-sm" data-testid={`inv-${i.name}`}>
-              <button className="flex-1 text-left hover:text-amber-300" onClick={() => ref && setDetail(ref)}>{ref ? N(ref.n) : i.name}{ref?.homebrew && <span className="chip chip-on ml-2">HB</span>}</button>
+              <button className="min-w-0 flex-1 text-left hover:text-amber-300" onClick={() => ref && setDetail(ref)}>{ref ? N(ref.n) : i.name}{ref?.homebrew && <span className="chip chip-on ml-2">HB</span>}{i.desc && <span className="block whitespace-pre-wrap break-words text-xs text-muted-foreground">{i.desc}</span>}</button>
               <Input type="number" min={1} className="h-7 w-16" value={i.qty} onChange={(e) => setInv(ch.inventory.map((x) => (x.id === i.id ? { ...x, qty: Math.max(1, Number(e.target.value) || 1) } : x)))} />
               <button className={`chip ${i.equipped ? "chip-on" : ""}`} onClick={() => setInv(ch.inventory.map((x) => (x.id === i.id ? { ...x, equipped: !x.equipped } : x)))} data-testid={`equip-${i.name}`}>{L("Equipped", "Equip.")}</button>
               <button onClick={() => setInv(ch.inventory.filter((x) => x.id !== i.id))} aria-label="remove" data-testid={`inv-remove-${i.name}`}><X className="h-4 w-4 text-muted-foreground hover:text-red-400" /></button>
@@ -178,12 +195,19 @@ export default function CharacterSheet() {
       <Modal open={!!detail} onClose={() => setDetail(null)} title={L("Details", "Dettagli")}>{detail && <ItemDetail item={detail} />}{detail?.section === "spells" && canEdit && d.spell && <CastSpell key={detail.id} cid={cid} ch={ch} d={d} spell={detail} save={save} />}</Modal>
       {resting && <ShortRest ch={ch} d={d} open onClose={() => setResting(false)} save={save} />}
       <Modal open={adding} onClose={() => setAdding(false)} title={L("Add to inventory", "Aggiungi all'inventario")} testid="inventory-dialog">
-        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search equipment and magic items…", "Cerca equipaggiamento e oggetti magici…")} data-testid="inventory-search" />
-        <div className="max-h-80 space-y-1 overflow-y-auto">{addable.map((i) => (
+        <div className="flex overflow-hidden rounded-md border text-xs" data-testid="inventory-tabs">{[["equipment", L("Equipment", "Equipaggiamento")], ["magic", L("Magic items", "Oggetti magici")], ["own", L("Describe it yourself", "Lo descrivo io")]].map(([k, l]) => <button key={k} type="button" onClick={() => setInvTab(k)} data-testid={`inventory-tab-${k}`} className={`flex-1 px-2 py-2 ${invTab === k ? "bg-amber-500 text-slate-950" : "text-muted-foreground"}`}>{l}</button>)}</div>
+        {invTab === "own" ? <div className="space-y-2" data-testid="inventory-own">
+          <Input value={own.name} maxLength={80} onChange={(e) => setOwn({ ...own, name: e.target.value })} placeholder={L("Name of the item", "Nome dell'oggetto")} data-testid="inventory-own-name" />
+          <Textarea rows={4} value={own.desc} maxLength={1500} onChange={(e) => setOwn({ ...own, desc: e.target.value })} placeholder={L("What it is, what it does…", "Che cos'è, cosa fa…")} data-testid="inventory-own-desc" />
+          <div className="flex items-center justify-between gap-2"><label className="flex items-center gap-2 text-sm">{L("Quantity", "Quantità")}<Input type="number" min={1} className="h-8 w-20" value={own.qty} onChange={(e) => setOwn({ ...own, qty: Math.max(1, Number(e.target.value) || 1) })} data-testid="inventory-own-qty" /></label>
+            <Button disabled={!own.name.trim()} onClick={() => { setInv([...ch.inventory, { id: uid(), name: own.name.trim(), qty: own.qty, equipped: false, desc: own.desc.trim(), custom: true }]); toast.success(own.name.trim()); setOwn({ name: "", desc: "", qty: 1 }); }} data-testid="inventory-own-add">{L("Add", "Aggiungi")}</Button></div>
+        </div> : <>
+        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={invTab === "magic" ? L("Search magic items…", "Cerca oggetti magici…") : L("Search equipment…", "Cerca equipaggiamento…")} data-testid="inventory-search" />
+        <div className="max-h-80 space-y-1 overflow-y-auto">{!addable.length && <p className="p-2 text-sm text-muted-foreground">{L("Nothing found: use \"Describe it yourself\".", "Niente trovato: usa \"Lo descrivo io\".")}</p>}{addable.map((i) => (
           <button key={i.key} data-testid={`inventory-pick-${i.id}`} className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
             onClick={() => { setInv([...ch.inventory, { id: uid(), name: i.n[0], qty: 1, equipped: false, ref: i.key }]); toast.success(N(i.n)); }}>
             <span>{N(i.n)}{i.homebrew && <span className="chip chip-on ml-2">HB</span>}</span><span className="eyebrow">{i.sub}</span>
-          </button>))}</div>
+          </button>))}</div></>}
       </Modal>
     </div>
   );

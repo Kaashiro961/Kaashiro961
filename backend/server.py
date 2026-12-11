@@ -188,7 +188,7 @@ class Event(Scoped):
 
 
 class Homebrew(Scoped):
-    kind: Literal["monster", "magic_item", "equipment"]
+    kind: Literal["monster", "magic_item", "equipment", "spell", "class", "species", "rule"]
     data: dict[str, Any] = {}
 
 
@@ -1348,6 +1348,183 @@ async def upload_file(user: User, file: UploadFile = File(...)):
     res = await db.files.insert_one(doc)
     fid = str(res.inserted_id)
     return {"id": fid, "url": f"/api/files/{fid}?k={key}", "name": name, "content_type": ctype}
+
+
+async def stored_bytes(url: str, owner_id: str) -> bytes | None:
+    fid, _, k = url.removeprefix("/api/files/").partition("?k=")
+    rec = await db.files.find_one({"_id": oid(fid), "owner_id": owner_id, "is_deleted": False})
+    if not rec or rec.get("key") != k:
+        return None
+    return b"".join([await asyncio.to_thread(get_object, p) for p in rec.get("parts") or [rec["storage_path"]]])
+
+
+IMPORT_CHUNK, IMPORT_MAX_CHUNKS = 12000, 25
+IMPORT_PROMPT = """Sei un archivista di manuali per giochi di ruolo compatibili con la 5a edizione. Dal testo qui sotto estrai SOLO i contenuti di gioco completi che vi compaiono: mostri, incantesimi, classi, specie (razze), regole, oggetti magici, equipaggiamento.
+Rispondi SOLO con un array JSON (anche vuoto: []). Ogni elemento: {"kind": "monster"|"spell"|"class"|"species"|"rule"|"magic_item"|"equipment", "name": "...", "data": {...}}. Mantieni la lingua del testo. Campi di data (stringhe salvo indicazione):
+- monster: type, cr, ac (numero), hp (numero), speed, str, dex, con, int, wis, cha (numeri), traits, actions, desc
+- spell: level (numero, 0 = trucchetto), school, cast, range, duration, comp, desc
+- class: hd, prim, saves, train, desc (privilegi livello per livello)
+- species: size, speed, desc (tratti)
+- rule: desc
+- magic_item: category, rarity, attunement (true/false), desc
+- equipment: category, cost, damage, properties, ac, desc
+Non inventare nulla che non sia nel testo. Ignora indici, crediti e narrativa.
+
+TESTO:
+"""
+import_tasks: set = set()
+
+
+class ImportIn(BaseModel):
+    file: str = Field(max_length=200, pattern=r"^/api/files/[a-f0-9]{24}\?k=[A-Za-z0-9_\-]+$")
+
+
+async def run_import(job_id, camp: dict, uid: str, account: str, body: ImportIn):
+    try:
+        raw = await stored_bytes(body.file, uid)
+        if not raw or raw[:5] != b"%PDF-":
+            raise ValueError("pdf")
+        import fitz
+        def read():
+            with fitz.open(stream=raw, filetype="pdf") as doc:
+                return "\n".join(page.get_text() for page in doc), doc.page_count
+        text, pages = await asyncio.to_thread(read)
+        text = re.sub(r"[ \t]+", " ", text).strip()
+        if len(text) < 200:
+            raise ValueError("notext")
+        chunks = [text[i:i + IMPORT_CHUNK] for i in range(0, len(text), IMPORT_CHUNK)]
+        cut = len(chunks) > IMPORT_MAX_CHUNKS
+        chunks = chunks[:IMPORT_MAX_CHUNKS]
+        await db.imports.update_one({"_id": job_id}, {"$set": {"total": len(chunks), "pages": pages, "cut": cut}})
+        cid = str(camp["_id"])
+        seen = {(d["kind"], d["name"].lower()) async for d in db.homebrew.find({"campaign_id": cid, **LIVE}, {"kind": 1, "name": 1})}
+        added: dict = {}
+        for n, chunk in enumerate(chunks):
+            try:
+                out = await asyncio.to_thread(fal_text, IMPORT_PROMPT + chunk)
+                items = json.loads(out[out.index("["):out.rindex("]") + 1])
+            except FalCredits:
+                raise
+            except Exception:
+                items = []
+            for it in items if isinstance(items, list) else []:
+                kind, name, data = it.get("kind"), str(it.get("name") or "").strip()[:120], it.get("data")
+                if kind not in ("monster", "spell", "class", "species", "rule", "magic_item", "equipment") or not name or not isinstance(data, dict) or (kind, name.lower()) in seen or sum(added.values()) >= 400:
+                    continue
+                seen.add((kind, name.lower()))
+                clean = {str(k)[:30]: (v if isinstance(v, (int, float, bool)) else str(v)[:8000]) for k, v in list(data.items())[:20]}
+                await db.homebrew.insert_one(Homebrew(kind=kind, name=name, data={**clean, "source": "pdf"}, campaign_id=cid, owner_id=uid).to_mongo())
+                added[kind] = added.get(kind, 0) + 1
+            await db.imports.update_one({"_id": job_id}, {"$set": {"done": n + 1, "added": added}})
+        await db.imports.update_one({"_id": job_id}, {"$set": {"status": "done"}})
+    except Exception as exc:
+        logger.error("manual import failed: %s", exc)
+        done = (await db.imports.find_one({"_id": job_id}) or {}).get("added")
+        if not done:
+            await ai_spend(account, -1)
+        await db.imports.update_one({"_id": job_id}, {"$set": {"status": "error", "error": "credits" if isinstance(exc, FalCredits) else str(exc) if str(exc) in ("pdf", "notext") else "failed"}})
+
+
+@api.post("/campaigns/{cid}/homebrew/import")
+async def import_manual(cid: str, body: ImportIn, user: User):
+    """The master's PDF manual, read by the AI into campaign homebrew (Pro, one AI credit)."""
+    ctx = await access(cid, user)
+    if ctx["camp"].get("owner_id") != user["user_id"]:
+        raise HTTPException(403, "Only the master imports a manual")
+    if await db.imports.find_one({"campaign_id": cid, "status": "running", "ts": {"$gt": time.time() - 1800}}):
+        raise HTTPException(409, "Un'importazione è già in corso")
+    account = await ai_account(user, cid)
+    await ai_spend(account)
+    res = await db.imports.insert_one({"campaign_id": cid, "owner_id": user["user_id"], "status": "running", "done": 0, "total": 0, "added": {}, "ts": time.time()})
+    task = asyncio.create_task(run_import(res.inserted_id, ctx["camp"], user["user_id"], account, body))
+    import_tasks.add(task)
+    task.add_done_callback(import_tasks.discard)
+    return {"id": str(res.inserted_id)}
+
+
+@api.get("/campaigns/{cid}/homebrew/import")
+async def import_status(cid: str, user: User):
+    await access(cid, user)
+    d = await db.imports.find_one({"campaign_id": cid}, sort=[("_id", -1)])
+    return {k: d.get(k) for k in ("status", "done", "total", "added", "error", "pages", "cut")} if d else {}
+
+
+class SheetSection(BaseModel):
+    title: str = Field(max_length=80)
+    rows: list[list[str]] = Field(default=[], max_length=80)
+    text: str = Field(default="", max_length=12000)
+
+
+class SheetIn(BaseModel):
+    subtitle: str = Field(default="", max_length=300)
+    stats: list[list[str]] = Field(default=[], max_length=24)
+    sections: list[SheetSection] = Field(default=[], max_length=20)
+
+
+def build_sheet(name: str, body: SheetIn, portrait: bytes | None) -> bytes:
+    import io
+    from xml.sax.saxutils import escape as esc
+    from PIL import Image as PILImage
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    ss = getSampleStyleSheet()
+    b = ParagraphStyle("b", parent=ss["BodyText"], fontName="Times-Roman", fontSize=9.5, leading=12.5)
+    sm = ParagraphStyle("s", parent=b, fontSize=7.5, leading=9, textColor=colors.HexColor("#6b5a3a"), alignment=1)
+    big = ParagraphStyle("v", parent=b, fontName="Times-Bold", fontSize=14, leading=17, alignment=1)
+    h1 = ParagraphStyle("h1", parent=ss["Title"], fontName="Times-Bold", fontSize=22, alignment=0, textColor=colors.HexColor("#5b3a12"), spaceAfter=2)
+    h2 = ParagraphStyle("h2", parent=b, fontName="Times-Bold", fontSize=12, textColor=colors.HexColor("#5b3a12"), spaceBefore=10, spaceAfter=4)
+    P = lambda t, st=b: Paragraph(esc(str(t or "")).replace("\n", "<br/>"), st)  # noqa: E731
+    W = A4[0] - 32 * mm
+    head = [Paragraph(esc(name), h1), P(body.subtitle)]
+    pic = ""
+    if portrait:
+        try:
+            im = PILImage.open(io.BytesIO(portrait)).convert("RGB")
+            im.thumbnail((400, 400))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=82)
+            buf.seek(0)
+            pic = Image(buf, width=28 * mm, height=28 * mm * im.height / im.width)
+        except Exception:
+            pic = ""
+    top = Table([[head, pic]], colWidths=[W - 32 * mm, 32 * mm])
+    top.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    story = [top, Spacer(1, 6)]
+    stats = [s for s in body.stats if len(s) >= 2]
+    for i in range(0, len(stats), 6):
+        row = stats[i:i + 6]
+        t = Table([[[P(v, big), P(l, sm)] for l, v in ((s[0], s[1]) for s in row)]], colWidths=[W / 6] * len(row), hAlign="LEFT")
+        t.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#b9a27a")), ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d8c9a8")), ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fbf6ea")), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+        story += [t, Spacer(1, 4)]
+    for sec in body.sections:
+        if not sec.rows and not sec.text.strip():
+            continue
+        story.append(Paragraph(esc(sec.title), h2))
+        rows = [[P(c) for c in r[:4]] for r in sec.rows if r]
+        if rows:
+            n = max(len(r) for r in rows)
+            rows = [r + [P("")] * (n - len(r)) for r in rows]
+            t = Table(rows, colWidths=[W * 0.34] + [W * 0.66 / (n - 1)] * (n - 1) if n > 1 else [W])
+            t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#d8c9a8")), ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 2)]))
+            story.append(t)
+        if sec.text.strip():
+            story.append(P(sec.text))
+    out = io.BytesIO()
+    foot = lambda cv, doc: (cv.setFont("Times-Roman", 8), cv.setFillColor(colors.grey), cv.drawCentredString(A4[0] / 2, 9 * mm, f"Grimvault · {name} · pagina {doc.page}"))  # noqa: E731
+    SimpleDocTemplate(out, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=14 * mm, bottomMargin=16 * mm, title=name).build(story, onFirstPage=foot, onLaterPages=foot)
+    return out.getvalue()
+
+
+@api.post("/characters/{char_id}/sheet.pdf")
+async def character_pdf(char_id: str, body: SheetIn, user: User):
+    doc, _ = await load("characters", char_id, user)
+    portrait = await file_bytes(doc["portrait"]) if str(doc.get("portrait") or "").startswith("/api/files/") else None
+    pdf = await asyncio.to_thread(build_sheet, doc.get("name") or "Personaggio", body, portrait)
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="scheda.pdf"'})
 
 
 @api.post("/files/chunk")

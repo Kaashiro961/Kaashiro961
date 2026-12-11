@@ -60,10 +60,16 @@ export function buildCompendium(homebrew = [], srd = null) {
     backgrounds: BACKGROUNDS.map((b) => it("backgrounds", b.id, b.n, "", "Background",
       [R("Ability scores", "Caratteristiche", b.abil.map((a) => ABIL[a])), R("Feat", "Talento", b.feat), R("Tool", "Strumento", b.tool), R("Equipment", "Equipaggiamento", `${b.equip}, ${b.gold} GP`)], "")),
   };
+  out.rules = [];
+  const L2 = (en) => en;
   homebrew.forEach((h) => {
     const d = h.data || {}, n = [h.name, h.name];
     if (h.kind === "monster") out.monsters.push(monster({ id: h.id, n, cr: d.cr || "?", type: d.type || "Homebrew", ac: Number(d.ac) || 10, hp: Number(d.hp) || 1, speed: d.speed || "9 m", traits: d.traits, actions: d.actions, desc: d.desc, abilities: ["str", "dex", "con", "int", "wis", "cha"].map((k) => Number(d[k]) || 10) }, true));
     if (h.kind === "magic_item") out.magic.push(it("magic", h.id, n, d.rarity || "Homebrew", `${d.category || "Wondrous"} · ${d.rarity || "?"}`, [R("Attunement", "Sintonia", d.attunement ? ["Required", "Richiesta"] : ["No", "No"])], d.desc || "", { homebrew: true }));
+    if (h.kind === "spell") out.spells.push({ ...spell({ id: h.id, n, level: Math.max(0, Math.min(9, parseInt(d.level, 10) || 0)), school: d.school || "Homebrew", cast: d.cast || "", range: d.range || "", duration: d.duration || "", comp: d.comp || "", classes: [], desc: d.desc || "" }), homebrew: true });
+    if (h.kind === "class") out.classes.push(it("classes", h.id, n, "Homebrew", `Homebrew${d.hd ? ` · ${d.hd}` : ""}`, [R("Hit die", "Dado vita", d.hd), R("Primary ability", "Caratteristica primaria", d.prim), R("Saving throws", "Tiri salvezza", d.saves), R("Training", "Addestramento", d.train)], d.desc || "", { homebrew: true }));
+    if (h.kind === "species") out.species.push(it("species", h.id, n, "Homebrew", "Homebrew", [R("Size", "Taglia", d.size), R("Speed", "Velocità", d.speed)], d.desc || "", { homebrew: true }));
+    if (h.kind === "rule") out.rules.push(it("rules", h.id, n, "Homebrew", L2("Rule", "Regola"), [], d.desc || "", { homebrew: true }));
     if (h.kind === "equipment") out.equipment.push(it("equipment", h.id, n, d.category || "Gear", d.category || "Gear", [R("Cost", "Costo", d.cost), R("Damage", "Danni", d.damage), R("Properties", "Proprietà", d.properties), R("Armor Class", "Classe Armatura", d.ac)], d.desc || "", { homebrew: true }));
   });
   return out;

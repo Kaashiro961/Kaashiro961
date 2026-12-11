@@ -23,7 +23,7 @@ export function Empty({ icon: Icon, title, desc, children, testid }) {
       {Icon && <div className="mb-4 rounded-full border border-amber-500/30 bg-amber-500/10 p-4"><Icon className="h-7 w-7 text-amber-400" /></div>}
       <h2 className="text-xl text-amber-100">{title}</h2>
       <p className="mt-2 max-w-md text-sm text-muted-foreground">{desc}</p>
-      {children && <div className="mt-6 flex gap-2">{children}</div>}
+      {children && <div className="mt-6 flex max-w-full flex-wrap justify-center gap-2">{children}</div>}
     </div>
   );
 }
