@@ -106,9 +106,12 @@ export default function CharacterSheet() {
         <Box title={L("Skills", "Abilità")}>
           {ABILITIES.filter(([k]) => d.skills.some((x) => x.ab === k)).map(([k, en, itn]) => <div key={k} className="mb-3 last:mb-0" data-testid={`skills-${k}`}><div className="mb-1 flex items-center justify-between border-b border-amber-500/20 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-amber-400/80"><span>{L(en, itn)}</span><span className="font-mono">{fmt(d.mods[k])}</span></div>
           <div className="grid grid-cols-1 gap-1">{d.skills.filter((x) => x.ab === k).map((s) => (
-            <button key={s.k} onClick={() => roll(N(s.n), s.bonus)} data-testid={`roll-skill-${s.k}`} className="flex items-center justify-between rounded px-2 py-1 text-sm hover:bg-accent">
-              <span className={s.prof ? "text-amber-200" : "text-muted-foreground"}>{s.prof ? "● " : "○ "}{N(s.n)}</span><span className="font-mono">{fmt(s.bonus)}</span>
-            </button>))}</div></div>)}
+            <div key={s.k} className="flex items-center rounded hover:bg-accent">
+              <button type="button" disabled={!s.prof} title={s.prof ? (s.exp ? L("Expertise: click to remove", "Maestria: clicca per toglierla") : L("Click to add expertise (double proficiency)", "Clicca per dare maestria (competenza doppia)")) : ""} onClick={() => { const cur = ch.extra?.expertise || []; save({ extra: { ...ch.extra, expertise: s.exp ? cur.filter((x) => x !== s.k) : [...cur, s.k] } }); }} data-testid={`skill-exp-${s.k}`} data-exp={s.exp ? "1" : "0"} className={`w-9 shrink-0 py-1 pl-2 text-left text-sm ${s.prof ? "text-amber-300" : "text-muted-foreground"}`}>{s.exp ? "●●" : s.prof ? "●" : "○"}</button>
+              <button onClick={() => roll(N(s.n), s.bonus)} data-testid={`roll-skill-${s.k}`} className="flex min-w-0 flex-1 items-center justify-between py-1 pr-2 text-sm">
+                <span className={`truncate ${s.prof ? "text-amber-200" : "text-muted-foreground"}`}>{N(s.n)}</span><span className="font-mono">{fmt(s.bonus)}</span>
+              </button></div>))}</div></div>)}
+          <p className="mt-2 text-[11px] text-muted-foreground">{L("● proficient · ●● expertise (click the dot of a proficient skill).", "● competenza · ●● maestria (clicca il pallino di un'abilità con competenza).")}</p>
         </Box>
         <div className="space-y-5">
           <Box title={L("Resistances and immunities", "Resistenze e immunità")}>

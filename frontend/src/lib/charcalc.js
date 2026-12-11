@@ -93,7 +93,8 @@ export function derive(ch) {
   else if (ch.cls === "monk" && !shield) ac = 10 + mods.dex + mods.wis;
   if (shield) ac += 2;
   const skillSet = new Set([...(ch.skills || []), ...(bg ? bg.skills : [])]);
-  const skills = R.skills.map(([k, en, it, ab]) => ({ k, n: [en, it], ab, prof: skillSet.has(k), bonus: mods[ab] + (skillSet.has(k) ? pb : 0) }));
+  const expert = new Set(ch.extra?.expertise || []);
+  const skills = R.skills.map(([k, en, it, ab]) => { const prof = skillSet.has(k), exp = prof && expert.has(k); return { k, n: [en, it], ab, prof, exp, bonus: mods[ab] + (prof ? pb : 0) + (exp ? pb : 0) }; });
   const saves = ABILITIES.map(([k]) => ({ k, prof: !!cls?.saves.includes(k), bonus: mods[k] + (cls?.saves.includes(k) ? pb : 0) }));
   const features = [];
   if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; for (let l = 1; l <= c.level; l++) (k.features[l] || []).forEach((f) => features.push({ level: l, cls: c.id, key: f, name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` })); });

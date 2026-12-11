@@ -190,6 +190,19 @@ export default function TabletopSession() {
     }));
     if (lines.length) update((p) => ({ tokens: p.tokens.map((t) => drop.filter(([id]) => id === t.id).reduce((x, [, c]) => dropCond(x, c), t)), chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) }));
   }, [master, turnNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Back on your feet from 0 HP: no Action on that turn (bonus action, reaction and movement only).
+  const hpSeen = useRef({});
+  useEffect(() => {
+    const cur = latest.current;
+    if (!master || !cur) return;
+    const fight = cur.initiative.length > 0, act = fight ? activeToken(cur) : "", rose = [];
+    cur.tokens.forEach((t) => { const was = hpSeen.current[t.id]; hpSeen.current[t.id] = t.hp; if (t.kind === "character" && t.hp_max > 0 && was !== undefined && was <= 0 && t.hp > 0) rose.push(t.id); });
+    const start = cur.tokens.find((t) => t.id === act && t.no_action && t.hp > 0);
+    if (!fight || (!rose.length && !start)) return;
+    const now = rose.includes(act) || !!start, name = cur.tokens.find((t) => t.id === act)?.name;
+    update((p) => ({ tokens: p.tokens.map((t) => (t.id === act ? { ...t, no_action: false } : rose.includes(t.id) ? { ...t, no_action: true } : t)),
+      ...(now ? { acts: { ...actsOf(p), action: true }, chat: [...p.chat, makeMsg("DM", `${name}: ${L("just back up, no Action this turn (bonus action, reaction and movement only)", "si è appena rialzato, niente Azione in questo turno (solo azione bonus, reazione e movimento)")}`)].slice(-200) } : {}) }));
+  }, [master, tokensNow, turnNow]); // eslint-disable-line react-hooks/exhaustive-deps
   const wardRound = s?.round, fightingNow = !!s?.initiative?.length;
   useEffect(() => {
     const cur = latest.current;
@@ -335,6 +348,21 @@ export default function TabletopSession() {
     api.put(`/characters/${ch.id}`, { ...ch, extra: { ...ch.extra, death: { s: f >= 3 ? 0 : Math.min(dz.s || 0, 2), f } } }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => {});
     update((p) => ({ chat: [...p.chat, makeMsg("DM", `${t.name}: ${L("hit while down", "colpito a terra")} → ${add} ${L(add > 1 ? "death-save failures" : "death-save failure", add > 1 ? "fallimenti ai TS contro morte" : "fallimento ai TS contro morte")} (${f}/3)${f >= 3 ? ` · ${L("dead", "morto")}` : ""}`)].slice(-200) }));
   });
+  // In combat a downed character rolls one death save, on its own turn.
+  const deathTurn = (tokenId) => (!fighting ? null : { block: tokenId !== active ? L("Death save: wait for your turn", "Tiro contro morte: aspetta il tuo turno") : acts.death ? L("Already rolled this turn", "Hai già tirato in questo turno") : "", done: () => setAct("death", true) });
+  // Game clock (minutes). Stable characters come round with 1 HP when their hours have passed.
+  const advance = (min) => {
+    const lines = [];
+    s.tokens.forEach((t) => {
+      const ch = t.kind === "character" && characters.find((c) => c.id === t.ref), dz = ch?.extra?.death;
+      if (!ch || t.hp > 0 || !dz || (dz.s || 0) < 3 || (dz.f || 0) >= 3) return;
+      const left = (dz.left ?? (dz.h || 1) * 60) - min, up = left <= 0;
+      if (up) lines.push(`${ch.name} ${L("comes round with 1 HP", "riprende conoscenza con 1 PF")}`);
+      api.put(`/characters/${ch.id}`, { ...ch, ...(up ? { hp_current: 1 } : {}), extra: { ...ch.extra, death: up ? null : { ...dz, left } } }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => {});
+    });
+    update((p) => ({ clock: (p.clock ?? 480) + min, chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) }));
+  };
+  const clock = s.clock ?? 480, clockText = `${L("Day", "Giorno")} ${Math.floor(clock / 1440) + 1} · ${String(Math.floor((clock % 1440) / 60)).padStart(2, "0")}:${String(clock % 60).padStart(2, "0")}`;
   const stabilize = (t) => api.post(`/characters/${t.ref}/stabilize`).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error(L("Could not stabilize", "Stabilizzazione non riuscita")));
   const downState = (t) => { const dz = characters.find((c) => c.id === t.ref)?.extra?.death || {}; return (dz.s || 0) >= 3 || (dz.f || 0) >= 3; };
   const onHit = (list) => { if (master) koFails(list); return applyHit(list); };
@@ -366,6 +394,8 @@ export default function TabletopSession() {
       <header className="flex h-12 shrink-0 items-center gap-3 border-b px-3">
         <Link to={`/c/${cid}/tabletop`} className="text-muted-foreground hover:text-amber-400" data-testid="vtt-back" aria-label="back"><ArrowLeft className="h-4 w-4" /></Link>
         <Input readOnly={player} className="h-8 w-56 border-transparent bg-transparent font-display text-amber-100 hover:border-input" value={s.name} onChange={(e) => e.target.value && update({ name: e.target.value })} data-testid="vtt-name" />
+        <span className="flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs text-amber-200" data-testid="vtt-clock"><span data-testid="vtt-clock-text">{clockText}</span>
+          {master && [[10, "+10m"], [60, "+1h"], [480, "+8h"]].map(([m, l]) => <button key={m} className="rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-amber-300" title={L("Advance the game clock", "Fai avanzare l'orologio di gioco")} onClick={() => advance(m)} data-testid={`vtt-clock-${m}`}>{l}</button>)}</span>
         <span className="eyebrow" data-testid="vtt-save-state">{player ? L("Live", "Dal vivo") : saved ? L("Saved", "Salvato") : L("Saving…", "Salvataggio…")}</span>
         <div className="ml-auto flex items-center gap-2">
           {tool === "draw" && <><Swatches value={opts.color} onChange={(color) => setOpts({ ...opts, color })} testid="draw-colors" /><input type="range" min={2} max={14} value={opts.width} onChange={(e) => setOpts({ ...opts, width: Number(e.target.value) })} className="w-20 accent-amber-500" data-testid="draw-width" /></>}
@@ -416,7 +446,7 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet moveMark={moveMark} stabilize={stabilize} downState={downState} turnCheck={turnCheck} pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
+            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet deathTurn={deathTurn} moveMark={moveMark} stabilize={stabilize} downState={downState} turnCheck={turnCheck} pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
               onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}
             {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet turnCheck={turnCheck} pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}

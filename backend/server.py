@@ -156,6 +156,7 @@ class Session(Scoped):
     weather_level: int = Field(default=2, ge=1, le=3)
     vision: Literal["off", "live", "explored"] = "off"
     turn_mode: bool = False
+    clock: int = Field(default=480, ge=0, le=10**8)
     moved: dict[str, Any] = {}
     acts: dict[str, Any] = {}
     audio: dict[str, Any] = {}
@@ -857,7 +858,7 @@ async def end_turn(sid: str, user: User):
 
 
 class ActIn(BaseModel):
-    kind: Literal["action", "bonus", "reaction", "attacks", "spell"]
+    kind: Literal["action", "bonus", "reaction", "attacks", "spell", "death"]
     used: bool | int = Field(ge=0, le=20)
 
 

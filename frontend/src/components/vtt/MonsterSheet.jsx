@@ -196,7 +196,7 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
   );
 }
 
-export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who, onSave, onCond, grid = 50, acOf, onAct, pickTarget, sendHit, turnCheck, moveMark, downState, stabilize }) {
+export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who, onSave, onCond, grid = 50, acOf, onAct, pickTarget, sendHit, turnCheck, moveMark, downState, stabilize, deathTurn }) {
   const { L, N } = useL();
   const [mode, setMode] = useState("normal");
   const [last, setLast] = useState(null);
@@ -216,7 +216,7 @@ export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHi
   if (token.hp_max > 0 && token.hp <= 0) return (
     <div className="space-y-4" data-testid="char-sheet-panel">
       <div><div className="font-display text-lg text-amber-100" data-testid="char-panel-name">{ch.name}</div><div className="mt-1 flex flex-wrap gap-1 text-xs"><span className="chip" data-testid="char-panel-hp">PF 0/{token.hp_max}</span></div></div>
-      <DeathSaves ch={ch} hp={token.hp} save={onSave} say={say} notify={(text) => update((p) => ({ chat: [...p.chat, makeMsg(who || token.name, text)].slice(-200) }))} />
+      <DeathSaves ch={ch} hp={token.hp} save={onSave} say={say} turn={deathTurn?.(token.id)} notify={(text) => update((p) => ({ chat: [...p.chat, makeMsg(who || token.name, text)].slice(-200) }))} />
       <p className="text-xs text-muted-foreground" data-testid="char-down-note">{L("Down: no attacks, spells or other actions until you are healed.", "A terra: niente attacchi, incantesimi o altre azioni finché non vieni curato.")}</p>
     </div>);
   return (
@@ -250,7 +250,7 @@ export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHi
       <div><div className="eyebrow mb-1">{L("Saving throws", "Tiri salvezza")}</div><div className="grid grid-cols-6 gap-1">{d.saves.map((sv) => { const [, en, itn] = ABILITIES.find((a) => a[0] === sv.k); return <button key={sv.k} className={`${cell} ${sv.prof ? "border-amber-500/40" : ""}`} data-testid={`char-save-${sv.k}`} onClick={() => d20(`${L("Save", "TS")} ${L(en, itn)}`, sv.bonus)}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(sv.bonus)}</div></button>; })}</div></div>
       <details open><summary className="eyebrow cursor-pointer" data-testid="char-skills-toggle">{L("Skills", "Abilità")}</summary>
         {ABILITIES.filter(([k]) => d.skills.some((x) => x.ab === k)).map(([k, en, itn]) => <div key={k} className="mt-2" data-testid={`char-skills-${k}`}><div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-amber-400/80">{L(en, itn)} {fmt(d.mods[k])}</div>
-        <div className="grid grid-cols-2 gap-1">{d.skills.filter((x) => x.ab === k).map((sk) => <button key={sk.k} className={`flex items-center justify-between rounded border px-2 py-1 text-xs hover:border-amber-500/60 ${sk.prof ? "border-amber-500/40 text-amber-100" : "text-muted-foreground"}`} data-testid={`char-skill-${sk.k}`} onClick={() => d20(N(sk.n), sk.bonus)}><span className="truncate">{N(sk.n)}</span><b className="font-mono">{fmt(sk.bonus)}</b></button>)}</div></div>)}</details>
+        <div className="grid grid-cols-2 gap-1">{d.skills.filter((x) => x.ab === k).map((sk) => <button key={sk.k} className={`flex items-center justify-between rounded border px-2 py-1 text-xs hover:border-amber-500/60 ${sk.prof ? "border-amber-500/40 text-amber-100" : "text-muted-foreground"}`} data-testid={`char-skill-${sk.k}`} onClick={() => d20(N(sk.n), sk.bonus)}><span className="truncate">{sk.exp ? "●● " : sk.prof ? "● " : ""}{N(sk.n)}</span><b className="font-mono">{fmt(sk.bonus)}</b></button>)}</div></div>)}</details>
       {ch.cls === "psion" && <div className="rounded-md border border-violet-400/40 p-2" data-testid="char-psi">
         <div className="flex items-center justify-between"><span className="eyebrow text-violet-300">{L("Psionic energy", "Energia psionica")}</span><span className="font-mono text-xs" data-testid="char-psi-count">{psi.n - psiUsed}/{psi.n} d{psi.die}</span></div>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
