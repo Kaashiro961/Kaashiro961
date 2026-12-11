@@ -576,6 +576,7 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
     for o in outs:
         if name == "entities":
             o["links"] = [link for link in o["links"] if not link.get("hidden") and not gone(link.get("target_id"))]
+            o["fields"] = {k: v for k, v in (o.get("fields") or {}).items() if k != "Secret"}
         elif name == "maps":
             o["pins"] = [{**p, "entity_id": "" if gone(p.get("entity_id")) else p.get("entity_id", "")} for p in o["pins"]]
         elif name == "events" and gone(o["entity_id"]):
@@ -651,6 +652,7 @@ def register(name: str, Model: type[Scoped]) -> None:
             hid = await hidden_entity_ids(ctx)
             unseen = [x for x in old.get("links", []) if x.get("hidden") or hid is None or x.get("target_id") in hid]
             data["links"] = [{k: v for k, v in x.items() if k != "hidden"} for x in data.get("links", [])] + unseen
+            data["fields"] = {**{k: v for k, v in (data.get("fields") or {}).items() if k != "Secret"}, **({"Secret": old["fields"]["Secret"]} if (old.get("fields") or {}).get("Secret") else {})}
         update: dict = {"$set": data}
         if name == "sessions":
             inbox = old.get("inbox") or {}
@@ -791,6 +793,18 @@ class HitIn(BaseModel):
     token_id: TokenId
     n: int = Field(ge=1, le=999)
     type: str = Field(default="", max_length=20)
+    ko: int | None = Field(default=None, ge=0, le=2)
+
+
+@api.post("/characters/{char_id}/stabilize")
+async def stabilize_character(char_id: str, user: User):
+    """A companion's successful Medicine check: the downed character stops rolling death saves."""
+    doc, _ = await load("characters", char_id, user)
+    death = ((doc.get("extra") or {}).get("death") or {})
+    if death.get("f", 0) >= 3:
+        raise HTTPException(409, "Already dead")
+    await db.characters.update_one({"_id": doc["_id"]}, {"$set": {"extra.death": {"s": 3, "f": death.get("f", 0)}}})
+    return {"ok": True}
 
 
 @api.post("/sessions/{sid}/hit")

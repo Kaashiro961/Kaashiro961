@@ -191,3 +191,8 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Marchio del Cacciatore: bersaglio sulla mappa, badge sul segnalino, +1d6 forza (d10 al 20°), vantaggio al 17°, usi gratuiti (`extra.hm_used`), sposta marchio a 0 PF, concentrazione. Flusso VTT NON ancora provato dal vivo.
 - TS contro morte: `components/DeathSaves.jsx` (`extra.death {s,f}`); a 0 PF il pannello VTT mostra solo i tiri; azioni bloccate in `turnCheck`.
 - Codex: campi per tipo (`TYPE_FIELDS`), relazioni "Solo master" (`link.hidden`) filtrate lato server; grafo relazioni marca i nascosti per il master.
+
+## Dic 2026 — Segreto solo master, Stabilizzare, Danni a terra, Modelli di voce (pytest 93/93 + curl; UI VTT non provata dal vivo)
+- Codex: `fields.Secret` tolto lato server ai giocatori; modello d'articolo per tipo (`TYPE_SECTIONS`).
+- `POST /api/characters/{id}/stabilize` (qualsiasi membro che vede il personaggio); pulsante Stabilizza (Medicina CD 10, costa l'azione) per alleati adiacenti.
+- Colpi su personaggio a 0 PF: +1 fallimento, +2 col critico (`ko` negli hit, applicato dal tavolo del master).

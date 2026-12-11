@@ -135,7 +135,7 @@ function useAim(token, tokens, grid, mode, { update, who, onHit, setLast, acOf, 
         if (d) { say(`${L("Hunter's Mark", "Marchio del Cacciatore")} · ${L("force damage", "danni da forza")}`, d); hits.push({ n: d.total, type: "force" }); }
       }
       if (!hits.length) return;
-      if (tgt && (onHit || sendHit)) hits.forEach((h) => (onHit ? onHit([{ id: tgt.id, ...h }]) : sendHit(token.id, tgt.id, h)));
+      if (tgt && (onHit || sendHit)) hits.forEach((h, i) => { const x = { ...h, ko: i ? 0 : r.crit ? 2 : 1 }; return onHit ? onHit([{ id: tgt.id, ...x }]) : sendHit(token.id, tgt.id, x); });
       else setLast({ total: hits.reduce((n, h) => n + h.n, 0), label: name, type: hits[0].type, fx });
     } finally { setBusy(false); }
   };
@@ -196,7 +196,7 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
   );
 }
 
-export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who, onSave, onCond, grid = 50, acOf, onAct, pickTarget, sendHit, turnCheck, moveMark }) {
+export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHit, who, onSave, onCond, grid = 50, acOf, onAct, pickTarget, sendHit, turnCheck, moveMark, downState, stabilize }) {
   const { L, N } = useL();
   const [mode, setMode] = useState("normal");
   const [last, setLast] = useState(null);
@@ -222,6 +222,16 @@ export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHi
   return (
     <div className="space-y-4" data-testid="char-sheet-panel">
       <DeathSaves ch={ch} hp={token.hp} save={onSave} />
+      {stabilize && tokens.filter((t) => t.id !== token.id && t.kind === "character" && t.hp_max > 0 && t.hp <= 0 && !t.hidden && edgeCells(token, t, grid) <= 0.5 && !downState?.(t)).map((t) => (
+        <Button key={t.id} size="sm" variant="outline" className="w-full border-emerald-500/50 text-xs" data-testid={`stabilize-${t.id}`} onClick={async () => {
+          const kind = turnCheck ? turnCheck(token.id, "action") : "action";
+          if (kind === null) return;
+          const r = await roll3d(`1d20${fmt(d.skills.find((x) => x.k === "medicine")?.bonus ?? d.mods.wis)}`, mode);
+          if (!r) return;
+          onAct?.(token.id, "action");
+          say(`${L("Medicine to stabilize", "Medicina per stabilizzare")} ${t.name} · ${L("DC", "CD")} 10 · ${r.total >= 10 ? L("stable!", "stabilizzato!") : L("failed", "fallita")}`, r);
+          if (r.total >= 10) stabilize(t);
+        }}>{L("Stabilize", "Stabilizza")} {t.name} ({L("Medicine DC 10", "Medicina CD 10")})</Button>))}
       <div className="flex gap-3">
         <div className="min-w-0"><div className="font-display text-lg text-amber-100" data-testid="char-panel-name">{ch.name}</div><div className="eyebrow">{d.cls ? N(d.cls.n) : ""} · {L("Level", "Livello")} {d.lvl}</div>
           <div className="mt-1 flex flex-wrap gap-1 text-xs"><span className="chip">CA {d.ac}</span><span className="chip" data-testid="char-panel-hp">PF {token.hp}/{token.hp_max}</span>{d.spell && <span className="chip">{L("Spell DC", "CD inc.")} {d.spell.dc}</span>}</div></div>

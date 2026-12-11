@@ -35,7 +35,7 @@ export function RichEditor({ value, onChange }) {
 
 // What to fill in for each kind of codex entry.
 export const TYPE_FIELDS = {
-  npc: [["Role / occupation", "Ruolo / occupazione"], ["Species", "Specie"], ["Personality", "Carattere"], ["Where to find them", "Dove si trova"], ["Goal", "Obiettivo"], ["Secret", "Segreto"]],
+  npc: [["Role / occupation", "Ruolo / occupazione"], ["Species", "Specie"], ["Personality", "Carattere"], ["Where to find them", "Dove si trova"], ["Goal", "Obiettivo"]],
   location: [["Kind of place", "Tipo di luogo"], ["Region", "Regione"], ["Dangers", "Pericoli"], ["Points of interest", "Punti d'interesse"]],
   settlement: [["Population", "Popolazione"], ["Government", "Governo"], ["Region", "Regione"], ["Economy", "Economia"], ["Notable places", "Luoghi notevoli"]],
   country: [["Capital", "Capitale"], ["Government", "Governo"], ["Ruler", "Sovrano"], ["Allies and enemies", "Alleati e nemici"]],
@@ -50,6 +50,16 @@ export const TYPE_FIELDS = {
   plot: [["Status", "Stato"], ["Quest giver", "Committente"], ["Reward", "Ricompensa"], ["Next step", "Prossimo passo"], ["Complications", "Complicazioni"]],
   note: [],
 };
+// Section titles of a ready-made article for each kind of entry.
+const TYPE_SECTIONS = {
+  npc: ["Aspetto", "Carattere e modi", "Storia", "Legami", "Come usarlo in gioco"], location: ["Descrizione", "Atmosfera", "Abitanti e creature", "Pericoli", "Tesori e segreti"],
+  settlement: ["Colpo d'occhio", "Quartieri e luoghi", "Chi comanda", "Vita quotidiana", "Voci e problemi"], country: ["Geografia", "Storia", "Governo e leggi", "Cultura", "Rapporti con i vicini"],
+  organization: ["Scopo", "Struttura e gradi", "Metodi", "Alleati e nemici", "Come entrarci"], deity: ["Aspetto e simboli", "Dogmi", "Culto e templi", "Miti", "Rapporti con altre divinità"],
+  religion: ["Credenze", "Riti e feste", "Gerarchia", "Luoghi sacri", "Eresie e conflitti"], species: ["Aspetto", "Società", "Usi e costumi", "Rapporti con gli altri popoli", "Nomi tipici"],
+  item: ["Aspetto", "Poteri", "Storia", "Chi lo cerca"], event: ["Antefatti", "Cosa accadde", "Protagonisti", "Conseguenze"], myth: ["Il racconto", "Varianti", "Cosa c'è di vero"],
+  language: ["Chi la parla", "Suono e scrittura", "Parole e frasi"], plot: ["Aggancio", "Obiettivo", "Ostacoli", "Indizi e piste", "Possibili finali"], note: [],
+};
+const template = (type) => (TYPE_SECTIONS[type] || []).map((h) => `<h2>${h}</h2><p><br></p>`).join("");
 const TYPE_HINT = { npc: "Chi è, cosa vuole, come parla.", location: "Cosa si vede, si sente, si rischia.", settlement: "Chi ci vive e chi comanda.", country: "Confini, potere e tensioni.", organization: "Cosa vuole e come agisce.", deity: "Cosa incarna e cosa chiede.", religion: "In cosa crede e come si pratica.", species: "Come sono e dove vivono.", item: "Cosa fa e chi lo vuole.", event: "Cosa accadde e cosa cambiò.", myth: "Cosa si racconta e cosa c'è di vero.", language: "Chi la parla e come suona.", plot: "Cosa c'è in gioco e a che punto siamo.", note: "Appunto libero." };
 
 export function EntityForm({ initial, others, onSave, busy }) {
@@ -57,6 +67,9 @@ export function EntityForm({ initial, others, onSave, busy }) {
   const [e, setE] = useState(() => ({ name: "", type: "npc", summary: "", content: "", image: "", tags: [], links: [], fields: {}, ...initial }));
   const [tags, setTags] = useState((initial?.tags || []).join(", "));
   const set = (p) => setE((x) => ({ ...x, ...p }));
+  // New entries start from the article template of their type; it follows the type until the text is edited.
+  const [tpl, setTpl] = useState(0);
+  useEffect(() => { setE((x) => (!x.id && (!x.content || Object.keys(TYPE_SECTIONS).some((k) => template(k) === x.content)) && x.content !== template(x.type) ? { ...x, content: template(x.type) } : x)); setTpl((n) => n + 1); }, [e.type]); // eslint-disable-line react-hooks/exhaustive-deps
   const setLink = (i, p) => set({ links: e.links.map((l, j) => (j === i ? { ...l, ...p } : l)) });
   const submit = (ev) => {
     ev.preventDefault();
@@ -73,6 +86,7 @@ export function EntityForm({ initial, others, onSave, busy }) {
       {(TYPE_FIELDS[e.type] || []).length > 0 && <div className="grid gap-3 rounded-xl border border-amber-400/20 bg-background/40 p-3 sm:grid-cols-2" data-testid="entity-type-fields">
         {TYPE_FIELDS[e.type].map(([en, it]) => <Field key={en} label={L(en, it)}><Input maxLength={300} value={e.fields?.[en] || ""} onChange={(ev) => set({ fields: { ...e.fields, [en]: ev.target.value } })} data-testid={`entity-field-${en}`} /></Field>)}
       </div>}
+      <Field label={L("Secret (master only, players never see it)", "Segreto (solo master, i giocatori non lo vedono mai)")}><Input maxLength={300} value={e.fields?.Secret || ""} onChange={(ev) => set({ fields: { ...e.fields, Secret: ev.target.value } })} data-testid="entity-secret" /></Field>
       <Field label={L("Summary", "Sommario")}><Input value={e.summary} onChange={(ev) => set({ summary: ev.target.value })} data-testid="entity-summary-input" /></Field>
       <Field label={L("Tags (comma separated)", "Tag (separati da virgola)")}><Input value={tags} onChange={(ev) => setTags(ev.target.value)} data-testid="entity-tags-input" /></Field>
       <div className="flex items-center gap-4 rounded-xl border border-dashed border-amber-400/40 bg-background/40 p-3" data-testid="entity-image-box">
@@ -85,7 +99,7 @@ export function EntityForm({ initial, others, onSave, busy }) {
           </div>
         </div>
       </div>
-      <div><span className="eyebrow">{L("Article (use the Image button to add pictures in the text)", "Articolo (usa il pulsante Immagine per inserire figure nel testo)")}</span><div className="mt-1"><RichEditor value={e.content} onChange={(content) => set({ content })} /></div></div>
+      <div><span className="eyebrow">{L("Article (use the Image button to add pictures in the text)", "Articolo (usa il pulsante Immagine per inserire figure nel testo)")}</span><div className="mt-1"><RichEditor key={tpl} value={e.content} onChange={(content) => set({ content })} /></div><div className="mt-1 flex justify-end"><button type="button" className="text-xs text-muted-foreground underline hover:text-amber-300" onClick={() => { if (!e.content || window.confirm(L("Replace the article with the template?", "Sostituire l'articolo con il modello?"))) { set({ content: template(e.type) }); setTpl((n) => n + 1); } }} data-testid="entity-template">{L("Use the template for this type", "Usa il modello per questo tipo")}</button></div></div>
       <div className="space-y-2">
         <div className="flex items-center justify-between"><span className="eyebrow">{L("Relationships", "Relazioni")}</span>
           <Button type="button" size="sm" variant="secondary" disabled={!others.length} onClick={() => set({ links: [...e.links, { target_id: others[0].id, label: "" }] })} data-testid="entity-add-link">+ {L("Link", "Collegamento")}</Button></div>

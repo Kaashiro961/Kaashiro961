@@ -47,7 +47,7 @@ export default function TabletopSession() {
   const [picking, setPicking] = useState(false);
   const [aimPick, setAimPick] = useState(null);
   const [boardOpen, setBoardOpen] = useState(false);
-  const onHitRef = useRef(null);
+  const onHitRef = useRef(null), koSeen = useRef({});
   const [areaJob, setAreaJob] = useState(null);
   const sheetSeen = useRef({}), tokSeen = useRef({});
   const [sound, setSound] = useState(audioOn());
@@ -104,7 +104,7 @@ export default function TabletopSession() {
       const end = d.inbox?.endturn?.key === turnKey(latest.current);
       if (!moves.length && !chats.length && !areas.length && !wards.length && !acts.length && !hits.length && !end) return;
       seen.current = Math.max(seen.current, ...moves.map(([, v]) => v.ts), ...chats.map((v) => v.ts), ...areas.map((v) => v.ts), ...wards.map((v) => v.ts), ...acts.map(([, v]) => v.ts), ...hits.map((v) => v.ts));
-      hits.forEach((h) => onHitRef.current?.([{ id: h.token_id, n: h.n, type: h.type }]));
+      hits.forEach((h) => onHitRef.current?.([{ id: h.token_id, n: h.n, type: h.type, ko: h.ko }]));
       update((p) => {
         const key = turnKey(p), moved = p.moved?.key === key ? { ...p.moved } : { key };
         moves.forEach(([id, mv]) => { if (mv.key === key) moved[id] = Math.max(moved[id] || 0, mv.used || 0); });
@@ -285,9 +285,9 @@ export default function TabletopSession() {
       say(`${N(spell.n)} · ${L("damage", "danni")} ${fx.type}${r.crit ? ` · ${L("critical, dice doubled", "critico, dadi raddoppiati")}` : ""}`, d);
       if (tgt && hasMark(latest.current.tokens.find((t) => t.id === tgt.id), cast.tokenId)) {
         const die = markDie(rangerLv(ch)), x = await roll3d(r.crit ? doubleDice(die) : die);
-        if (x) { say(`${L("Hunter's Mark", "Marchio del Cacciatore")} · ${L("force damage", "danni da forza")}`, x); if (master) onHit([{ id: tgt.id, n: x.total, type: "force" }]); else sendHit(cast.tokenId, tgt.id, { n: x.total, type: "force" }); }
+        if (x) { say(`${L("Hunter's Mark", "Marchio del Cacciatore")} · ${L("force damage", "danni da forza")}`, x); if (master) onHit([{ id: tgt.id, n: x.total, type: "force", ko: 0 }]); else sendHit(cast.tokenId, tgt.id, { n: x.total, type: "force", ko: 0 }); }
       }
-      if (tgt) { if (master) onHit([{ id: tgt.id, n: d.total, type: fx.type }]); else sendHit(cast.tokenId, tgt.id, { n: d.total, type: fx.type }); }
+      if (tgt) { const ko = r.crit ? 2 : 1; if (master) onHit([{ id: tgt.id, n: d.total, type: fx.type, ko }]); else sendHit(cast.tokenId, tgt.id, { n: d.total, type: fx.type, ko }); }
       return undefined;
     }
     if (master && ((area && fx.dice) || (fx.ability && fx.cond))) setAreaJob({ area, range: area ? 0 : spellRange(spell) || 0, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });
@@ -323,8 +323,22 @@ export default function TabletopSession() {
   const endAim = (v) => { aimPick?.resolve(v); setAimPick(null); };
   const aimOk = (t) => { const a = s.tokens.find((x) => x.id === aimPick.tokenId); return !!a && edgeCells(a, t, g) <= aimPick.long - 0.5; };
   const onAimToken = (t) => { const a = s.tokens.find((x) => x.id === aimPick.tokenId); if (!a) return endAim(undefined); const dist = edgeCells(a, t, g); if (dist > aimPick.long - 0.5) return toast.error(L(`${t.name} is out of reach`, `${t.name} è fuori portata`), { id: "aim" }); return endAim({ token: t, far: dist > aimPick.norm - 0.5 }); };
-  const sendHit = (by, token_id, h) => api.post(`/sessions/${sid}/hit`, { id: uid(), by, token_id, n: h.n, type: h.type || "" }).catch(() => toast.error(L("Damage not applied", "Danni non applicati")));
-  const onHit = (list) => update((p) => {
+  const sendHit = (by, token_id, h) => api.post(`/sessions/${sid}/hit`, { id: uid(), by, token_id, n: h.n, type: h.type || "", ...(h.ko != null ? { ko: h.ko } : {}) }).catch(() => toast.error(L("Damage not applied", "Danni non applicati")));
+  // Damage on a character already at 0 HP: one death-save failure, two on a critical hit.
+  const koFails = (list) => list.forEach((h) => {
+    const t = latest.current.tokens.find((x) => x.id === h.id), ch = t?.kind === "character" && characters.find((c) => c.id === t.ref), add = h.ko ?? 1;
+    if (!ch) return;
+    if (t.hp > 0 || !t.hp_max) { delete koSeen.current[ch.id]; return; }
+    if (h.n <= 0 || !add) return;
+    const dz = ch.extra?.death || {}, f = Math.min(3, Math.max(dz.f || 0, koSeen.current[ch.id] || 0) + add);
+    koSeen.current[ch.id] = f;
+    api.put(`/characters/${ch.id}`, { ...ch, extra: { ...ch.extra, death: { s: f >= 3 ? 0 : Math.min(dz.s || 0, 2), f } } }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => {});
+    update((p) => ({ chat: [...p.chat, makeMsg("DM", `${t.name}: ${L("hit while down", "colpito a terra")} → ${add} ${L(add > 1 ? "death-save failures" : "death-save failure", add > 1 ? "fallimenti ai TS contro morte" : "fallimento ai TS contro morte")} (${f}/3)${f >= 3 ? ` · ${L("dead", "morto")}` : ""}`)].slice(-200) }));
+  });
+  const stabilize = (t) => api.post(`/characters/${t.ref}/stabilize`).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error(L("Could not stabilize", "Stabilizzazione non riuscita")));
+  const downState = (t) => { const dz = characters.find((c) => c.id === t.ref)?.extra?.death || {}; return (dz.s || 0) >= 3 || (dz.f || 0) >= 3; };
+  const onHit = (list) => { if (master) koFails(list); return applyHit(list); };
+  const applyHit = (list) => update((p) => {
     const lines = [], broken = [];
     let tokens = p.tokens.map((t) => {
       const h = list.find((x) => x.id === t.id);
@@ -402,7 +416,7 @@ export default function TabletopSession() {
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} />}
             {tab === "dice" && <DicePanel update={update} />}
             {tab === "chat" && <ChatPanel s={s} update={update} />}
-            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet moveMark={moveMark} turnCheck={turnCheck} pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
+            {tab === "sheet" && selCh && (master || mine.has(selCh.id)) && <CharSheet moveMark={moveMark} stabilize={stabilize} downState={downState} turnCheck={turnCheck} pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onCond={onCond} onSave={(patch) => api.put(`/characters/${selCh.id}`, { ...selCh, ...patch }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => toast.error("Save failed"))} token={selTok} ch={selCh} spells={comp.spells} update={update} tokens={s.tokens} onHit={master ? onHit : null} who={master ? "" : me?.name}
               onCast={(spell) => setCast({ spell, tokenId: selTok.id, ch: selCh, slot: "", pin: null })} />}
             {tab === "sheet" && !(selCh && (master || mine.has(selCh.id))) && <MonsterSheet turnCheck={turnCheck} pickTarget={pickTarget} sendHit={master ? null : sendHit} onAct={onAct} acOf={acOf} grid={g} onHit={master ? onHit : null} onCond={onCond} tokens={s.tokens} onArea={(spell) => setCast({ spell, tokenId: selTok.id, ch: null, slot: "", pin: null })} token={selTok} monster={selTok?.kind === "monster" ? comp.monsters.find((m) => m.key === selTok.ref) : null} update={update} />}
             {tab === "audio" && <AudioPanel s={s} update={update} enable={async () => setSound(await enableAudio())} />}
