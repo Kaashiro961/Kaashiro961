@@ -11,6 +11,7 @@ import { roll3d } from "@/lib/dice3d";
 import { addCond, edgeCells, attackRange, attackMode, condMeta, modeNote, rollSave, spellArea, hasMark, markDie, markedBy, hmFree } from "@/lib/cast";
 import { useL } from "@/lib/i18n";
 import { ClassResources } from "@/components/ClassResources";
+import { DeathSaves } from "@/components/DeathSaves";
 
 const clean = (s) => s.replace(/\*\*/g, "");
 const ABK = { strength: "str", dexterity: "dex", constitution: "con", intelligence: "int", wisdom: "wis", charisma: "cha", for: "str", des: "dex", cos: "con", int: "int", sag: "wis", car: "cha" };
@@ -212,8 +213,15 @@ export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHi
   const rollPsi = async (label, spend) => { const r = await roll3d(`1d${psi.die}`); if (!r) return; say(label, r); if (spend) onSave({ extra: { ...ch.extra, psi_used: psiUsed + 1 } }); };
   const known = [...(ch.cantrips || []), ...(ch.spells || [])].map((id) => spells.find((x) => x.id === id)).filter(Boolean).sort((a, b) => a.level - b.level);
   const cell = "rounded-md border bg-background/60 py-1 text-center transition-colors hover:border-amber-500/60";
+  if (token.hp_max > 0 && token.hp <= 0) return (
+    <div className="space-y-4" data-testid="char-sheet-panel">
+      <div><div className="font-display text-lg text-amber-100" data-testid="char-panel-name">{ch.name}</div><div className="mt-1 flex flex-wrap gap-1 text-xs"><span className="chip" data-testid="char-panel-hp">PF 0/{token.hp_max}</span></div></div>
+      <DeathSaves ch={ch} hp={token.hp} save={onSave} say={say} />
+      <p className="text-xs text-muted-foreground" data-testid="char-down-note">{L("Down: no attacks, spells or other actions until you are healed.", "A terra: niente attacchi, incantesimi o altre azioni finché non vieni curato.")}</p>
+    </div>);
   return (
     <div className="space-y-4" data-testid="char-sheet-panel">
+      <DeathSaves ch={ch} hp={token.hp} save={onSave} />
       <div className="flex gap-3">
         <div className="min-w-0"><div className="font-display text-lg text-amber-100" data-testid="char-panel-name">{ch.name}</div><div className="eyebrow">{d.cls ? N(d.cls.n) : ""} · {L("Level", "Livello")} {d.lvl}</div>
           <div className="mt-1 flex flex-wrap gap-1 text-xs"><span className="chip">CA {d.ac}</span><span className="chip" data-testid="char-panel-hp">PF {token.hp}/{token.hp_max}</span>{d.spell && <span className="chip">{L("Spell DC", "CD inc.")} {d.spell.dc}</span>}</div></div>

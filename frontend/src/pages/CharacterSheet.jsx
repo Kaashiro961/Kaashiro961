@@ -22,6 +22,7 @@ import { CLASS } from "@/data/rules";
 import { Psionics } from "@/components/Psionics";
 import { Notebook } from "@/components/Notebook";
 import { ClassResources } from "@/components/ClassResources";
+import { DeathSaves } from "@/components/DeathSaves";
 import { featureDesc } from "@/data/features";
 import { Switch } from "@/components/ui/switch";
 import { useL } from "@/lib/i18n";
@@ -87,6 +88,7 @@ export default function CharacterSheet() {
             <span className="font-mono text-2xl"><span data-testid="sheet-hp">{hp}</span><span className="text-muted-foreground"> / {d.hp}</span></span>
             <Button size="icon" variant="outline" onClick={() => save({ hp_current: Math.min(d.hp, hp + 1) })} data-testid="hp-plus"><Plus className="h-4 w-4" /></Button>
           </div>
+          <div className="mt-3 text-left empty:hidden"><DeathSaves ch={ch} hp={hp} save={save} /></div>
         </div>
         {[[L("Initiative", "Iniziativa"), fmt(d.init), () => roll(L("Initiative", "Iniziativa"), d.init)], [L("Speed", "Velocità"), `${d.speed} m`], [L("Passive Perc.", "Perc. passiva"), d.passive]].map(([l, v, fn]) => (
           <button key={l} onClick={fn} disabled={!fn} className="panel p-4 text-center enabled:hover:border-amber-500/50"><div className="eyebrow">{l}</div><div className="font-mono text-2xl">{v}</div></button>

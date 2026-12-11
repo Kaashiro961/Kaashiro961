@@ -136,7 +136,7 @@ export function WorldGraph() {
   const color = Object.fromEntries(ENTITY_TYPES.map(([k], i) => [k, COLORS[i % COLORS.length]]));
   const R = 260, C = 330;
   const pos = Object.fromEntries(entities.map((e, i) => { const a = (i / Math.max(entities.length, 1)) * Math.PI * 2 - Math.PI / 2; return [e.id, [C + R * Math.cos(a), C + R * Math.sin(a), a]]; }));
-  const edges = entities.flatMap((e) => e.links.filter((l) => pos[l.target_id]).map((l) => ({ a: e.id, b: l.target_id, label: l.label })));
+  const edges = entities.flatMap((e) => e.links.filter((l) => pos[l.target_id]).map((l) => ({ a: e.id, b: l.target_id, label: l.label, secret: !!l.hidden || !!e.hidden || !!entities.find((x) => x.id === l.target_id)?.hidden })));
   const used = ENTITY_TYPES.filter(([k]) => entities.some((e) => e.type === k));
   return (
     <div className="mx-auto max-w-6xl">
@@ -146,12 +146,12 @@ export function WorldGraph() {
           <div className="mb-2 flex flex-wrap gap-2">{used.map(([k, en, it]) => <span key={k} className="chip normal-case"><i className="h-2 w-2 rounded-full" style={{ background: color[k] }} />{L(en, it)}</span>)}<span className="eyebrow ml-auto" data-testid="graph-stats">{entities.length} · {edges.length} {L("links", "legami")}</span></div>
           <svg viewBox="-170 0 1000 660" className="mx-auto w-full max-w-4xl" data-testid="world-graph">
             {edges.map((ed, i) => { const [x1, y1] = pos[ed.a], [x2, y2] = pos[ed.b], on = hover === ed.a || hover === ed.b; return (
-              <g key={i}><line x1={x1} y1={y1} x2={x2} y2={y2} stroke={on ? "#f59e0b" : "#334155"} strokeWidth={on ? 2 : 1} />
+              <g key={i}><line x1={x1} y1={y1} x2={x2} y2={y2} stroke={on ? "#f59e0b" : "#334155"} strokeWidth={on ? 2 : 1} strokeDasharray={ed.secret ? "5 5" : undefined} />
                 {on && ed.label && <text x={(x1 + x2) / 2} y={(y1 + y2) / 2} fill="#fde68a" fontSize="11" textAnchor="middle">{ed.label}</text>}</g>); })}
             {entities.map((e) => { const [x, y, a] = pos[e.id], right = Math.cos(a) >= 0; return (
               <g key={e.id} className="cursor-pointer" onMouseEnter={() => setHover(e.id)} onMouseLeave={() => setHover(null)} onClick={() => nav(`/c/${cid}/world/${e.id}`)} data-testid={`graph-node-${e.id}`}>
-                <circle cx={x} cy={y} r={hover === e.id ? 10 : 7} fill={color[e.type] || "#94a3b8"} stroke="#0b0f15" strokeWidth="2" />
-                <text x={x + (right ? 14 : -14)} y={y + 4} fill={hover === e.id ? "#fde68a" : "#cbd5e1"} fontSize="12" textAnchor={right ? "start" : "end"}>{e.name.slice(0, 22)}</text>
+                <circle cx={x} cy={y} r={hover === e.id ? 10 : 7} fill={color[e.type] || "#94a3b8"} fillOpacity={e.hidden ? 0.35 : 1} stroke={e.hidden ? "#94a3b8" : "#0b0f15"} strokeDasharray={e.hidden ? "3 3" : undefined} strokeWidth="2" />
+                <text x={x + (right ? 14 : -14)} y={y + 4} fill={hover === e.id ? "#fde68a" : "#cbd5e1"} fontSize="12" textAnchor={right ? "start" : "end"}>{e.name.slice(0, 22)}{e.hidden ? " (nascosto)" : ""}</text>
               </g>); })}
           </svg>
         </div>)}

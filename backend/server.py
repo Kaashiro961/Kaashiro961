@@ -575,7 +575,7 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
     gone = (lambda eid: True) if hid is None else (lambda eid: eid in hid)
     for o in outs:
         if name == "entities":
-            o["links"] = [link for link in o["links"] if not gone(link.get("target_id"))]
+            o["links"] = [link for link in o["links"] if not link.get("hidden") and not gone(link.get("target_id"))]
         elif name == "maps":
             o["pins"] = [{**p, "entity_id": "" if gone(p.get("entity_id")) else p.get("entity_id", "")} for p in o["pins"]]
         elif name == "events" and gone(o["entity_id"]):
@@ -647,6 +647,10 @@ def register(name: str, Model: type[Scoped]) -> None:
         gm = ctx["role"] == "master"
         data["owner_id"] = body.owner_id if gm and name == "characters" and body.owner_id in people else old.get("owner_id", "")
         data["hidden"] = body.hidden if gm else old.get("hidden", False)
+        if name == "entities" and not gm:  # a player's edit never drops or creates master-only relationships
+            hid = await hidden_entity_ids(ctx)
+            unseen = [x for x in old.get("links", []) if x.get("hidden") or hid is None or x.get("target_id") in hid]
+            data["links"] = [{k: v for k, v in x.items() if k != "hidden"} for x in data.get("links", [])] + unseen
         update: dict = {"$set": data}
         if name == "sessions":
             inbox = old.get("inbox") or {}

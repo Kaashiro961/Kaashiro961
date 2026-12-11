@@ -5,7 +5,7 @@ import { ArrowLeft, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DangerButton, Modal, VisToggle } from "@/components/common";
-import { EntityForm } from "@/components/world";
+import { EntityForm, TYPE_FIELDS } from "@/components/world";
 import { ENTITY_TYPES } from "@/data/rules";
 import { fileUrl, useCamp, useList, useMutate } from "@/lib/api";
 import { useL } from "@/lib/i18n";
@@ -25,9 +25,10 @@ export default function EntityPage() {
   const byId = Object.fromEntries(list.map((x) => [x.id, x]));
   const typeName = Object.fromEntries(ENTITY_TYPES.map(([k, en, it]) => [k, L(en, it)]));
   const out = e.links.filter((l) => byId[l.target_id]);
-  const back = list.flatMap((x) => x.links.filter((l) => l.target_id === eid).map((l) => ({ from: x, label: l.label })));
+  const back = list.flatMap((x) => x.links.filter((l) => l.target_id === eid).map((l) => ({ from: x, label: l.label, hidden: l.hidden })));
+  const facts = (TYPE_FIELDS[e.type] || []).filter(([en]) => e.fields?.[en]);
   const related = events.filter((ev) => ev.entity_id === eid);
-  const Rel = ({ to, label, arrow }) => <Link to={`/c/${cid}/world/${to.id}`} className="block rounded-md border bg-background/50 px-3 py-2 text-sm hover:border-amber-500/50" data-testid={`relation-${to.id}`}><span className="text-xs text-muted-foreground">{arrow} {label || L("linked", "collegato")}</span><div className="text-amber-200">{to.name}</div></Link>;
+  const Rel = ({ to, label, arrow, secret }) => <Link to={`/c/${cid}/world/${to.id}`} className="block rounded-md border bg-background/50 px-3 py-2 text-sm hover:border-amber-500/50" data-testid={`relation-${to.id}`}><span className="text-xs text-muted-foreground">{arrow} {label || L("linked", "collegato")}{(secret || to.hidden) && <span className="chip ml-2">{L("Hidden", "Nascosto")}</span>}</span><div className="text-amber-200">{to.name}</div></Link>;
 
   return (
     <div className="mx-auto max-w-6xl" data-testid="entity-page">
@@ -52,10 +53,11 @@ export default function EntityPage() {
         </article>
         <aside className="space-y-5">
           {e.image && <a href={fileUrl(e.image)} target="_blank" rel="noreferrer"><img src={fileUrl(e.image)} alt={e.name} data-testid="entity-image" className="panel max-h-[28rem] w-full object-contain" /></a>}
+          {facts.length > 0 && <section className="panel p-4" data-testid="entity-facts"><dl className="space-y-2 text-sm">{facts.map(([en, it]) => <div key={en}><dt className="eyebrow">{L(en, it)}</dt><dd className="break-words text-slate-200">{e.fields[en]}</dd></div>)}</dl></section>}
           <section className="panel p-4"><h3 className="eyebrow mb-3 text-amber-400/90">{L("Relationships", "Relazioni")}</h3>
             <div className="space-y-2" data-testid="entity-relations">
-              {out.map((l, i) => <Rel key={`o${i}`} to={byId[l.target_id]} label={l.label} arrow="→" />)}
-              {back.map((l, i) => <Rel key={`b${i}`} to={l.from} label={l.label} arrow="←" />)}
+              {out.map((l, i) => <Rel key={`o${i}`} to={byId[l.target_id]} label={l.label} secret={l.hidden} arrow="→" />)}
+              {back.map((l, i) => <Rel key={`b${i}`} to={l.from} label={l.label} secret={l.hidden} arrow="←" />)}
               {!out.length && !back.length && <p className="text-sm text-muted-foreground">—</p>}
             </div></section>
           {related.length > 0 && <section className="panel p-4"><h3 className="eyebrow mb-3 text-amber-400/90">{L("Timeline", "Cronologia")}</h3>

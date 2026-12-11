@@ -113,7 +113,7 @@ export function attacksOf(ch, d) {
   const monk = d.parts.find((p) => p.id === "monk")?.level || 0, md = martialDie(monk), best = Math.max(d.mods.str, d.mods.dex);
   const out = (ch.inventory || []).map((i) => WEAPONS.find((w) => w.id === i.name)).filter((w, i, a) => w && a.indexOf(w) === i).map((w) => {
     const monkW = monk && (w.category === "Simple Melee" || (w.category === "Martial Melee" && /Light/.test(w.properties)));
-    const am = w.category.includes("Ranged") ? d.mods.dex : monkW || /Finesse/.test(w.properties) ? best : d.mods.str;
+    const am = (w.category || "").includes("Ranged") ? d.mods.dex : monkW || /Finesse/.test(w.properties) ? best : d.mods.str;
     const dice = w.damage.split(" ")[0], die = dice.match(/^1d(\d+)$/);
     return { id: w.id, n: w.n, props: w.properties, hit: am + d.pb, dmg: `${monkW && die && Number(die[1]) < md ? `1d${md}` : dice}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "" };
   });

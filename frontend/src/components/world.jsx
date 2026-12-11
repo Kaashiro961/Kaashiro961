@@ -33,6 +33,25 @@ export function RichEditor({ value, onChange }) {
   );
 }
 
+// What to fill in for each kind of codex entry.
+export const TYPE_FIELDS = {
+  npc: [["Role / occupation", "Ruolo / occupazione"], ["Species", "Specie"], ["Personality", "Carattere"], ["Where to find them", "Dove si trova"], ["Goal", "Obiettivo"], ["Secret", "Segreto"]],
+  location: [["Kind of place", "Tipo di luogo"], ["Region", "Regione"], ["Dangers", "Pericoli"], ["Points of interest", "Punti d'interesse"]],
+  settlement: [["Population", "Popolazione"], ["Government", "Governo"], ["Region", "Regione"], ["Economy", "Economia"], ["Notable places", "Luoghi notevoli"]],
+  country: [["Capital", "Capitale"], ["Government", "Governo"], ["Ruler", "Sovrano"], ["Allies and enemies", "Alleati e nemici"]],
+  organization: [["Leader", "Capo"], ["Headquarters", "Sede"], ["Purpose", "Scopo"], ["Symbol", "Simbolo"], ["Members", "Membri"]],
+  deity: [["Domains", "Domini"], ["Symbol", "Simbolo"], ["Alignment", "Allineamento"], ["Worshippers", "Fedeli"]],
+  religion: [["Deities", "Divinità"], ["Tenets", "Dogmi"], ["Holy places", "Luoghi sacri"], ["Clergy", "Clero"]],
+  species: [["Appearance", "Aspetto"], ["Lifespan", "Longevità"], ["Homelands", "Terre d'origine"], ["Culture", "Cultura"]],
+  item: [["Kind", "Tipo"], ["Rarity", "Rarità"], ["Properties", "Proprietà"], ["Owner", "Proprietario"], ["Where it is", "Dove si trova"]],
+  event: [["Date", "Data"], ["Place", "Luogo"], ["Who was involved", "Protagonisti"], ["Consequences", "Conseguenze"]],
+  myth: [["Origin", "Origine"], ["What people believe", "Cosa si crede"], ["The truth", "La verità"]],
+  language: [["Spoken by", "Parlata da"], ["Script", "Alfabeto"], ["Common phrases", "Frasi tipiche"]],
+  plot: [["Status", "Stato"], ["Quest giver", "Committente"], ["Reward", "Ricompensa"], ["Next step", "Prossimo passo"], ["Complications", "Complicazioni"]],
+  note: [],
+};
+const TYPE_HINT = { npc: "Chi è, cosa vuole, come parla.", location: "Cosa si vede, si sente, si rischia.", settlement: "Chi ci vive e chi comanda.", country: "Confini, potere e tensioni.", organization: "Cosa vuole e come agisce.", deity: "Cosa incarna e cosa chiede.", religion: "In cosa crede e come si pratica.", species: "Come sono e dove vivono.", item: "Cosa fa e chi lo vuole.", event: "Cosa accadde e cosa cambiò.", myth: "Cosa si racconta e cosa c'è di vero.", language: "Chi la parla e come suona.", plot: "Cosa c'è in gioco e a che punto siamo.", note: "Appunto libero." };
+
 export function EntityForm({ initial, others, onSave, busy }) {
   const { L } = useL();
   const [e, setE] = useState(() => ({ name: "", type: "npc", summary: "", content: "", image: "", tags: [], links: [], fields: {}, ...initial }));
@@ -50,6 +69,10 @@ export function EntityForm({ initial, others, onSave, busy }) {
         <Field label={L("Name", "Nome")}><Input autoFocus maxLength={200} value={e.name} onChange={(ev) => set({ name: ev.target.value })} data-testid="entity-name-input" /></Field>
         <Field label={L("Type", "Tipo")}><select className="sel" value={e.type} onChange={(ev) => set({ type: ev.target.value })} data-testid="entity-type-select">{ENTITY_TYPES.map(([k, en, it]) => <option key={k} value={k}>{L(en, it)}</option>)}</select></Field>
       </div>
+      <p className="-mt-2 text-xs text-muted-foreground" data-testid="entity-type-hint">{TYPE_HINT[e.type]}</p>
+      {(TYPE_FIELDS[e.type] || []).length > 0 && <div className="grid gap-3 rounded-xl border border-amber-400/20 bg-background/40 p-3 sm:grid-cols-2" data-testid="entity-type-fields">
+        {TYPE_FIELDS[e.type].map(([en, it]) => <Field key={en} label={L(en, it)}><Input maxLength={300} value={e.fields?.[en] || ""} onChange={(ev) => set({ fields: { ...e.fields, [en]: ev.target.value } })} data-testid={`entity-field-${en}`} /></Field>)}
+      </div>}
       <Field label={L("Summary", "Sommario")}><Input value={e.summary} onChange={(ev) => set({ summary: ev.target.value })} data-testid="entity-summary-input" /></Field>
       <Field label={L("Tags (comma separated)", "Tag (separati da virgola)")}><Input value={tags} onChange={(ev) => setTags(ev.target.value)} data-testid="entity-tags-input" /></Field>
       <div className="flex items-center gap-4 rounded-xl border border-dashed border-amber-400/40 bg-background/40 p-3" data-testid="entity-image-box">
@@ -71,6 +94,7 @@ export function EntityForm({ initial, others, onSave, busy }) {
           <div key={i} className="flex gap-2">
             <select className="sel" value={l.target_id} onChange={(ev) => setLink(i, { target_id: ev.target.value })} data-testid={`entity-link-target-${i}`}>{others.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
             <Input placeholder={L("e.g. ally of, lives in", "es. alleato di, vive a")} value={l.label} onChange={(ev) => setLink(i, { label: ev.target.value })} data-testid={`entity-link-label-${i}`} />
+            <label className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={L("Players never see this relationship", "I giocatori non vedono mai questa relazione")}><input type="checkbox" className="accent-amber-500" checked={!!l.hidden} onChange={(ev) => setLink(i, { hidden: ev.target.checked })} data-testid={`entity-link-hidden-${i}`} />{L("Master only", "Solo master")}</label>
             <Button type="button" size="icon" variant="ghost" onClick={() => set({ links: e.links.filter((_, j) => j !== i) })}><X className="h-4 w-4" /></Button>
           </div>))}
       </div>

@@ -229,6 +229,8 @@ export default function TabletopSession() {
   const ACT_IT = { action: "l'Azione", bonus: "l'Azione bonus", reaction: "la Reazione" };
   const turnCheck = (tokenId, want) => {
     const a = actsOf(latest.current), on = fighting && tokenId === active, no = (msg) => { toast.error(msg, { id: "turn", description: L("The master can restore it by clicking the chip in the turn bar.", "Il master può ripristinarla cliccando l'etichetta nella barra del turno.") }); return null; };
+    const tk = latest.current.tokens.find((t) => t.id === tokenId);
+    if (tk?.kind === "character" && tk.hp_max > 0 && tk.hp <= 0) { toast.error(L("At 0 HP you can only roll death saves", "A 0 PF puoi solo tirare i tiri salvezza contro morte"), { id: "turn" }); return null; }
     if (want === "attack") return !on || !a.action ? "action" : !a.bonus ? "bonus" : no(L("No Action or Bonus action left this turn", "Non hai più né Azione né Azione bonus in questo turno"));
     return on && a[want] ? no(L(`You already used ${want} this turn`, `Hai già usato ${ACT_IT[want]} in questo turno`)) : want;
   };
