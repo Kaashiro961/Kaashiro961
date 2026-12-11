@@ -366,7 +366,7 @@ export default function TabletopSession() {
   // Rests from the table: the clock moves on and every character on the map rests.
   const rest = (long) => {
     if (!window.confirm(long ? L("Long rest for the whole party (8 hours)?", "Riposo lungo per tutto il gruppo (8 ore)?") : L("Short rest (1 hour)?", "Riposo breve (1 ora)?"))) return;
-    if (long) s.tokens.forEach((t) => { const ch = t.kind === "character" && characters.find((c) => c.id === t.ref); if (ch) api.put(`/characters/${ch.id}`, { ...ch, hp_current: derive(ch).hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, res: {}, death: null } }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => {}); });
+    if (long) s.tokens.forEach((t) => { const ch = t.kind === "character" && characters.find((c) => c.id === t.ref); if (ch) api.put(`/characters/${ch.id}`, { ...ch, hp_current: derive(ch).hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, trait_used: {}, res: {}, death: null } }).then(() => qc.invalidateQueries({ queryKey: ["characters"] }), () => {}); });
     advance(long ? 480 : 60);
     update((p) => ({ chat: [...p.chat, makeMsg("DM", long ? L("Long rest: 8 hours pass, hit points and resources restored.", "Riposo lungo: passano 8 ore, punti ferita e risorse ripristinati.") : L("Short rest: 1 hour passes. Spend hit dice from your sheet.", "Riposo breve: passa 1 ora. Spendete i dadi vita dalla scheda."))].slice(-200) }));
   };

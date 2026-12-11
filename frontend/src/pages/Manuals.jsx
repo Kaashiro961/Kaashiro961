@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 const PRESENTATION = "https://customer-assets-m6fa6gv7.emergentagent.net/job_grimvault-codex--0auhwa69/artifacts/675d5685fdcc7230_Presentazione_Manuale_Investigatore.pdf";
-const PACK = [["Permanent access to every chapter, class and rule of the Investigator's Handbook", "Accesso permanente a tutti i capitoli, classi e regole del Manuale dell'Investigatore"], ["Investigative campaigns and the Clue Board, forever", "Campagne investigative e Lavagna degli Indizi, per sempre"], ["Read the full Handbook inside the app", "Lettura del Manuale completo dentro l'app"]];
+const PACK = [["Download of the full Handbook as PDF", "Download del Manuale completo in PDF"], ["Permanent access to every chapter, class and rule of the Investigator's Handbook", "Accesso permanente a tutti i capitoli, classi e regole del Manuale dell'Investigatore"], ["Investigative campaigns and the Clue Board, forever", "Campagne investigative e Lavagna degli Indizi, per sempre"], ["Read the full Handbook inside the app", "Lettura del Manuale completo dentro l'app"]];
 
 // Read-only handbook: pages arrive one at a time as images, never as a file; watermark, no menu, hidden when the window loses focus.
 function Handbook({ me }) {
@@ -16,19 +16,21 @@ function Handbook({ me }) {
   const [page, setPage] = useState(1);
   const [src, setSrc] = useState("");
   const [away, setAway] = useState(false);
+  const free = !info?.can_download;
   useEffect(() => { let url = "", off = false; setSrc(""); api.blob(`/investigator/handbook/page/${page}`).then((b) => { if (off) return; url = URL.createObjectURL(b); setSrc(url); }, () => toast.error(L("Page not available", "Pagina non disponibile"))); return () => { off = true; if (url) URL.revokeObjectURL(url); }; }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (!free) return undefined;
     const hide = () => setAway(true), show = () => setAway(false), vis = () => setAway(document.hidden);
     const key = (e) => { if (e.key === "PrintScreen" || ((e.ctrlKey || e.metaKey) && ["p", "s"].includes(e.key.toLowerCase()))) { e.preventDefault(); setAway(true); navigator.clipboard?.writeText("").catch(() => {}); setTimeout(() => setAway(false), 1500); } };
     window.addEventListener("blur", hide); window.addEventListener("focus", show); document.addEventListener("visibilitychange", vis); window.addEventListener("keydown", key); window.addEventListener("keyup", key);
     return () => { window.removeEventListener("blur", hide); window.removeEventListener("focus", show); document.removeEventListener("visibilitychange", vis); window.removeEventListener("keydown", key); window.removeEventListener("keyup", key); };
-  }, []);
+  }, [free]);
   const n = info?.pages || 1, mark = me?.email || me?.name || "Grimvault";
   return (
     <div className="space-y-3" data-testid="handbook-reader">
-      <style>{"@media print { [data-testid='handbook-reader'] { display: none !important; } }"}</style>
+      {free && <style>{"@media print { [data-testid='handbook-reader'] { display: none !important; } }"}</style>}
       <div className="flex flex-wrap items-center gap-2 text-sm"><Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)} data-testid="handbook-prev">‹</Button><span data-testid="handbook-page">{L("Page", "Pagina")} {page} / {n}</span><Button size="sm" variant="secondary" disabled={page >= n} onClick={() => setPage(page + 1)} data-testid="handbook-next">›</Button>
-        <span className="text-xs text-muted-foreground">{L("Read-only: the Handbook cannot be downloaded or printed.", "Sola lettura: il Manuale non si può scaricare né stampare.")}</span></div>
+        {info?.can_download ? <Button size="sm" onClick={() => api.blob("/investigator/handbook.pdf").then((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "Investigators-Handbook.pdf"; a.click(); }, () => toast.error(L("Download not available", "Download non disponibile")))} data-testid="handbook-download">{L("Download PDF", "Scarica PDF")}</Button> : <span className="text-xs text-muted-foreground" data-testid="handbook-readonly">{L("During the free trial the Handbook is read-only: subscribe or buy the Lifetime Pack to download it.", "Durante la prova gratuita il Manuale è in sola lettura: abbonati o acquista il Pacchetto a Vita per scaricarlo.")}</span>}</div>
       <div className="relative mx-auto max-w-3xl select-none overflow-hidden rounded-md border bg-slate-900" onContextMenu={(e) => e.preventDefault()} onDragStart={(e) => e.preventDefault()} data-testid="handbook-view">
         {src ? <div role="img" aria-label="page" className="w-full bg-contain bg-top bg-no-repeat" style={{ backgroundImage: `url(${src})`, aspectRatio: "595 / 842", filter: away ? "blur(28px) brightness(0.3)" : "none" }} /> : <div style={{ aspectRatio: "595 / 842" }} className="grid place-items-center text-sm text-muted-foreground">…</div>}
         <div className="pointer-events-none absolute inset-0 flex flex-wrap content-around justify-around overflow-hidden opacity-[0.13]" aria-hidden>{Array.from({ length: 12 }).map((_, i) => <span key={i} className="-rotate-[28deg] whitespace-nowrap px-6 text-sm font-semibold text-black">{mark}</span>)}</div>

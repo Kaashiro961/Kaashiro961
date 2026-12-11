@@ -1,3 +1,4 @@
+import { Traits } from "@/components/Traits";
 import { rulesOf as rulesFor } from "@/data/investigator";
 import { VisToggle } from "@/components/common";
 import { useMemo, useState } from "react";
@@ -93,7 +94,7 @@ export default function CharacterSheet() {
               ].map((x) => ({ ...x, rows: (x.rows || []).slice(0, 80).map((r) => r.map((c) => String(c ?? "").slice(0, 300))), text: String(x.text || "").slice(0, 12000) })) };
             try { const a = document.createElement("a"); a.href = URL.createObjectURL(await pdfApi.postBlob(`/characters/${ch.id}/sheet.pdf`, body)); a.download = `${ch.name || "scheda"}.pdf`; a.click(); } catch (e) { toast.error(e.response?.status === 402 ? L("PDF export is part of the Adventurer and Pro plans.", "L'esportazione in PDF è dei piani Adventurer e Pro.") : L("Could not create the PDF", "Non riesco a creare il PDF")); }
           }}>{L("Download PDF", "Scarica PDF")}</Button>
-          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, res: {} } }); toast.success(L("Long rest: hit points, spell slots and class resources restored", "Riposo lungo: punti ferita, slot e risorse di classe ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
+          <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, trait_used: {}, res: {} } }); toast.success(L("Long rest: hit points, spell slots and class resources restored", "Riposo lungo: punti ferita, slot e risorse di classe ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
           {d.cls && <Button size="sm" variant="secondary" onClick={() => setResting(true)} data-testid="sheet-short-rest"><Coffee className="mr-1 h-4 w-4" />{L("Short rest", "Riposo breve")}</Button>}
           <Button asChild variant="secondary" size="sm" data-testid="sheet-edit"><Link to="edit"><Pencil className="mr-1 h-4 w-4" />{L("Edit", "Modifica")}</Link></Button>
           <DangerButton testid="sheet-delete" onConfirm={() => m.remove.mutateAsync(id).then(() => nav(`/c/${cid}/characters`))}>{L("Delete", "Elimina")}</DangerButton>
@@ -143,10 +144,7 @@ export default function CharacterSheet() {
           <Box title={L("Armor, weapon and tool training", "Competenze in armature, armi e strumenti")}>
             <ul className="space-y-1 text-sm" data-testid="sheet-training">{d.train.map((t, i) => <li key={t.id}>{i > 0 && <b className="text-amber-200">+ {N(CLASS[t.id]?.n || [t.id, t.id])}: </b>}<span className="text-muted-foreground">{t.text}</span></li>)}</ul>
           </Box>
-          {spTrait && (spTrait.desc || spTrait.note) && <Box title={`${L("Species traits", "Tratti di specie")} · ${N(spTrait.n)}`}>
-            <div className="space-y-1 text-sm text-muted-foreground" data-testid="sheet-species-traits">{spTrait.note && <p className="text-slate-200">{spTrait.note}</p>}<p className="whitespace-pre-wrap">{spTrait.desc}</p>
-              <p className="text-xs">{L("Size", "Taglia")} {spTrait.size} · {L("Speed", "Velocità")} {spTrait.speed} m</p></div>
-          </Box>}
+          <Box title={L("Traits and features to use", "Tratti e privilegi da usare")}><Traits ch={ch} d={d} save={canEdit ? save : null} /></Box>
           <Box title={L("Class features", "Privilegi di classe")}>
             <ul className="space-y-1 text-sm" data-testid="sheet-features">{d.features.map((f, i) => { const desc = featureDesc(f.cls, f.key) || f.text, name = f.name === "Subclass" && ch.subclass ? ch.subclass : f.name; return (
               <li key={i} data-testid={`feature-${i}`}>{desc ? <details className="group"><summary className="flex cursor-pointer list-none justify-between gap-2 hover:text-amber-200"><span>{name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></summary><p className="mt-1 border-l border-amber-500/40 pl-2 text-xs leading-relaxed text-muted-foreground">{desc}</p></details>

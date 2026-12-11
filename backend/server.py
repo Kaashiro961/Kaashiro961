@@ -1761,7 +1761,19 @@ async def handbook_info(user: User):
     if not user["inv"]:
         raise HTTPException(402, "plan_investigator")
     await asyncio.to_thread(handbook_page, 1)
-    return {"pages": handbook_pages["count"]}
+    return {"pages": handbook_pages["count"], "can_download": handbook_download(user)}
+
+
+def handbook_download(user: dict) -> bool:
+    """Pack owners and paying subscribers download the file; the free trial only reads it."""
+    return user["inv_pack"] or (user["tier"] != "free" and not user["trial"])
+
+
+@api.get("/investigator/handbook.pdf")
+async def handbook_file(user: User):
+    if not handbook_download(user):
+        raise HTTPException(402, "plan_investigator")
+    return Response(content=await asyncio.to_thread(HANDBOOK.read_bytes), media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="Investigators-Handbook.pdf"', "Cache-Control": "no-store, private"})
 
 
 @api.get("/investigator/handbook/page/{n}")

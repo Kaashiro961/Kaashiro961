@@ -12,6 +12,7 @@ import { addCond, edgeCells, attackRange, attackMode, condMeta, modeNote, rollSa
 import { useL } from "@/lib/i18n";
 import { ClassResources } from "@/components/ClassResources";
 import { DeathSaves } from "@/components/DeathSaves";
+import { Traits } from "@/components/Traits";
 
 const clean = (s) => s.replace(/\*\*/g, "");
 const ABK = { strength: "str", dexterity: "dex", constitution: "con", intelligence: "int", wisdom: "wis", charisma: "cha", for: "str", des: "dex", cos: "con", int: "int", sag: "wis", car: "cha" };
@@ -246,6 +247,7 @@ export function CharSheet({ token, ch, spells, update, tokens = [], onCast, onHi
           : <p className="text-muted-foreground">{L("Cast it from the spell list (bonus action), then click the creature on the map.", "Lancialo dagli incantesimi (azione bonus), poi clicca la creatura sulla mappa.")}</p>}
       </div>}
       <ClassResources ch={ch} d={d} save={onSave} compact />
+      <details open><summary className="eyebrow cursor-pointer" data-testid="char-traits-toggle">{L("Traits and features", "Tratti e privilegi")}</summary><div className="mt-2"><Traits compact ch={ch} d={d} save={onSave} say={say} announce={(text) => update((p) => ({ chat: [...p.chat, makeMsg(who || token.name, `${token.name} ${text}`)].slice(-200) }))} /></div></details>
       <div><div className="eyebrow mb-1">{L("Checks", "Prove")}</div><div className="grid grid-cols-6 gap-1">{ABILITIES.map(([k, en, itn]) => <button key={k} className={cell} data-testid={`char-ability-${k}`} onClick={() => d20(L(en, itn), d.mods[k])}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(d.mods[k])}</div></button>)}</div></div>
       <div><div className="eyebrow mb-1">{L("Saving throws", "Tiri salvezza")}</div><div className="grid grid-cols-6 gap-1">{d.saves.map((sv) => { const [, en, itn] = ABILITIES.find((a) => a[0] === sv.k); return <button key={sv.k} className={`${cell} ${sv.prof ? "border-amber-500/40" : ""}`} data-testid={`char-save-${sv.k}`} onClick={() => d20(`${L("Save", "TS")} ${L(en, itn)}`, sv.bonus)}><div className="eyebrow">{L(en, itn).slice(0, 3)}</div><div className="font-mono text-sm text-amber-300">{fmt(sv.bonus)}</div></button>; })}</div></div>
       <details open><summary className="eyebrow cursor-pointer" data-testid="char-skills-toggle">{L("Skills", "Abilità")}</summary>
