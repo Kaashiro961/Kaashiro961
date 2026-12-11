@@ -1,0 +1,33 @@
+{
+  "summary": "Iteration 12 Grimvault — Clue board gating + homebrew 'manual' kind + playable hb classes/species/spells + level-up swap & spell-description. BACKEND: pytest 112/112 PASS (100 prior + 12 new in test_iteration12.py: create+edit+GET round-trip for every homebrew kind monster/magic_item/equipment/spell/class/species/rule; new 'manual' kind accepted; DELETE /campaigns/{cid}/homebrew/manual/{mid} soft-deletes manual AND cascades children where data.manual==mid (verified removed=2); DELETE on non-manual id does not purge; character with cls='hb_<id>' round-trips and still loads after the hb class is deleted; import status endpoint shape). FRONTEND (zz_master Clerk ticket, dnd2024 + investigator campaigns): (1) Sidebar gating confirmed — nav-board absent in dnd2024 (count=0) and present in investigator (count=1); (2) /homebrew page: hb-manuals section renders, edited every kind via hb-edit-<id> + hb-save → name persists to card (OK for monster, magic_item, equipment, spell, class, species, rule); (3) hb-manual-filter-<id> and hb-manual-delete-<id> work — after delete, both manual card and its spell/class children vanish from the list (cascade verified via backend test too); (4) Character creator (/characters/new): species-group-Homebrew button shows, homebrew species 'ZZ Starborn' selectable, homebrew class 'ZZ Lamebringer' selectable in step-1, preview panel shows d10 class and 11 HP from the hb hit die, homebrew spells 'ZZ Spark' (cantrip) and 'ZZ Ignisray' (lv1) appear in the spells step; (5) Sheet of hb-class character opens without crash, shows class training and 2/2 level-1 slots (full caster per data); (6) LevelUp dialog (sheet-levelup) opens → levelup-hp-avg + levelup-hp-roll (Tira il dado d10) both visible, levelup-features shows 'Nessun nuovo privilegio' row, levelup-spell-room shows 'trucchetti 1/2 · incantesimi 0/4', clicking a spell chip reveals levelup-spell-desc with name+school+lv+casting-time+range+description, levelup-swap select lists 2 known spells; selecting the ZZ Spark cantrip in the swap increments the cantrip room by 1 ('0/3' from '1/2') as expected. Backend test for character + hb class deletion also confirms the sheet survives when the class doc is deleted (no 500). CLEANUP: deleted both seeded ZZ Iter12 5E + ZZ Iter12 Inv campaigns and the pytest ZZ Iter12 Manual campaign.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration12.py",
+    "/app/test_reports/pytest/iter12.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Homebrew.jsx L141 'newButtons' lists ALL kinds including the 'manual' KIND? No — KINDS does NOT include 'manual' (correct), so hb-new-manual button is NOT rendered — users can only create manuals via ManualImport (correct).",
+    "privatePack.js L37-40 builds hb classes with id=`hb_${h.id}`, but compendium.js L70 uses id=`hbc-${h.id}` for the compendium view. The two are intentional (one for CLASS lookup, one for compendium) but worth a comment to avoid future confusion. Characters save ch.cls='hb_<id>' which matches charcalc.js lookup via CLASS[ch.cls].",
+    "compendium.js L63 `spells: [...merge(...), ...]` then `.map(x => PSION_SPELLS.has(x.id)... )` always returns a NEW array even for non-psion spells, which breaks referential equality in downstream memos. Minor, non-functional.",
+    "SheetExtras.jsx L68 `toggle` sets `seen` to the clicked spell even when the chip is already in picks (click-to-deselect still shows the desc). Harmless, but consider only setting `seen` on first add.",
+    "server.py L1448 delete_manual uses `update_many` across homebrew where data.manual==mid but does NOT touch `imports` collection. If a user re-imports with same filename it will succeed; fine. But no response 404 when mid isn't actually a manual (returns ok with removed=0). Acceptable.",
+    "server.py L1427 `ai_spend(account, -1)` refunds ONLY when nothing was added. That means a partial failure keeps the credit charged; documented in the import error branch. Acceptable per spec.",
+    "charcalc.js L82 uses global CLASS[c.id].hd for multiclass hp — if a user deletes the hb_ class while the character multiclasses it, CLASS[c.id] becomes undefined and would throw. Covered by rulesOf re-build but worth defensive coding (not exercised in UI). Minor."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration12.py"
+  ],
+  "success_rate": {"backend": "100% (112/112 pytest incl. 12 new iter12)", "frontend": "All 6 user-reported requirements verified end-to-end: sidebar gating, homebrew edit for every kind, hb-manuals section + cascade delete, playable hb class/species in creator, playable hb spells in creator, level-up swap + spell description + hit-die roll"},
+  "test_credentials": "Clerk dev ticket via python3 /app/backend/tests/clerk_ticket.py zz_master+clerk_test@example.com",
+  "seed_data_creation": "Created ZZ Iter12 5E campaign (cid 6b1bc6ccb320f8b337712147) with 9 hb entries, ZZ Iter12 Inv campaign (cid 6b1bc6ccb320f8b337712148), and ZZ Iter12 Hero2 character — all deleted at end.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend /api/homebrew/{hid} is where PUT/DELETE/GET live (NOT /api/campaigns/{cid}/homebrew/{hid}); POST and GET list are campaign-scoped at /api/campaigns/{cid}/homebrew. The homebrew 'manual' kind is accepted by the Pydantic model and listed in GET; cascade-deletion is via DELETE /api/campaigns/{cid}/homebrew/manual/{mid}. Homebrew class ids on characters are 'hb_<id>' (CLASS lookup) while compendium uses 'hbc-<id>'. The real PDF manual AI import was NOT exercised (1 real credit) — only the status endpoint shape. Sheet level-up dialog opens with data-testid='sheet-levelup'.",
+  "rca of the issue": "The user-reported 'homebrew non funziona' was previously (iter11) a delete-trash bug on /homebrew-personale; this iteration verifies the companion fix in /c/<cid>/homebrew: every kind is editable, the new 'manual' import path groups entries under data.manual=mid and purges them together, and hb classes/species/spells feed CharacterCreator and LevelUp so that imported-manual content is actually playable."
+}

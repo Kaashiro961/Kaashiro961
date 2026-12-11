@@ -217,3 +217,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Inventario: schede Equipaggiamento / Oggetti magici / Lo descrivo io (oggetto libero con descrizione). Verificato a schermo.
 - Pagina Homebrew: pulsanti che vanno a capo (fix layout).
 - Salita di livello: scelta di trucchetti/incantesimi nuovi nella finestra (entro i limiti) e tiro 3D del dado vita (verificato a schermo, conferma non cliccata).
+
+## Dic 2026 — Manuali giocabili, bacheca solo Investigatore, salita di livello (iteration_12: backend 112/112, frontend OK)
+- Homebrew kind `manual`: l'import PDF crea il manuale e marca i contenuti con `data.manual`; `DELETE /api/campaigns/{cid}/homebrew/manual/{mid}` elimina a cascata. Import IA reale NON rieseguito in questo giro (testato con dati creati a mano).
+- `applyHomebrew` (lib/privatePack.js): classi (`hb_<id>`) e specie homebrew giocabili; incantesimi homebrew disponibili a ogni incantatore (`spellFits`). Le classi homebrew non hanno privilegi automatici per livello né sottoclassi.
+- Bacheca indizi (nav + pulsante VTT) solo con ruleset `investigator`.
+- LevelUp: descrizione dell'incantesimo al tocco, scambio di un incantesimo noto.
