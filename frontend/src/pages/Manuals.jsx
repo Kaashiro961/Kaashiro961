@@ -34,6 +34,8 @@ function Handbook({ me }) {
       <div className="relative mx-auto max-w-3xl select-none overflow-hidden rounded-md border bg-slate-900" onContextMenu={(e) => e.preventDefault()} onDragStart={(e) => e.preventDefault()} data-testid="handbook-view">
         {src ? <div role="img" aria-label="page" className="w-full bg-contain bg-top bg-no-repeat" style={{ backgroundImage: `url(${src})`, aspectRatio: "595 / 842", filter: away ? "blur(28px) brightness(0.3)" : "none" }} /> : <div style={{ aspectRatio: "595 / 842" }} className="grid place-items-center text-sm text-muted-foreground">…</div>}
         <div className="pointer-events-none absolute inset-0 flex flex-wrap content-around justify-around overflow-hidden opacity-[0.13]" aria-hidden>{Array.from({ length: 12 }).map((_, i) => <span key={i} className="-rotate-[28deg] whitespace-nowrap px-6 text-sm font-semibold text-black">{mark}</span>)}</div>
+        <button type="button" aria-label="previous page" disabled={page <= 1} onClick={() => setPage(page - 1)} className="absolute inset-y-0 left-0 w-1/2 cursor-w-resize disabled:cursor-default" data-testid="handbook-click-prev" />
+        <button type="button" aria-label="next page" disabled={page >= n} onClick={() => setPage(page + 1)} className="absolute inset-y-0 right-0 w-1/2 cursor-e-resize disabled:cursor-default" data-testid="handbook-click-next" />
         {away && <div className="absolute inset-0 grid place-items-center bg-black/80 p-6 text-center text-sm text-amber-100" data-testid="handbook-away">{L("Reading paused: come back to this window to continue.", "Lettura in pausa: torna su questa finestra per continuare.")}</div>}
       </div>
     </div>

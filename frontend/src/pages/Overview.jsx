@@ -24,7 +24,7 @@ async function exportBackup(cid, kind) {
   win.document.close(); setTimeout(() => win.print(), 800);
 }
 import { Link, useParams } from "react-router-dom";
-import { BookOpen, Dices, History, Library, MapPin, Sparkles, Users } from "lucide-react";
+import { BookOpen, Dices, History, Library, MapPin, Sparkles, Users, Network, Waypoints } from "lucide-react";
 import { PageHead } from "@/components/common";
 import { useQueryClient } from "@tanstack/react-query";
 import { Copy, RefreshCw, X } from "lucide-react";
@@ -87,9 +87,11 @@ export default function Overview() {
     ["world", BookOpen, L("World codex", "Codex del mondo"), counts.entities, L("People, places, gods and legends, all linked.", "Persone, luoghi, divinità e leggende, tutti collegati.")],
     ["maps", MapPin, L("Maps", "Mappe"), counts.maps, L("Upload a map and pin your world onto it.", "Carica una mappa e appunta sopra il tuo mondo.")],
     ["timeline", History, L("Timeline", "Cronologia"), counts.events, L("Ages, wars and the events of your story.", "Ere, guerre e gli eventi della tua storia.")],
-    ["homebrew", Sparkles, "Homebrew", counts.homebrew, L("Create your own monsters, magic items and gear.", "Crea mostri, oggetti magici ed equipaggiamento tuoi.")],
+    ["graph", Network, L("Relationships", "Relazioni"), null, L("Who is tied to whom: the web of your world.", "Chi è legato a chi: la rete del tuo mondo.")],
+    ["board", Waypoints, L("Clue board", "Bacheca indizi"), null, L("Clues, suspects and places joined by threads.", "Indizi, sospettati e luoghi collegati dai fili.")],
     ["compendium", Library, L("Compendium", "Compendio"), null, L("Spells, monsters, items, feats and conditions.", "Incantesimi, mostri, oggetti, talenti e condizioni.")],
-  ].filter(([to]) => can(to === "characters" ? "x" : to) || ["characters", "compendium"].includes(to));
+    ["homebrew", Sparkles, "Homebrew", counts.homebrew, L("Create your own monsters, magic items and gear.", "Crea mostri, oggetti magici ed equipaggiamento tuoi.")],
+  ].filter(([to]) => to !== "board" || camp?.ruleset === "investigator").filter(([to]) => can(to === "characters" ? "x" : to === "graph" ? "world" : to) || ["characters", "compendium", "board"].includes(to));
   return (
     <div className="mx-auto max-w-6xl">
       {camp?.image && <img src={fileUrl(camp.image)} alt="" data-testid="overview-cover" className="mb-8 h-44 w-full rounded-2xl border object-cover sm:h-56" />}
