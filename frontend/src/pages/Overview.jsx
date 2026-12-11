@@ -64,7 +64,7 @@ function SharePanel({ camp }) {
         <h2 className="text-xl">{L("Players", "Giocatori")} <span className="count">{camp.members.length}</span></h2>
         {!camp.members.length && <p className="text-sm text-muted-foreground">{L("Nobody has joined yet.", "Ancora nessuno si è unito.")}</p>}
         <ul className="space-y-1" data-testid="member-list">{camp.members.map((m) => (
-          <li key={m.user_id} className="flex items-center justify-between rounded-lg border bg-background/40 px-3 py-1.5 text-sm"><span>{m.name}<span className="ml-2 text-xs text-muted-foreground">{m.email}</span></span>
+          <li key={m.user_id} className="flex items-center justify-between rounded-lg border bg-background/40 px-3 py-1.5 text-sm"><span>{m.name}</span>
             <button aria-label="remove" data-testid={`member-remove-${m.user_id}`} onClick={() => api.del(`/campaigns/${camp.id}/members/${m.user_id}`).then(refresh)}><X className="h-4 w-4 text-muted-foreground hover:text-red-400" /></button></li>))}</ul>
       </div>
     </section>

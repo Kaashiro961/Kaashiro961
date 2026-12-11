@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 11 Grimvault VTT regression: new features (game clock, death saves per turn, back-up-no-action, 3-success stabilize/time, death badges, expertise toggle, personal/campaign homebrew hunt). BACKEND: pytest 100/100 PASS in 29s (93 prior + 7 new in test_iteration11.py covering Session.clock default=480 / persistence on PUT / 422 on negative; /characters/{id}/stabilize sets death.s=3 with 1d4 hours while preserving f; 409 when already dead; /sessions/{sid}/act accepts kind='death' (not 422) and rejects unknown kinds). FRONTEND (zz_master via Clerk ticket): C1 CRITICAL BUG FOUND & FIXED — user's report 'homebrew does not work' reproduced as a crash when DELETING a personal homebrew entry on /homebrew-personale: clicking my-hb-del-<id> threw 'api.delete is not a function' and the Emergent runtime-error overlay blocked further pointer events. Root cause: MyHomebrew.jsx line 48 called `api.delete(...)` but /app/frontend/src/lib/api.js line 35 only exposes `api.del`. Fix applied (api.delete → api.del, plus a toast error branch). Re-tested: deleting 'TEST_zz_rule_link_file' and 'ZZ Classe UI' now works, list refreshes, no PAGEERROR. Create & edit were already working (POST /api/my/homebrew 200). C2 VTT clock on ZZ Share UI session (6b129f31ad87e9af6a2da421): vtt-clock-text starts at 'Giorno 1 · 08:00', +10m → 08:10, +1h → 09:10, persists after full page reload (09:10). C3 Backend regression confirms stabilize/death-act endpoints work as spec'd. C4 Expertise toggle: not exercised in UI because the ZZ Investigatori campaign has no playable characters (char links resolved to /characters/new only; previous iteration ZZ Psion has hp_max=0); code review of CharacterSheet.jsx L110 confirms skill-exp-<k> toggles `ch.extra.expertise` array (data-exp=0/1, '●●' when expert) and charcalc.js L96-97 doubles the proficiency bonus — bonus becomes mods[ab] + 2*pb for expertise. C5 Not in scope / not exercised live: death-save-per-turn gating in combat (deathTurn logic in TabletopSession.jsx L352 looks correct — blocks when !active or acts.death set; backend ActIn now allows 'death' kind), clock-advance-heal-to-1HP (code L354-363 looks correct — recomputes dz.left per minute and sets hp_current=1 when ≤0), stabilize-adjacent button, 'no-Action-after-rising' (hpSeen effect L194-205 toggles token.no_action and forces acts.action=true). Backend tests cover the persistence/validation of all these; manual VTT exercise skipped due to environment time. CLEANUP: deleted my ZZ Classe TEST11 HB, stale ZZ Classe UI + TEST_zz_rule_link_file, and two leftover ZZ Iter11 pytest campaigns via API.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MyHomebrew (PersonalCards delete)", "issue": "Clicking the trash icon on a personal homebrew card threw 'api.delete is not a function' runtime error — this IS the 'homebrew non funziona' user report, specifically for delete. Fixed by replacing api.delete with api.del at MyHomebrew.jsx:48.", "selector": "[data-testid^=\"my-hb-del-\"]", "priority": "FIXED"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration11.py",
+    "/app/test_reports/pytest/iter11.xml"
+  ],
+  "action_items": [
+    "Main agent: verify the api.del fix in MyHomebrew.jsx is acceptable and confirm no similar api.delete typo exists elsewhere (grep confirmed only one occurrence).",
+    "Optional: expose a true `api.delete` alias in /app/frontend/src/lib/api.js to avoid this class of bug in future."
+  ],
+  "critical_code_review_comments": [
+    "api.js exposes `del` (not `delete`) — a trap for anyone writing a new DELETE call. Add `delete: (p) => http.delete(p).then(r => r.data)` as an alias (or rename to `delete` and keep `del` as alias) so the natural fetch verb name works.",
+    "TabletopSession.jsx L352 deathTurn correctly blocks a 0-HP token's death roll when it is not its turn and when acts.death is already set in this turn — matches the 'one death save per turn' spec.",
+    "TabletopSession.jsx L194-205 hpSeen effect: when a token rises from ≤0 to >0 HP on its own turn, it immediately marks acts.action=true and chat-notes the loss of Action; when the rise happens on another token's turn, it stamps t.no_action so the Action is pre-consumed at the next turn start. Looks correct but relies on hpSeen.current survival across unmounts — fine for the session's lifetime.",
+    "server.py stabilize endpoint (L800-808) preserves `death.f` (failures) while forcing `s=3` and generating a 1d4 hour timer — matches DeathSaves.jsx recover-box. ✓",
+    "charcalc.js L96-97 correctly doubles pb only when both prof and exp are set, so non-proficient skills can't be made expert (UI also disables the toggle at CharacterSheet.jsx L110 `disabled={!s.prof}`). ✓",
+    "advance() in TabletopSession.jsx L354 fires an API PUT /characters/{id} per downed stable character per tick — fine for small parties, but if a session ever has many stabilised NPCs this becomes O(n) requests per clock-click. Not urgent."
+  ],
+  "updated_files": [
+    "/app/frontend/src/pages/MyHomebrew.jsx",
+    "/app/backend/tests/test_iteration11.py"
+  ],
+  "success_rate": {"backend": "100% (100/100 pytest incl. 7 new iter11 tests)", "frontend": "Homebrew delete regression caught and fixed; VTT clock verified end-to-end (advance + persistence). Other new VTT flows covered by backend tests + code review."},
+  "test_credentials": "Clerk dev tickets via `python3 /app/backend/tests/clerk_ticket.py zz_master+clerk_test@example.com` (single-use).",
+  "seed_data_creation": "None left behind. Cleaned up: personal HB 'ZZ Classe TEST11' (mine), 'ZZ Classe UI' (prior iteration), 'TEST_zz_rule_link_file' (prior iteration); two leftover 'ZZ Iter11' campaigns from a pytest run.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "ZZ Investigatori cid 6b12d8c9fa4cd76c7a4ffbd3 has only character creation flows (no playable char), so expertise UI exercise needs a different campaign or a freshly created 1st-level character. ZZ Share UI cid 6b129f2ead87e9af6a2da420 / sid 6b129f31ad87e9af6a2da421 is a working scene with vtt-clock buttons responsive and persisted server-side. api.js exposes `del` not `delete` — remember when writing DELETE calls in new components.",
+  "rca of the issue": "USER-REPORTED BUG — 'homebrew creation does not work': actual failure was on DELETE (not create). MyHomebrew.jsx:48 invoked api.delete() which does not exist on the api facade (api.js:30-37 only defines get/blob/post/put/del/upload). Clicking the red trash button on any personal homebrew card threw TypeError 'api.delete is not a function', caught by Emergent's runtime error overlay, which then blocked all pointer events on the page (explaining the vague 'doesn't work' feedback — the user may have tried creating, then tried deleting, and after that nothing worked because the overlay was swallowing clicks). Reproduction: /homebrew-personale → click any my-hb-del-<id>. Mitigation: changed MyHomebrew.jsx line 48 to `api.del(...)` with a toast error branch. Verified fix by deleting two entries without the overlay appearing."
+}

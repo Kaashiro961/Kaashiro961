@@ -202,3 +202,10 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - VttCanvas `downOf`: croce rossa a terra, teschio se morto.
 - Codex `fields.MasterNotes` (tolto ai giocatori lato server come `Secret`).
 - Abilità raggruppate per caratteristica nella scheda e nel pannello del tavolo (aperte di default).
+
+## Dic 2026 — Tiro morte per turno, rialzato senza Azione, orologio di gioco, maestria, file 100 MB, email+password e nickname
+- iteration_11: backend 100/100; fix `api.delete`→`api.del` in MyHomebrew (eliminazione rotta). Orologio verificato a schermo; gli altri flussi VTT solo da codice/backend.
+- `Session.clock` (minuti), `acts.death`, `token.no_action`, `extra.expertise`.
+- `POST /api/files/chunk`: pezzi da 5 MB, max 100 MB (PDF/immagini), record `files.parts`, download in streaming. Usato dall'allegato dell'Homebrew Personale.
+- Clerk: `sign_in` = email + google. `PUT /api/me/nickname` (unico, 3-24); `me.name` = nickname; email dei membri non più inviata al master.
+- Accesso con username NON disponibile nel sign-in gestito: si entra con email+password o Google.

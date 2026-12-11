@@ -1,3 +1,6 @@
+from fastapi.responses import StreamingResponse
+import re
+from fastapi import Form
 import asyncio
 import logging
 import os
@@ -218,7 +221,7 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
             await db.campaigns.update_many({"owner_id": {"$in": [None, ""]}}, {"$set": {"owner_id": uid, "owner_email": email}})
     forever = doc.get("email", "").lower() in owner_emails()
     until = doc.get("pro_until") or 0
-    return {"user_id": uid, "email": doc.get("email", ""), "name": doc.get("name", ""), "pro": forever or until > time.time(), "pro_forever": forever,
+    return {"user_id": uid, "email": doc.get("email", ""), "name": doc.get("nickname") or doc.get("name", ""), "nickname": doc.get("nickname", ""), "pro": forever or until > time.time(), "pro_forever": forever,
             "pro_until": until, "pro_cancelled": bool(doc.get("pro_cancelled")),
             "has_subscription": bool(doc.get("stripe_subscription_id")),
             "trial": not forever and doc.get("pro_plan") == "trial" and until > time.time(), "trial_used": bool(doc.get("trial_started"))}
@@ -269,7 +272,7 @@ def visible(name: str, ctx: dict) -> dict | None:
 
 def campaign_out(camp: dict, ctx: dict) -> dict:
     gm = ctx["role"] == "master"
-    members = [{"user_id": m["user_id"], "name": m.get("name", ""), **({"email": m.get("email", "")} if gm else {})} for m in camp.get("members", [])]
+    members = [{"user_id": m["user_id"], "name": m.get("name", "")} for m in camp.get("members", [])]
     out = {"id": str(camp["_id"]), "name": camp["name"], "description": camp.get("description", ""), "setting": camp.get("setting", ""), "image": camp.get("image", ""),
            "created_at": camp.get("created_at", ""), "role": ctx["role"], "player_sections": ctx["sections"] if not gm else camp.get("player_sections", ["characters", "tabletop"]),
            "owner_id": camp.get("owner_id", ""), "owner_name": camp.get("owner_name", ""), "members": members, "ruleset": camp.get("ruleset", "dnd2024")}
@@ -291,6 +294,25 @@ async def root():
 @api.get("/me")
 async def me(user: User):
     return user
+
+
+class NicknameIn(BaseModel):
+    nickname: str = Field(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9À-ÿ_\-\. ]+$")
+
+
+@api.put("/me/nickname")
+async def set_nickname(body: NicknameIn, user: User):
+    """The public name of the account: shown to the table instead of the email."""
+    nick = " ".join(body.nickname.split())
+    if len(nick) < 3:
+        raise HTTPException(422, "Nickname troppo corto")
+    if await db.users.find_one({"nick_key": nick.lower(), "env": ENV, "user_id": {"$ne": user["user_id"]}}):
+        raise HTTPException(409, "Nickname già in uso")
+    uid = user["user_id"]
+    await db.users.update_one({"user_id": uid}, {"$set": {"nickname": nick, "nick_key": nick.lower()}})
+    await db.campaigns.update_many({"owner_id": uid}, {"$set": {"owner_name": nick}})
+    await db.campaigns.update_many({"members.user_id": uid}, {"$set": {"members.$.name": nick}})
+    return {**user, "name": nick, "nickname": nick}
 
 
 @api.get("/campaigns")
@@ -918,7 +940,8 @@ STORAGE_URL = STORAGE_BASE.rstrip("/") + "/objstore/api/v1/storage"
 APP_NAME = "grimvault"
 MAX_UPLOAD = 25 * 1024 * 1024
 storage_key = None
-UPLOADS_PER_DAY, UPLOAD_BYTES_PER_DAY = 100, 300 * 1024 * 1024
+UPLOADS_PER_DAY, UPLOAD_BYTES_PER_DAY = 100, 600 * 1024 * 1024
+BIG_UPLOAD, CHUNK = 100 * 1024 * 1024, 5 * 1024 * 1024
 
 
 def image_type(data: bytes) -> str:
@@ -1327,11 +1350,59 @@ async def upload_file(user: User, file: UploadFile = File(...)):
     return {"id": fid, "url": f"/api/files/{fid}?k={key}", "name": name, "content_type": ctype}
 
 
+@api.post("/files/chunk")
+async def upload_chunk(user: User, upload_id: str = Form(pattern=r"^[a-f0-9]{32}$"), index: int = Form(ge=0, le=40), total: int = Form(ge=1, le=40), size: int = Form(ge=1),
+                       name: str = Form(default="file", max_length=200), ctype: str = Form(default=""), file: UploadFile = File(...)):
+    """Large attachments (PDF or image, up to 100 MB) arrive in 5 MB pieces, each stored as its own object."""
+    if size > BIG_UPLOAD:
+        raise HTTPException(413, "File troppo grande (massimo 100 MB)")
+    if ctype not in ("application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif") or total != -(-size // CHUNK) or index >= total:
+        raise HTTPException(415, "Sono ammessi solo PDF o immagini")
+    data = await file.read()
+    if len(data) > CHUNK or (index < total - 1 and len(data) != CHUNK):
+        raise HTTPException(400, "Pezzo non valido")
+    uid = user["user_id"]
+    if index == 0:
+        if (ctype == "application/pdf" and data[:5] != b"%PDF-") or (ctype.startswith("image/") and image_type(data) != ctype):
+            raise HTTPException(415, "Il file non corrisponde al tipo dichiarato")
+        since = datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat()
+        today = await db.files.aggregate([{"$match": {"owner_id": uid, "created_at": {"$gt": since}}}, {"$group": {"_id": None, "n": {"$sum": 1}, "bytes": {"$sum": "$size"}}}]).to_list(1)
+        if today and (today[0]["n"] >= UPLOADS_PER_DAY or today[0]["bytes"] + size > UPLOAD_BYTES_PER_DAY):
+            raise HTTPException(429, "Limite giornaliero di caricamenti raggiunto: riprova domani")
+        await db.uploads.update_one({"_id": upload_id}, {"$set": {"owner_id": uid, "size": size, "total": total, "ctype": ctype, "parts": {}, "ts": time.time()}}, upsert=True)
+    up = await db.uploads.find_one({"_id": upload_id, "owner_id": uid})
+    if not up or up["total"] != total or up["size"] != size or len(up["parts"]) != index:
+        raise HTTPException(409, "Caricamento non valido: riprova")
+    try:
+        stored = await asyncio.to_thread(put_object, f"{APP_NAME}/uploads/{upload_id}.part{index:02d}", data, "application/octet-stream")
+    except Exception as exc:
+        logger.error("chunk upload failed: %s", exc)
+        raise HTTPException(502, "Storage unavailable")
+    parts = {**up["parts"], str(index): {"path": stored["path"], "n": len(data)}}
+    if index < total - 1:
+        await db.uploads.update_one({"_id": upload_id}, {"$set": {"parts": parts}})
+        return {"done": False}
+    if sum(p["n"] for p in parts.values()) != size:
+        raise HTTPException(400, "Dimensione non corrispondente")
+    key = secrets.token_urlsafe(18)
+    res = await db.files.insert_one({"key": key, "owner_id": uid, "storage_path": parts["0"]["path"], "parts": [parts[str(i)]["path"] for i in range(total)], "original_filename": name, "content_type": up["ctype"], "size": size, "is_deleted": False, "created_at": now_iso()})
+    await db.uploads.delete_one({"_id": upload_id})
+    fid = str(res.inserted_id)
+    return {"done": True, "id": fid, "url": f"/api/files/{fid}?k={key}", "name": name, "content_type": up["ctype"]}
+
+
 @api.get("/files/{fid}")
 async def download_file(fid: str, k: str = ""):
     record = await db.files.find_one({"_id": oid(fid), "is_deleted": False})
     if not record or (record.get("key") and not secrets.compare_digest(record["key"], k)):
         raise HTTPException(404, "File not found")
+    if record.get("parts"):
+        async def pieces():
+            for p in record["parts"]:
+                yield await asyncio.to_thread(get_object, p)
+        inline = record["content_type"] in ("image/png", "image/jpeg", "image/gif", "image/webp")
+        fname = re.sub(r"[^A-Za-z0-9._-]", "_", record.get("original_filename") or "file")[:80]
+        return StreamingResponse(pieces(), media_type=record["content_type"] if inline else "application/octet-stream", headers={"Content-Length": str(record["size"]), "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", **({} if inline else {"Content-Disposition": f'attachment; filename="{fname}"'})})
     try:
         data = await asyncio.to_thread(get_object, record["storage_path"])
     except Exception as exc:

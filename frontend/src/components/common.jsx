@@ -45,7 +45,8 @@ export function PageHead({ eyebrow, title, sub, children }) {
   );
 }
 
-export function UploadButton({ accept = "image/*", onUploaded, children, testid, variant = "secondary", size = "sm" }) {
+export function UploadButton({ accept = "image/*", onUploaded, children, testid, variant = "secondary", size = "sm", big = false }) {
+  const [pct, setPct] = useState(0);
   const ref = useRef(null);
   const [busy, setBusy] = useState(false);
   const { L } = useL();
@@ -54,7 +55,9 @@ export function UploadButton({ accept = "image/*", onUploaded, children, testid,
     e.target.value = "";
     if (!file) return;
     setBusy(true);
-    try { onUploaded(await api.upload(file), file); }
+    if (big && file.size > 100 * 1024 * 1024) return toast.error(L("The file is over 100 MB", "Il file supera i 100 MB"));
+    setBusy(true); setPct(0);
+    try { onUploaded(big && file.size > 20 * 1024 * 1024 ? await api.uploadBig(file, setPct) : await api.upload(file), file); }
     catch (err) { toast.error(err.response?.data?.detail || L("Upload failed", "Caricamento non riuscito")); }
     finally { setBusy(false); }
   };
@@ -62,7 +65,7 @@ export function UploadButton({ accept = "image/*", onUploaded, children, testid,
     <>
       <input ref={ref} type="file" accept={accept} className="hidden" onChange={pick} data-testid={`${testid}-input`} />
       <Button type="button" variant={variant} size={size} disabled={busy} onClick={() => ref.current.click()} data-testid={testid}>
-        {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}{children}
+        {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}{busy && pct > 0 ? `${pct}% ` : ""}{children}
       </Button>
     </>
   );

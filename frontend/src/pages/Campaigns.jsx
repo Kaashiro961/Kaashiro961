@@ -3,6 +3,7 @@ import { DiceStyle } from "@/components/DiceStyle";
 import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { UserButton } from "@clerk/react";
+import { NicknameBox } from "@/pages/Settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Pencil, Plus, Swords } from "lucide-react";
 import { toast } from "sonner";
@@ -37,6 +38,7 @@ export default function Campaigns() {
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3"><Link to="/homebrew-personale" className="chip normal-case hover:text-amber-300" data-testid="my-homebrew-link">{L("Personal homebrew", "Homebrew Personale")}</Link><Link to="/impostazioni" className="chip normal-case hover:text-amber-300" data-testid="settings-link">{L("Settings", "Impostazioni")}</Link><Link to="/plan" className="chip normal-case hover:text-amber-300" data-testid="plan-link">{me?.pro ? "Pro" : L("Free plan · go Pro", "Piano gratuito · passa a Pro")}</Link><DiceStyle pro={!!me?.pro} /><LangSwitch /><UserButton /></div>
       </header>
+      {me && !me.nickname && <div className="panel mb-8 max-w-md p-4" data-testid="nickname-first"><NicknameBox me={me} first /></div>}
       <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="eyebrow mb-2 text-amber-500/80">{L("Compatible with 5th Edition (5E)", "Compatibile con la 5ª Edizione (5E)")}</div>

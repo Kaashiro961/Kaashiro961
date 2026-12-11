@@ -33,6 +33,19 @@ export const api = {
   post: (p, b) => http.post(p, b).then((r) => r.data),
   put: (p, b) => http.put(p, b).then((r) => r.data),
   del: (p) => http.delete(p).then((r) => r.data),
+  // Files over 20 MB go up in 5 MB pieces (limit 100 MB, PDF or image).
+  uploadBig: async (file, onProgress) => {
+    const CH = 5 * 1024 * 1024, total = Math.ceil(file.size / CH), upload_id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    let out = null;
+    for (let i = 0; i < total; i++) {
+      const fd = new FormData();
+      Object.entries({ upload_id, index: i, total, size: file.size, name: file.name.slice(0, 200), ctype: file.type }).forEach(([k, v]) => fd.append(k, v));
+      fd.append("file", file.slice(i * CH, (i + 1) * CH), "part");
+      out = (await http.post("/files/chunk", fd, { timeout: 120000 })).data;
+      onProgress?.(Math.round(((i + 1) / total) * 100));
+    }
+    return out;
+  },
   upload: (file) => { const fd = new FormData(); fd.append("file", file); return http.post("/files", fd).then((r) => r.data); },
 };
 export const fileUrl = (u) => (u && u.startsWith("/api") ? BASE + u : u || "");
