@@ -19,7 +19,7 @@ export default function Settings() {
     try { const r = await api.post("/payments/portal", { origin_url: window.location.origin }); window.location.assign(r.url); }
     catch (e) { toast.error(e.response?.status === 404 ? L("There is no paid subscription on this account.", "Su questo account non c'è un abbonamento a pagamento.") : L("Could not open the subscription page", "Non riesco ad aprire la pagina dell'abbonamento")); setBusy(false); }
   };
-  const plan = !me ? "…" : me.pro_forever ? L("Pro (owner, free forever)", "Pro (proprietario, gratis per sempre)") : me.trial ? L("Adventurer trial", "Prova gratuita Adventurer") : me.pro ? "Pro" : me.plus ? "Adventurer" : L("Free", "Gratuito");
+  const plan = !me ? "…" : me.pro_forever ? L("Pro (owner, free forever)", "Pro (proprietario, gratis per sempre)") : me.trial ? L("Adventurer trial", "Prova gratuita Adventurer") : me.pro ? "Master" : me.plus ? "Adventurer" : L("Free", "Gratuito");
   return (
     <div className="mx-auto max-w-3xl px-5 py-10" data-testid="settings-page">
       <Link to="/" className="text-sm text-muted-foreground hover:text-amber-300" data-testid="settings-back">← {L("Campaigns", "Campagne")}</Link>

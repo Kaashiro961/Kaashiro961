@@ -561,7 +561,7 @@ async def invite_info(code: str, user: User):
 async def invite_join(code: str, user: User):
     camp = await invite_campaign(code)
     uid = user["user_id"]
-    if camp.get("owner_id") != uid:
+    if camp.get("owner_id") != uid and not any(m["user_id"] == uid for m in camp.get("members", [])):
         if (cap := PLAYERS[await owner_tier(camp)]) is not None and len(camp.get("members", [])) >= cap:
             raise HTTPException(402, "plan_players")
         await db.campaigns.update_one({"_id": camp["_id"], "members.user_id": {"$ne": uid}},
@@ -695,7 +695,7 @@ def register(name: str, Model: type[Scoped]) -> None:
         ctx = await access(cid, user)
         can_write(name, ctx, None)
         body.campaign_id, body.owner_id = ctx["cid"], ctx["uid"]
-        if name == "characters" and user["tier"] == "free" and await owner_tier(ctx["camp"]) != "pro" and await db.characters.count_documents({"owner_id": ctx["uid"], **LIVE}) >= FREE_CHARACTERS:
+        if name == "characters" and user["tier"] == "free" and await owner_tier(ctx["camp"]) == "free" and await db.characters.count_documents({"owner_id": ctx["uid"], **LIVE}) >= FREE_CHARACTERS:
             raise HTTPException(402, "plan_characters")
         if ctx["role"] != "master":
             body.hidden = False
@@ -1741,12 +1741,38 @@ def build_sheet(name: str, body: SheetIn, portrait: bytes | None) -> bytes:
     return out.getvalue()
 
 
-@api.post("/investigator/handbook.pdf")
-async def handbook_pdf(body: SheetIn, user: User):
+HANDBOOK = ROOT_DIR / "private" / "handbook.pdf"
+handbook_pages: dict = {}
+
+
+def handbook_page(n: int) -> bytes | None:
+    import fitz
+    if n not in handbook_pages:
+        with fitz.open(HANDBOOK) as doc:
+            handbook_pages["count"] = doc.page_count
+            if not 1 <= n <= doc.page_count:
+                return None
+            handbook_pages[n] = doc[n - 1].get_pixmap(dpi=110).tobytes("jpeg")
+    return handbook_pages[n]
+
+
+@api.get("/investigator/handbook")
+async def handbook_info(user: User):
     if not user["inv"]:
         raise HTTPException(402, "plan_investigator")
-    pdf = await asyncio.to_thread(build_sheet, "Manuale dell'Investigatore", body, None)
-    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="manuale-investigatore.pdf"'})
+    await asyncio.to_thread(handbook_page, 1)
+    return {"pages": handbook_pages["count"]}
+
+
+@api.get("/investigator/handbook/page/{n}")
+async def handbook_read(n: int, user: User):
+    """The Handbook is read-only: one rendered page at a time, never the file."""
+    if not user["inv"]:
+        raise HTTPException(402, "plan_investigator")
+    img = await asyncio.to_thread(handbook_page, n)
+    if not img:
+        raise HTTPException(404, "Page not found")
+    return Response(content=img, media_type="image/jpeg", headers={"Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff"})
 
 
 @api.post("/characters/{char_id}/sheet.pdf")
@@ -1881,9 +1907,9 @@ async def pack_email(rec: dict):
     html = (f'<table role="presentation" width="100%"><tr><td style="padding:24px;font-family:Georgia,serif;color:#222">'
             f'<h2 style="color:#5b3a12">Welcome to the Investigation, Detective!</h2>'
             f'<p>Ciao {escape(u.get("nickname") or u.get("name") or "")}, il tuo acquisto del <strong>Pacchetto Investigatore a Vita</strong> è confermato.</p>'
-            f'<p>Il Manuale dell\'Investigatore e la Lavagna degli Indizi sono sbloccati per sempre sul tuo account. Puoi scaricare il manuale in PDF dalla pagina dei piani.</p>'
+            f'<p>Il Manuale dell\'Investigatore e la Lavagna degli Indizi sono sbloccati per sempre sul tuo account. Puoi leggere il manuale direttamente nella pagina Manuali.</p>'
             f'<p>Come possessore del manuale hai anche: 50% di sconto sui primi 3 mesi di Adventurer o Pro se ti abboni entro 30 giorni, e un prezzo ridotto per sempre sugli abbonamenti.</p>'
-            f'<p><a href="{escape(origin)}/plan" style="color:#b45309">Apri la pagina dei piani</a></p>'
+            f'<p><a href="{escape(origin)}/manuali" style="color:#b45309">Apri la pagina Manuali</a></p>'
             f'<p style="font-size:12px;color:#888">Inviato da {escape(EMAIL_FROM_NAME)}. Non ti chiederemo mai password o dati della carta via email.</p></td></tr></table>')
     try:
         await send_email(to=[u["email"]], subject="Grimvault: il tuo Pacchetto Investigatore è attivo", html=html, idempotency_key=f"inv-pack-{rec['session_id']}")

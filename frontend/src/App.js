@@ -8,6 +8,7 @@ import { setDicePro } from "@/lib/dice3d";
 import Board from "@/pages/Board";
 import { Waypoints } from "lucide-react";
 import Plan from "@/pages/Plan";
+import Manuals from "@/pages/Manuals";
 import { useState } from "react";
 import "@/App.css";
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -103,7 +104,7 @@ function CampaignLayout() {
 
 function CursorSync() {
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
-  useEffect(() => { setDicePro(!!me?.plus); applyCursor(!!me?.plus); }, [me?.plus]);
+  useEffect(() => { setDicePro(!!me?.plus); applyCursor(!!me?.pro); }, [me?.plus, me?.pro]);
   return null;
 }
 
@@ -194,6 +195,7 @@ export default function App() {
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/termini" element={<Terms />} />
           <Route path="/impostazioni" element={<Protected><Settings /></Protected>} />
+          <Route path="/manuali" element={<Protected><Manuals /></Protected>} />
           <Route path="/homebrew-personale" element={<Protected><MyHomebrew /></Protected>} />
           {["/plan", "/payment/success", "/payment/cancel"].map((p) => <Route key={p} path={p} element={<Protected><Plan /></Protected>} />)}
           <Route path="/c/:cid" element={<Protected><PackGate><CampaignLayout /></PackGate></Protected>}>

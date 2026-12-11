@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Field, PageHead, UploadButton } from "@/components/common";
 import { Portrait } from "@/pages/Characters";
 import { spellFits } from "@/lib/privatePack";
+import { featureDesc } from "@/data/features";
 import { ABIL, ABILITIES, ALIGNMENTS, POINT_COST, STANDARD_ARRAY } from "@/data/rules";
 import { FORBIDDEN, SCHOOL_IT, INV_KIT, MAGIC_LAW, invEquip, rulesOf } from "@/data/investigator";
 import { FEATS } from "@/data/catalog";
@@ -159,6 +160,8 @@ export default function CharacterCreator() {
           <div className="font-medium">{N(c.n)}</div>{c.role && <div className="text-xs text-amber-300/90">{N(c.role)}</div>}<div className="eyebrow mt-0.5">d{c.hd} · {c.prim.map((a) => N(ABIL[a]).slice(0, 3)).join("/")}</div>
         </Pick>))}</div>
       {cls && <>
+        {Object.keys(cls.features || {}).length > 0 && <details className="rounded-md border p-3 text-sm" data-testid="class-features"><summary className="cursor-pointer text-amber-200">{L("Class features, level by level", "Privilegi di classe, livello per livello")}</summary>
+          <ul className="mt-2 space-y-1">{Object.entries(cls.features).map(([l, names]) => <li key={l}><b className="font-mono text-xs text-amber-400">{l}°</b> {names.map((f) => { const t = featureDesc(cls.id, f) || cls.hbText?.[f]; return <span key={f} className="mr-2" title={t || ""}>{f}{t ? <span className="block pl-5 text-xs text-muted-foreground">{t}</span> : ""}</span>; })}</li>)}</ul></details>}
         {cls.roleDesc && <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-100" data-testid="class-role"><b>{N(cls.role)}.</b> {cls.roleDesc}</p>}
         <div className="space-y-0.5 text-sm text-muted-foreground" data-testid="class-training">{d.train.map((t, i) => <p key={t.id}>{i > 0 && <b className="text-amber-200">+ {N(R.CLASS[t.id].n)}: </b>}{t.text}</p>)}{mcs.n > 0 && <p className="text-xs text-amber-200/80">{L(`Multiclass: +${mcs.n} skill of your choice (below).`, `Multiclasse: +${mcs.n} abilità a scelta (qui sotto).`)}</p>}</div>
         <div className="space-y-2 rounded-md border border-dashed p-3" data-testid="multiclass-box">

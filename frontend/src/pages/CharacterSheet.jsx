@@ -1,3 +1,4 @@
+import { rulesOf as rulesFor } from "@/data/investigator";
 import { VisToggle } from "@/components/common";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -36,6 +37,7 @@ export default function CharacterSheet() {
   const nav = useNavigate();
   const { data: ch, isError } = useDoc("characters", id);
   const m = useMutate("characters", cid);
+  const spTrait = ch ? rulesFor(ch.extra?.ruleset).SPECIE[ch.species] : null;
   const [detail, setDetail] = useState(null);
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState("");
@@ -141,6 +143,10 @@ export default function CharacterSheet() {
           <Box title={L("Armor, weapon and tool training", "Competenze in armature, armi e strumenti")}>
             <ul className="space-y-1 text-sm" data-testid="sheet-training">{d.train.map((t, i) => <li key={t.id}>{i > 0 && <b className="text-amber-200">+ {N(CLASS[t.id]?.n || [t.id, t.id])}: </b>}<span className="text-muted-foreground">{t.text}</span></li>)}</ul>
           </Box>
+          {spTrait && (spTrait.desc || spTrait.note) && <Box title={`${L("Species traits", "Tratti di specie")} · ${N(spTrait.n)}`}>
+            <div className="space-y-1 text-sm text-muted-foreground" data-testid="sheet-species-traits">{spTrait.note && <p className="text-slate-200">{spTrait.note}</p>}<p className="whitespace-pre-wrap">{spTrait.desc}</p>
+              <p className="text-xs">{L("Size", "Taglia")} {spTrait.size} · {L("Speed", "Velocità")} {spTrait.speed} m</p></div>
+          </Box>}
           <Box title={L("Class features", "Privilegi di classe")}>
             <ul className="space-y-1 text-sm" data-testid="sheet-features">{d.features.map((f, i) => { const desc = featureDesc(f.cls, f.key) || f.text, name = f.name === "Subclass" && ch.subclass ? ch.subclass : f.name; return (
               <li key={i} data-testid={`feature-${i}`}>{desc ? <details className="group"><summary className="flex cursor-pointer list-none justify-between gap-2 hover:text-amber-200"><span>{name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></summary><p className="mt-1 border-l border-amber-500/40 pl-2 text-xs leading-relaxed text-muted-foreground">{desc}</p></details>
