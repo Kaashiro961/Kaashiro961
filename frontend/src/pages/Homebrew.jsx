@@ -1,3 +1,4 @@
+import { ActiveBooks } from "@/components/ActiveBooks";
 import { useEffect as useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { UploadButton } from "@/components/common";
@@ -133,6 +134,7 @@ export default function Homebrew() {
   const qc2 = useQueryClient();
   const [only, setOnly] = useState("");
   const manuals = list.filter((h) => h.kind === "manual");
+  const off = useCamp(cid).camp?.books_off || [];
   const find = (h) => [...comp.monsters, ...comp.magic, ...comp.equipment, ...comp.spells, ...comp.classes, ...comp.species, ...comp.rules].find((i) => i.id === h.id || i.id === `hbc-${h.id}` || i.id === `hbs-${h.id}`);
   const save = (d) => {
     const { name, ...data } = d;
@@ -147,6 +149,7 @@ export default function Homebrew() {
     <div className="mx-auto max-w-6xl">
       <PageHead eyebrow="Homebrew" title={L("Your creations", "Le tue creazioni")} sub={L("They appear in the compendium and search, as tabletop tokens and in character inventories.", "Compaiono nel compendio e nella ricerca, come segnalini al tavolo e negli inventari dei personaggi.")} />
       {list.length > 0 && <div className="mb-6 flex flex-wrap gap-2" data-testid="hb-new-bar">{newButtons}</div>}
+      <ActiveBooks cid={cid} />
       <ManualLibrary cid={cid} gm={gm} inCampaign={manuals.map((x) => x.data?.library).filter(Boolean)} onUsed={() => qc2.invalidateQueries({ queryKey: ["homebrew"] })} />
       {!list.filter((h) => h.kind !== "manual").length && <div className="mb-8"><Empty icon={Sparkles} testid="homebrew-empty" title={L("Nothing forged yet", "Ancora nulla di forgiato")} desc={L("Create a monster, a magic item or a piece of equipment, step by step or with the quick form.", "Crea mostri, oggetti, incantesimi, classi, specie o regole, passo passo o con il modulo rapido. Oppure carica il tuo manuale in PDF qui sopra.")}>{newButtons}</Empty></div>}
       {manuals.length > 0 && <section className="mb-8" data-testid="hb-manuals">
@@ -172,7 +175,7 @@ export default function Homebrew() {
                 <div key={h.id} className="panel p-4" data-testid={`hb-card-${h.id}`}>
                   <button className="text-left font-medium hover:text-amber-300" onClick={() => setView(find(h))} data-testid={`hb-view-${h.id}`}>{h.name}</button>
                   <div className="eyebrow mt-1">{find(h)?.sub}</div>
-                  {h.data?.manual && <span className="chip mt-1">{manuals.find((x) => x.id === h.data.manual)?.name || L("Manual", "Manuale")}</span>}
+                  {h.data?.manual && <span className={`chip mt-1 ${off.includes(h.data.manual) ? "line-through opacity-60" : ""}`}>{manuals.find((x) => x.id === h.data.manual)?.name || L("Manual", "Manuale")}</span>}
                   {h.data?.file && <a className="mt-1 block text-xs underline hover:text-amber-300" href={fileUrl(h.data.file)} target="_blank" rel="noreferrer" data-testid={`hb-file-${h.id}`}>{h.data.file_name || L("Attached file", "File allegato")}</a>}
                   {gm && <div className="mt-3 flex flex-wrap gap-2">
                     <VisToggle name="homebrew" cid={cid} doc={h} />

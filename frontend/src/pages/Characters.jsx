@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,9 +8,10 @@ import { derive } from "@/lib/charcalc";
 import { useL } from "@/lib/i18n";
 
 export function Portrait({ src, name, className = "h-16 w-16" }) {
-  return src
-    ? <img src={fileUrl(src)} alt={name} className={`${className} rounded-md border object-cover`} />
-    : <div className={`${className} flex items-center justify-center rounded-md border bg-amber-500/10 font-display text-xl text-amber-300`}>{(name || "?").slice(0, 1).toUpperCase()}</div>;
+  const [bad, setBad] = useState("");
+  return src && bad !== src
+    ? <img src={fileUrl(src)} alt={name} onError={() => setBad(src)} className={`${className} gv-icon rounded-md border object-cover`} />
+    : <div className={`${className} gv-icon flex items-center justify-center rounded-md border bg-amber-500/10 font-display text-xl text-amber-300`}>{(name || "?").slice(0, 1).toUpperCase()}</div>;
 }
 
 export default function Characters() {

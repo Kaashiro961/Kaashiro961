@@ -308,7 +308,7 @@ def campaign_out(camp: dict, ctx: dict) -> dict:
     out = {"id": str(camp["_id"]), "name": camp["name"], "description": camp.get("description", ""), "setting": camp.get("setting", ""), "image": camp.get("image", ""),
            "created_at": camp.get("created_at", ""), "role": ctx["role"], "player_sections": ctx["sections"] if not gm else camp.get("player_sections", ["characters", "tabletop"]),
            "owner_id": camp.get("owner_id", ""), "owner_name": camp.get("owner_name", ""), "members": members, "ruleset": camp.get("ruleset", "dnd2024"),
-           "books": (["investigator"] if camp.get("ruleset") == "investigator" else ["srd"]) + (["pdf"] if camp.get("has_pdf") else [])}
+           "books_off": camp.get("books_off", []), "books": (["investigator"] if camp.get("ruleset") == "investigator" else ["srd"]) + (["pdf"] if camp.get("has_pdf") else [])}
     if gm:
         out["invite_code"] = camp.get("invite_code", "")
     return out
@@ -1191,6 +1191,263 @@ async def ai_generate(body: AiIn, user: User):
     identikit_tasks.add(task)
     task.add_done_callback(identikit_tasks.discard)
     return {"id": str(res.inserted_id)}
+
+
+class BooksIn(BaseModel):
+    off: list[str] = Field(default=[], max_length=60)
+
+
+@api.put("/campaigns/{cid}/books")
+async def set_books(cid: str, body: BooksIn, user: User):
+    """Which manuals are active in the campaign: "core" (built-in rules) and the ids of its manuals."""
+    ctx = await access(cid, user, master=True)
+    ids = {str(d["_id"]) async for d in db.homebrew.find({"campaign_id": ctx["cid"], "kind": "manual", **LIVE}, {"_id": 1})}
+    off = [x for x in dict.fromkeys(body.off) if x == "core" or x in ids]
+    if "core" in off and not ids - set(off):
+        raise HTTPException(409, "Serve almeno un manuale attivo")
+    await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"books_off": off}})
+    return {"books_off": off}
+
+
+# ---- Solo Play: the AI is the game master of the master's own campaign ----
+SOLO_LIMIT = {"free": 5, "adv": 40, "pro": 150}
+SOLO_MODEL = ("gemini", "gemini-2.5-flash")
+SOLO_ROLL = re.compile(r"\[ROLL:\s*([^|\]]{1,40})\|\s*(?:DC|CD)\s*(\d{1,2})\s*\]", re.I)
+SOLO_PROMPT = """Sei il Game Master di una partita in solitaria su Grimvault, un gioco di ruolo da tavolo compatibile con la 5ª Edizione (5E).
+Tono: coinvolgente e misterioso, adatto all'ambientazione della campagna.
+Regole che segui sempre:
+- Rispondi nella lingua usata dal giocatore.
+- Al massimo 2-3 paragrafi brevi, con dettagli sensoriali (luci, odori, suoni).
+- Interpreta i PNG e i luoghi della campagna restando fedele al Codex qui sotto; non contraddirlo. I segreti non vanno rivelati apertamente: il giocatore li deve scoprire.
+- Non decidere mai le azioni, i pensieri o le battute del personaggio del giocatore.
+- Quando l'esito di un'azione è incerto NON narrarlo: chiudi il messaggio con una sola riga nel formato esatto [ROLL: Nome Abilità | DC N], con N tra 5 e 25 e l'abilità scelta fra quelle del personaggio, e fermati. Riceverai l'esito del tiro e allora lo narrerai.
+- Negli altri casi termina sempre con una domanda o un invito chiaro alla prossima azione.
+- Solo testo semplice: niente markdown, niente elenchi."""
+
+
+async def solo_credits(user: dict) -> dict:
+    tier = user["tier"]
+    month, renews = ("once", "") if tier == "free" else ai_month()
+    used = (await db.solo_usage.find_one({"owner_id": user["user_id"], "month": month}) or {}).get("n", 0)
+    return {"used": used, "limit": SOLO_LIMIT[tier], "left": max(0, SOLO_LIMIT[tier] - used), "renews": renews, "month": month, "tier": tier}
+
+
+async def solo_spend(user: dict, n: int = 1):
+    cr = await solo_credits(user)
+    if n > 0 and cr["left"] <= 0:
+        raise HTTPException(402 if cr["tier"] != "pro" else 429, "plan_solo")
+    await db.solo_usage.update_one({"owner_id": user["user_id"], "month": cr["month"]}, {"$inc": {"n": n}}, upsert=True)
+
+
+def solo_chat(sid: str, system: str, history: list[dict] | None = None):
+    from emergentintegrations.llm.chat import LlmChat
+    return LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=sid, system_message=system,
+                   initial_messages=[{"role": "system", "content": system}, *(history or [])]).with_model(*SOLO_MODEL)
+
+
+async def solo_codex(camp: dict, cid: str, entity_id: str = "") -> str:
+    plain = lambda s: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(s or ""))).strip()  # noqa: E731
+    out = [f"Campagna: {camp['name']}. Ambientazione: {camp.get('setting', '')}. {plain(camp.get('description'))[:800]}"]
+    off = set(camp.get("books_off") or [])
+    books = ([] if "core" in off else ["Manuale dell'Investigatore" if camp.get("ruleset") == "investigator" else "Regole base 5E (SRD 5.2.1)"])
+    books += [d["name"] async for d in db.homebrew.find({"campaign_id": cid, "kind": "manual", **LIVE}, {"name": 1}) if str(d["_id"]) not in off]
+    out.append("Manuali attivi (usa solo le loro regole e opzioni): " + ", ".join(books))
+    out.append("CODEX DEL MONDO:")
+    async for e in db.entities.find({"campaign_id": cid, **LIVE}).sort("_id", 1).limit(80):
+        sec = plain((e.get("fields") or {}).get("Secret"))
+        out.append(f"- [{e.get('type', 'nota')}] {e['name']}: {plain(e.get('summary') or e.get('content'))[:220]}" + (f" (Segreto: {sec[:160]})" if sec else "") + (" <- LUOGO DI PARTENZA" if entity_id and str(e["_id"]) == entity_id else ""))
+    cards = [c for c in (camp.get("board") or {}).get("cards", []) if c.get("kind") in ("clue", "suspect", "place", "note")][:30]
+    if cards:
+        out.append("INDIZI SULLA BACHECA:")
+        out += [f"- {c.get('text', '')}: {plain(c.get('note'))[:160]}" for c in cards]
+    return "\n".join(out)[:8000]
+
+
+class SoloIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    role: str = Field(default="", max_length=120)
+    goal: str = Field(default="", max_length=300)
+    sheet: str = Field(default="", max_length=600)
+    mods: dict[str, int] = Field(default={}, max_length=40)
+    scene: str = Field(default="", max_length=300)
+    entity_id: str = Field(default="", max_length=24)
+
+
+def solo_out(s: dict, full: bool = False) -> dict:
+    out = {"id": str(s["_id"]), "campaign_id": s["campaign_id"], "name": s["name"], "role": s.get("role", ""), "goal": s.get("goal", ""), "mods": s.get("mods", {}),
+           "created_at": s.get("created_at", ""), "turns": sum(1 for m in s.get("messages", []) if m["role"] == "user" and not m.get("hidden") and not m.get("roll"))}
+    if full:
+        out["messages"] = [{k: m.get(k) for k in ("role", "content", "roll") if m.get(k) is not None} for m in s.get("messages", []) if not m.get("hidden")]
+    return out
+
+
+async def my_solo(sid: str, user: dict) -> dict:
+    s = await db.solo.find_one({"_id": oid(sid), "owner_id": user["user_id"]})
+    if not s:
+        raise HTTPException(404, "Not found")
+    await access(s["campaign_id"], user, master=True)
+    return s
+
+
+@api.get("/campaigns/{cid}/solo")
+async def list_solo(cid: str, user: User):
+    ctx = await access(cid, user, master=True)
+    docs = await db.solo.find({"campaign_id": ctx["cid"], "owner_id": user["user_id"]}).sort("_id", -1).to_list(30)
+    return {"credits": await solo_credits(user), "sessions": [solo_out(d) for d in docs], "pro": user["tier"] == "pro", "board": ctx["camp"].get("ruleset") == "investigator"}
+
+
+@api.post("/campaigns/{cid}/solo")
+async def create_solo(cid: str, body: SoloIn, user: User):
+    ctx = await access(cid, user, master=True)
+    if (await solo_credits(user))["left"] <= 0:
+        raise HTTPException(402 if user["tier"] != "pro" else 429, "plan_solo")
+    if await db.solo.count_documents({"campaign_id": ctx["cid"], "owner_id": user["user_id"]}) >= 30:
+        raise HTTPException(409, "Troppe partite salvate: eliminane una")
+    doc = {"campaign_id": ctx["cid"], "owner_id": user["user_id"], "name": body.name.strip(), "role": body.role.strip(), "goal": body.goal.strip(), "sheet": body.sheet.strip(),
+           "mods": {str(k)[:40].lower(): max(-10, min(20, int(v))) for k, v in body.mods.items()}, "scene": body.scene.strip(),
+           "codex": await solo_codex(ctx["camp"], ctx["cid"], body.entity_id), "summary": "", "summarized": 0, "messages": [], "created_at": now_iso()}
+    res = await db.solo.insert_one(doc)
+    return solo_out({**doc, "_id": res.inserted_id}, full=True)
+
+
+@api.get("/solo/{sid}")
+async def get_solo(sid: str, user: User):
+    return solo_out(await my_solo(sid, user), full=True)
+
+
+@api.delete("/solo/{sid}")
+async def delete_solo(sid: str, user: User):
+    s = await my_solo(sid, user)
+    await db.solo.delete_one({"_id": s["_id"]})
+    return {"ok": True}
+
+
+class SoloRoll(BaseModel):
+    d20: int = Field(ge=1, le=20)
+
+
+class SoloTurn(BaseModel):
+    text: str = Field(default="", max_length=1200)
+    roll: SoloRoll | None = None
+
+
+def solo_system(s: dict) -> str:
+    skills = ", ".join(f"{k} {v:+d}" for k, v in (s.get("mods") or {}).items())
+    return (f"{SOLO_PROMPT}\n\nPERSONAGGIO DEL GIOCATORE: {s['name']}" + (f", {s['role']}" if s.get("role") else "") + (f". {s['sheet']}" if s.get("sheet") else "") +
+            (f". Obiettivo: {s['goal']}" if s.get("goal") else "") + (f"\nAbilità del personaggio: {skills}" if skills else "") + f"\n\n{s.get('codex', '')}" +
+            (f"\n\nRIASSUNTO DEGLI EVENTI PRECEDENTI:\n{s['summary']}" if s.get("summary") else ""))
+
+
+@api.post("/solo/{sid}/turn")
+async def solo_turn(sid: str, body: SoloTurn, user: User):
+    """One turn of the solo game, streamed. Opening scene and dice outcomes are free; every player message costs one turn."""
+    from emergentintegrations.llm.chat import StreamDone, TextDelta, UserMessage
+    s = await my_solo(sid, user)
+    msgs = s.get("messages", [])
+    last = msgs[-1] if msgs else None
+    pending = SOLO_ROLL.search(last["content"]) if last and last["role"] == "assistant" else None
+    charged, entry = False, None
+    if not msgs:
+        entry = {"role": "user", "hidden": True, "content": "Inizia la partita con la scena d'apertura, senza chiedere tiri di dado in questo primo messaggio. " + (f"Scena iniziale voluta dal giocatore: {s['scene']}" if s.get("scene") else "Scegli tu un aggancio dal Codex" + (" partendo dal luogo di partenza indicato." if "LUOGO DI PARTENZA" in s.get("codex", "") else "."))}
+    elif body.roll:
+        if not pending:
+            raise HTTPException(409, "Nessun tiro richiesto")
+        skill, dc, d20 = pending.group(1).strip(), max(1, min(30, int(pending.group(2)))), body.roll.d20
+        mod = (s.get("mods") or {}).get(skill.lower(), 0)
+        total = d20 + mod
+        ok = d20 == 20 or (d20 != 1 and total >= dc)
+        entry = {"role": "user", "roll": {"skill": skill, "dc": dc, "d20": d20, "mod": mod, "total": total, "ok": ok},
+                 "content": f"[ESITO DEL TIRO — {skill}, CD {dc}: d20 {d20} {mod:+d} = {total} → {'SUCCESSO' if ok else 'FALLIMENTO'}{' (20 naturale)' if d20 == 20 else ' (1 naturale)' if d20 == 1 else ''}]. Narra cosa succede."}
+    else:
+        if not body.text.strip():
+            raise HTTPException(422, "Scrivi cosa fai")
+        entry = {"role": "user", "content": body.text.strip()}
+        charged = True
+    lock = await db.solo.update_one({"_id": s["_id"], "$or": [{"busy": {"$exists": False}}, {"busy": {"$lt": time.time() - 90}}]}, {"$set": {"busy": time.time()}})
+    if not lock.modified_count:
+        raise HTTPException(409, "Il master sta ancora rispondendo")
+    try:
+        if charged:
+            await solo_spend(user)
+    except HTTPException:
+        await db.solo.update_one({"_id": s["_id"]}, {"$unset": {"busy": ""}})
+        raise
+    history = [{"role": m["role"], "content": m["content"]} for m in msgs[-10:]]
+    while history and history[0]["role"] != "user":
+        history.pop(0)
+    chat = solo_chat(sid, solo_system(s), history)
+
+    async def events():
+        reply = []
+        try:
+            async for ev in chat.stream_message(UserMessage(text=entry["content"])):
+                if isinstance(ev, TextDelta):
+                    reply.append(ev.content)
+                    yield f"data: {json.dumps({'delta': ev.content})}\n\n"
+                elif isinstance(ev, StreamDone):
+                    break
+            text = "".join(reply).strip()
+            if not text:
+                raise RuntimeError("empty reply")
+            await db.solo.update_one({"_id": s["_id"]}, {"$push": {"messages": {"$each": [entry, {"role": "assistant", "content": text}]}}, "$unset": {"busy": ""}})
+            yield f"data: {json.dumps({'done': True, 'credits': await solo_credits(user), 'roll': entry.get('roll')})}\n\n"
+        except Exception as exc:
+            logger.error("solo turn failed: %s", exc)
+            if charged:
+                await solo_spend(user, -1)
+            await db.solo.update_one({"_id": s["_id"]}, {"$unset": {"busy": ""}})
+            yield f"data: {json.dumps({'error': 'budget' if 'budget' in str(exc).lower() or '402' in str(exc) else 'failed'})}\n\n"
+            return
+        total = len(msgs) + 2
+        if total - s.get("summarized", 0) >= 20:  # keep the context small: fold everything but the last 10 messages into the summary
+            with suppress(Exception):
+                old = [*msgs, entry][s.get("summarized", 0):total - 10]
+                ask = ("Riassumi in al massimo 150 parole questi eventi di una partita di ruolo, conservando nomi, indizi scoperti e decisioni prese. Solo il riassunto.\n" +
+                       (f"Riassunto precedente: {s['summary']}\n" if s.get("summary") else "") + "Eventi:\n" + "\n".join(f"{'Giocatore' if m['role'] == 'user' else 'Master'}: {m['content'][:900]}" for m in old))
+                short = await solo_chat(f"{sid}-sum", "Sei un assistente che riassume partite di ruolo.").send_message(UserMessage(text=ask))
+                await db.solo.update_one({"_id": s["_id"]}, {"$set": {"summary": str(short)[:1500], "summarized": total - 10}})
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@api.post("/solo/{sid}/summary")
+async def solo_summary(sid: str, user: User):
+    """Master plan: the session condensed into bullet points and saved in the campaign timeline (hidden from players)."""
+    from emergentintegrations.llm.chat import UserMessage
+    s = await my_solo(sid, user)
+    if user["tier"] != "pro":
+        raise HTTPException(402, "plan_solo_tools")
+    msgs = [m for m in s.get("messages", []) if not m.get("hidden")]
+    if len(msgs) < 2:
+        raise HTTPException(409, "La partita è appena cominciata")
+    ask = ("Riassumi questa sessione di gioco in solitaria in 5-8 punti brevi (una riga ciascuno, che inizia con '• '): luoghi visitati, PNG incontrati, indizi scoperti, decisioni e questioni aperte. Solo i punti.\n" +
+           (f"Eventi precedenti: {s['summary']}\n" if s.get("summary") else "") + "\n".join(f"{'Giocatore' if m['role'] == 'user' else 'Master'}: {m['content'][:700]}" for m in msgs[-40:]))
+    try:
+        text = str(await solo_chat(f"{sid}-log", "Sei un assistente che scrive il diario di una campagna di ruolo.").send_message(UserMessage(text=ask))).strip()[:4000]
+    except Exception as exc:
+        logger.error("solo summary failed: %s", exc)
+        raise HTTPException(502, "Riassunto non riuscito")
+    name = f"Sessione in solitaria — {s['name']} ({datetime.now(timezone.utc).strftime('%d/%m/%Y')})"[:120]
+    await db.events.insert_one(Event(name=name, description=text, hidden=True, campaign_id=s["campaign_id"], owner_id=user["user_id"]).to_mongo())
+    return {"ok": True, "text": text, "name": name}
+
+
+class SoloClue(BaseModel):
+    text: str = Field(min_length=2, max_length=700)
+
+
+@api.post("/solo/{sid}/clue")
+async def solo_clue(sid: str, body: SoloClue, user: User):
+    """Master plan: a discovery of the solo game becomes a card of the campaign clue board (master-only until revealed)."""
+    s = await my_solo(sid, user)
+    if user["tier"] != "pro":
+        raise HTTPException(402, "plan_solo_tools")
+    camp = await db.campaigns.find_one({"_id": oid(s["campaign_id"])})
+    if camp.get("ruleset") != "investigator":
+        raise HTTPException(409, "La bacheca indizi è delle campagne investigative")
+    text = " ".join(body.text.split())
+    await pin_card(camp["_id"], {"id": secrets.token_hex(6), "kind": "clue", "text": text[:80], "note": text[:700], "hidden": True})
+    return {"ok": True}
 
 
 async def export_data(cid: str, user: dict) -> dict:

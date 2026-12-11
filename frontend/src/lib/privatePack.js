@@ -34,11 +34,12 @@ export function applyHomebrew(list) {
   hbUndo.reverse().forEach((f) => f()); hbUndo = []; hbKey = key; version += 1;
   const add = (arr, items, map) => { arr.push(...items); items.forEach((x) => { if (map) map[x.id] = x; }); hbUndo.push(() => { items.forEach((x) => { const i = arr.indexOf(x); if (i >= 0) arr.splice(i, 1); if (map) delete map[x.id]; }); }); };
   const allSkills = CLASS.bard?.skills || [];
+  const bookOf = (h) => (list || []).find((m) => m.kind === "manual" && m.id === h.data?.manual)?.name || "Homebrew";
   // levels: [{ level, name, text }] -> { features: { 3: [names] }, text: { name: text } }
   const table = (levels) => { const features = {}, text = {}; (Array.isArray(levels) ? levels : []).forEach((x) => { const l = Number(x.level) || 1; (features[l] = features[l] || []).push(x.name); text[x.name] = x.text || ""; }); return { features, text }; };
   add(CLASSES, rows.filter((h) => h.kind === "class").map((h) => {
     const d = h.data || {}, c = /compl|full/i.test(d.caster || "") ? "full" : /mezz|half/i.test(d.caster || "") ? "half" : null, saves = abil(d.saves).slice(0, 2), t = table(d.levels);
-    return { id: `hb_${h.id}`, n: [h.name, h.name], homebrew: true, hd: [6, 8, 10, 12].find((n) => String(d.hd || "").includes(String(n))) || 8, prim: abil(d.prim).slice(0, 2), saves: saves.length ? saves : ["con", "wis"], nSkills: 2, skills: allSkills, subs: [],
+    return { id: `hb_${h.id}`, n: [h.name, h.name], homebrew: true, book: bookOf(h), hd: [6, 8, 10, 12].find((n) => String(d.hd || "").includes(String(n))) || 8, prim: abil(d.prim).slice(0, 2), saves: saves.length ? saves : ["con", "wis"], nSkills: 2, skills: allSkills, subs: [],
       caster: c, abil: c ? abil(d.abil)[0] || "int" : null, cantrips: c === "full" ? 3 : 0, prep: c === "full" ? CLASS.wizard?.prep : c ? CLASS.paladin?.prep : null, equip: "", gold: 0, altGold: 100, train: d.train || "", features: t.features, hbText: t.text, hbSubs: {}, desc: d.desc || "" };
   }), CLASS);
   // Subclasses attach to the class named in data.class (a homebrew one or a standard one).
@@ -52,7 +53,7 @@ export function applyHomebrew(list) {
     if (added) cls.features[at] = [...(cls.features[at] || []), "Subclass"];
     hbUndo.push(() => { const i = cls.subs.indexOf(h.name); if (i >= 0) cls.subs.splice(i, 1); cls.hbSubs = had; if (added) cls.features[at] = cls.features[at].filter((f) => f !== "Subclass"); });
   });
-  const sp = rows.filter((h) => h.kind === "species").map((h) => { const d = h.data || {}, m = parseFloat(String(d.speed || "").replace(",", ".")); return { id: `hb_${h.id}`, group: "Homebrew", n: [h.name, h.name], homebrew: true, desc: d.desc || "", lin: [], size: /piccol|small/i.test(d.size || "") ? "S" : "M", speed: m > 0 && m < 40 ? m : 9 }; });
+  const sp = rows.filter((h) => h.kind === "species").map((h) => { const d = h.data || {}, m = parseFloat(String(d.speed || "").replace(",", ".")); return { id: `hb_${h.id}`, group: "Homebrew", n: [h.name, h.name], homebrew: true, book: bookOf(h), desc: d.desc || "", lin: [], size: /piccol|small/i.test(d.size || "") ? "S" : "M", speed: m > 0 && m < 40 ? m : 9 }; });
   add(SPECIES, sp, SPECIE);
   if (sp.length && !SPECIES_GROUPS.includes("Homebrew")) add(SPECIES_GROUPS, ["Homebrew"]);
 }

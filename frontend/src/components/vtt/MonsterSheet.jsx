@@ -167,7 +167,7 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
   return (
     <div className="space-y-4" data-testid="monster-sheet">
       <div className="flex gap-3">
-        {monster.image && <img src={monster.image} alt="" className="h-20 w-20 rounded-lg border object-cover" />}
+        {monster.image && <img src={monster.image} alt="" className="gv-icon h-20 w-20 rounded-lg border object-cover" />}
         <div className="min-w-0"><div className="font-display text-lg text-amber-100" data-testid="monster-sheet-name">{token.name}</div><div className="eyebrow">{monster.sub}</div>
           <div className="mt-1 flex flex-wrap gap-1 text-xs"><span className="chip">CA {monster.ac}</span><span className="chip">PF {token.hp}/{token.hp_max}</span>{monster.raw.speed && <span className="chip normal-case">{N(monster.raw.speed)}</span>}</div></div>
       </div>

@@ -1,7 +1,7 @@
 import { featureDesc } from "@/data/features";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useList, usePack } from "@/lib/api";
+import { useList, usePack, useDoc } from "@/lib/api";
 import { applyPack, applyHomebrew } from "@/lib/privatePack";
 import { ARMOR, CONDITIONS, EQUIPMENT, FEATS, MAGIC_ITEMS, MONSTERS, SPELLS } from "@/data/catalog";
 import { ABIL, BACKGROUNDS, CLASS, CLASSES, SKILLS, SPECIES } from "@/data/rules";
@@ -80,11 +80,16 @@ export function useCompendium(cid) {
   const { data: art } = useQuery({ queryKey: ["art"], staleTime: Infinity, queryFn: () => fetch(`${process.env.PUBLIC_URL}/art/index.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})) });
   const { data: pack } = usePack(cid);
   applyPack(pack);
-  applyHomebrew(homebrew);
+  const { data: camp } = useDoc("campaigns", cid);
+  const offKey = (camp?.books_off || []).join(",");
+  // Manuals switched off for the campaign give nothing to builders, pickers and lists.
+  const active = useMemo(() => { const off = offKey ? offKey.split(",") : []; return homebrew && homebrew.filter((h) => !off.includes(h.kind === "manual" ? h.id : h.data?.manual)); }, [homebrew, offKey]);
+  applyHomebrew(active);
   return useMemo(() => {
-    const out = buildCompendium(homebrew || [], srd || null);
+    const out = buildCompendium(active || [], srd || null);
+    out.coreOff = offKey.split(",").includes("core");
     if (art) ["monsters", "equipment", "spells", "skills"].forEach((k) => out[k].forEach((i) => { if (art[i.key]) i.image = art[i.key]; }));
     return out;
-  }, [homebrew, srd, art, pack]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, offKey, srd, art, pack]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 export const armorByName = (name) => ARMOR.find((a) => a.id === name);

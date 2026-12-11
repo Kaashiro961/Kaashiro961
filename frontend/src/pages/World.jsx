@@ -43,7 +43,7 @@ export default function World() {
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="entity-list">
               {shown.map((e) => (
                 <Link key={e.id} to={e.id} className="panel card-hover overflow-hidden" data-testid={`entity-card-${e.id}`}>
-                  {e.image && <img src={fileUrl(e.image)} alt="" className="h-40 w-full object-cover object-top" />}
+                  {e.image && <img src={fileUrl(e.image)} alt="" className="gv-icon h-40 w-full object-cover object-top" />}
                   <div className="p-4">
                     <div className="eyebrow text-amber-500/80">{typeName[e.type] || e.type}{e.hidden && <span className="chip ml-2">{L("Hidden", "Nascosto")}</span>}</div>
                     <h3 className="mt-1 font-display text-lg text-amber-100">{e.name}</h3>

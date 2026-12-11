@@ -134,7 +134,8 @@ export default function CharacterCreator() {
     catch { toast.error(L("Could not save", "Salvataggio non riuscito")); }
   };
 
-  const spellList = d.spell ? comp.spells.filter((s) => spellFits(s, d.spell?.classes || []) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
+  const coreOff = !!comp.coreOff, badge = (x) => <span className="ml-1 rounded bg-slate-700/70 px-1 align-middle text-[9px] font-normal uppercase tracking-wide text-slate-300" data-testid="source-badge">{x.homebrew ? x.book || "Homebrew" : L("Core", "Base")}</span>;
+  const spellList = d.spell ? comp.spells.filter((s) => (!coreOff || s.homebrew) && spellFits(s, d.spell?.classes || []) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
   const body = [
     <div className="space-y-5" key="0">
       <div className="grid gap-4 sm:grid-cols-3">
@@ -144,8 +145,8 @@ export default function CharacterCreator() {
       </div>
       <div>
         <div className="eyebrow mb-2">{L("Species", "Specie")}</div>
-        <div className="mb-3 flex flex-wrap gap-1.5">{R.groups.map((g) => <button type="button" key={g} onClick={() => setGroup(g)} data-testid={`species-group-${g}`} className={`chip ${group === g ? "chip-on" : ""}`}>{g}</button>)}</div>
-        <div className="grid gap-2 sm:grid-cols-3">{R.species.filter((s) => s.group === group).map((s) => <Pick key={s.id} on={ch.species === s.id} onClick={() => set({ species: s.id, lineage: "" })} data-testid={`species-${s.id}`}>{N(s.n)}</Pick>)}</div>
+        <div className="mb-3 flex flex-wrap gap-1.5">{R.groups.filter((g) => !coreOff || R.species.some((s) => s.group === g && s.homebrew)).map((g) => <button type="button" key={g} onClick={() => setGroup(g)} data-testid={`species-group-${g}`} className={`chip ${group === g ? "chip-on" : ""}`}>{g}</button>)}</div>
+        <div className="grid gap-2 sm:grid-cols-3">{R.species.filter((s) => s.group === group && (!coreOff || s.homebrew)).map((s) => <Pick key={s.id} on={ch.species === s.id} onClick={() => set({ species: s.id, lineage: "" })} data-testid={`species-${s.id}`}>{N(s.n)}{badge(s)}</Pick>)}</div>
         {sp && <p className="mt-3 text-sm text-muted-foreground" data-testid="species-desc">{sp.note && <span className="mb-1 block text-slate-200">{sp.note}</span>}{sp.desc}</p>}
         {sp?.lin.length > 0 && <Field label={L("Lineage / ancestry", "Lignaggio / ascendenza")} className="mt-3 max-w-xs"><select className="sel" value={ch.lineage} onChange={(e) => set({ lineage: e.target.value })} data-testid="char-lineage-select"><option value="">—</option>{sp.lin.map((l) => <option key={l}>{l}</option>)}</select></Field>}
       </div>
@@ -155,9 +156,9 @@ export default function CharacterCreator() {
       </div>}
     </div>,
     <div className="space-y-5" key="1">
-      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{R.classes.map((c) => (
+      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{R.classes.filter((c) => !coreOff || c.homebrew).map((c) => (
         <Pick key={c.id} on={ch.cls === c.id} onClick={() => set({ cls: c.id, subclass: "", skills: [], cantrips: [], spells: [] })} data-testid={`class-${c.id}`}>
-          <div className="font-medium">{N(c.n)}</div>{c.role && <div className="text-xs text-amber-300/90">{N(c.role)}</div>}<div className="eyebrow mt-0.5">d{c.hd} · {c.prim.map((a) => N(ABIL[a]).slice(0, 3)).join("/")}</div>
+          <div className="font-medium">{N(c.n)}{badge(c)}</div>{c.role && <div className="text-xs text-amber-300/90">{N(c.role)}</div>}<div className="eyebrow mt-0.5">d{c.hd} · {c.prim.map((a) => N(ABIL[a]).slice(0, 3)).join("/")}</div>
         </Pick>))}</div>
       {cls && <>
         {Object.keys(cls.features || {}).length > 0 && <details className="rounded-md border p-3 text-sm" data-testid="class-features"><summary className="cursor-pointer text-amber-200">{L("Class features, level by level", "Privilegi di classe, livello per livello")}</summary>
@@ -283,6 +284,7 @@ export default function CharacterCreator() {
       <div className="flex items-center gap-4">
         <Portrait src={ch.portrait} name={ch.name} className="h-24 w-24" />
         <UploadButton onUploaded={(f) => set({ portrait: f.url })} testid="portrait-upload">{L("Upload portrait", "Carica ritratto")}</UploadButton>
+        {ch.portrait && <Button type="button" size="sm" variant="ghost" onClick={() => set({ portrait: "" })} data-testid="portrait-remove">{L("Remove icon", "Rimuovi icona")}</Button>}
       </div>
       {!inv && <Field label={L("Appearance", "Aspetto")}><Textarea rows={2} value={ch.appearance} onChange={(e) => set({ appearance: e.target.value })} data-testid="char-appearance-input" /></Field>}
       {inv && <div className="rounded-md border bg-background/50 p-4 text-sm text-muted-foreground" data-testid="story-guide">

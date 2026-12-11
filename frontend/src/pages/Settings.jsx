@@ -7,6 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { LegalFooter } from "@/components/LegalFooter";
+import { Switch } from "@/components/ui/switch";
+import { useIcons } from "@/lib/icons";
 import { api } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
@@ -40,6 +42,11 @@ export default function Settings() {
         </div>
         <p className="text-xs text-muted-foreground">{me?.has_subscription ? L("Opens the secure Stripe page: change card, download invoices, cancel.", "Apre la pagina sicura di Stripe: cambio carta, fatture, annullamento.") : L("The button becomes active once you have a paid subscription.", "Il pulsante si attiva quando hai un abbonamento a pagamento.")}</p>
       </section>
+      <section className="panel mt-4 space-y-2 p-5 text-sm" data-testid="settings-look">
+        <div className="eyebrow">{L("Look", "Aspetto")}</div>
+        <IconsSwitch />
+        <p className="text-xs text-muted-foreground">{L("When off, portraits and pictures of characters, Codex entries, monsters, items and clue cards are hidden for a text-only layout. It applies to this device.", "Quando è spento, ritratti e immagini di personaggi, voci del Codex, mostri, oggetti e indizi vengono nascosti per una vista di solo testo. Vale per questo dispositivo.")}</p>
+      </section>
       <section className="panel mt-4 space-y-2 p-5 text-sm" data-testid="settings-legal">
         <div className="eyebrow">{L("Documents", "Documenti")}</div>
         <div className="flex flex-wrap gap-4"><Link className="underline hover:text-amber-300" to="/privacy" data-testid="settings-privacy">Privacy Policy</Link><Link className="underline hover:text-amber-300" to="/termini" data-testid="settings-terms">{L("Terms of Service", "Termini di Servizio")}</Link><Link className="underline hover:text-amber-300" to="/licenze" data-testid="settings-licenses">{L("Legal notes & licences", "Note Legali e Licenze")}</Link></div>
@@ -49,6 +56,12 @@ export default function Settings() {
   );
 }
 
+
+export function IconsSwitch({ compact }) {
+  const { L } = useL();
+  const [on, set] = useIcons();
+  return <label className={`flex items-center gap-3 ${compact ? "text-xs text-muted-foreground" : "justify-between"}`}>{L("Show icons", "Mostra icone")}<Switch checked={on} onCheckedChange={set} data-testid="icons-switch" /></label>;
+}
 
 export function NicknameBox({ me, first }) {
   const { L } = useL();

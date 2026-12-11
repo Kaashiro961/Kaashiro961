@@ -76,7 +76,7 @@ export function ClueBoard({ nb, put, canEdit, shared, faces = [], entities = [],
             <div key={c.id} onPointerDown={(e) => down(e, c)} onClick={() => click(c)} data-testid={`board-card-${c.id}`}
               className={`absolute select-none rounded-sm p-1.5 text-[12px] leading-tight text-slate-900 shadow-lg ${from === c.id ? "ring-2 ring-red-500" : ""}`} style={{ left: at[c.id].x, top: at[c.id].y, width: CW, minHeight: hOf(c), touchAction: "none", opacity: c.hidden ? 0.6 : 1, background: c.kind === "note" && shared ? "#fef08a" : paper, borderTop: `5px solid ${color}` }}>
               <span className="absolute -top-2 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full border border-black/40" style={{ background: color }} />
-              {c.img && <img src={fileUrl(c.img)} alt="" draggable={false} className="mb-1 h-24 w-full rounded-sm object-cover" />}
+              {c.img && <img src={fileUrl(c.img)} alt="" draggable={false} className="gv-icon mb-1 h-24 w-full rounded-sm object-cover" />}
               <div className="text-[9px] font-semibold uppercase tracking-wide opacity-60">{L(KINDS[c.kind][0], KINDS[c.kind][1])}</div>
               <div className="break-words">{c.text}</div>
               {c.note && <div className="mt-0.5 whitespace-pre-wrap text-[10px] opacity-80">{c.note}</div>}

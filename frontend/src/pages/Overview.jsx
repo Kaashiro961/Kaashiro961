@@ -1,3 +1,5 @@
+import { Feather } from "lucide-react";
+import { ActiveBooks } from "@/components/ActiveBooks";
 import { api as xApi, fileUrl as xFile } from "@/lib/api";
 import { toast as xToast } from "sonner";
 
@@ -88,10 +90,11 @@ export default function Overview() {
     ["maps", MapPin, L("Maps", "Mappe"), counts.maps, L("Upload a map and pin your world onto it.", "Carica una mappa e appunta sopra il tuo mondo.")],
     ["timeline", History, L("Timeline", "Cronologia"), counts.events, L("Ages, wars and the events of your story.", "Ere, guerre e gli eventi della tua storia.")],
     ["graph", Network, L("Relationships", "Relazioni"), null, L("Who is tied to whom: the web of your world.", "Chi è legato a chi: la rete del tuo mondo.")],
+    ["solo", Feather, L("Solo play", "Gioco in solitaria"), null, L("Play your own campaign: the AI is the master.", "Gioca la tua campagna: il master è l'IA.")],
     ["board", Waypoints, L("Clue board", "Bacheca indizi"), null, L("Clues, suspects and places joined by threads.", "Indizi, sospettati e luoghi collegati dai fili.")],
     ["compendium", Library, L("Compendium", "Compendio"), null, L("Spells, monsters, items, feats and conditions.", "Incantesimi, mostri, oggetti, talenti e condizioni.")],
     ["homebrew", Sparkles, "Homebrew", counts.homebrew, L("Create your own monsters, magic items and gear.", "Crea mostri, oggetti magici ed equipaggiamento tuoi.")],
-  ].filter(([to]) => to !== "board" || camp?.ruleset === "investigator").filter(([to]) => can(to === "characters" ? "x" : to === "graph" ? "world" : to) || ["characters", "compendium", "board"].includes(to));
+  ].filter(([to]) => to !== "solo" || gm).filter(([to]) => to !== "board" || camp?.ruleset === "investigator").filter(([to]) => can(to === "characters" ? "x" : to === "graph" ? "world" : to) || ["characters", "compendium", "board", "solo"].includes(to));
   return (
     <div className="mx-auto max-w-6xl">
       {camp?.image && <img src={fileUrl(camp.image)} alt="" data-testid="overview-cover" className="mb-8 h-44 w-full rounded-2xl border object-cover sm:h-56" />}
@@ -109,6 +112,7 @@ export default function Overview() {
         {gm && counts.characters > 0 && <span className="text-xs text-muted-foreground">{L("Locked: the campaign already has characters.", "Bloccata: la campagna ha già dei personaggi.")}</span>}
       </div>}
       {gm && camp && <SharePanel camp={camp} />}
+      {gm && camp && <ActiveBooks cid={cid} />}
       {camp && !gm && <p className="mb-6 text-sm text-muted-foreground" data-testid="player-banner">{L("You are a player in this campaign. Master:", "Sei un giocatore in questa campagna. Master:")} {camp.owner_name}</p>}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map(([to, Icon, label, count, desc], i) => (

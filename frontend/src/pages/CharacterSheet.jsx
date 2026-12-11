@@ -1,3 +1,4 @@
+import { IconsSwitch } from "@/pages/Settings";
 import { Traits, restTraits } from "@/components/Traits";
 import { rulesOf as rulesFor } from "@/data/investigator";
 import { VisToggle } from "@/components/common";
@@ -72,6 +73,7 @@ export default function CharacterSheet() {
         <div className="min-w-0 flex-1">
           <div className="eyebrow text-amber-500/80">{L("Level", "Livello")} {ch.level}{ch.alignment ? ` · ${ch.alignment}` : ""}</div>
           <h1 className="text-3xl text-amber-50" data-testid="sheet-name">{ch.name}</h1>
+          <IconsSwitch compact />
           <p className="text-sm text-muted-foreground">{d.sp ? N(d.sp.n) : ""}{ch.lineage ? ` (${ch.lineage})` : ""} · {d.cls ? N(d.cls.n) : ""}{d.cls?.role ? ` (${N(d.cls.role)})` : ""}{d.parts.length > 1 ? ` ${d.parts[0].level}${d.parts.slice(1).map((c) => ` / ${N(CLASS[c.id].n)} ${c.level}`).join("")}` : ""}{ch.subclass ? ` — ${ch.subclass}` : ""}{d.bg ? ` · ${N(d.bg.n)}` : ""}</p>
         </div>
         {!canEdit && <span className="chip" data-testid="sheet-readonly">{L("Read only", "Sola lettura")}</span>}
@@ -197,7 +199,7 @@ export default function CharacterSheet() {
         </div>
       </div>
 
-      {leveling && <LevelUp spells={comp.spells} ch={ch} open onClose={() => setLeveling(false)} onApply={(body) => m.update.mutateAsync(body).then(() => { setLeveling(false); toast.success(`${L("Level", "Livello")} ${body.level}!`); })} />}
+      {leveling && <LevelUp spells={comp.coreOff ? comp.spells.filter((x) => x.homebrew) : comp.spells} ch={ch} open onClose={() => setLeveling(false)} onApply={(body) => m.update.mutateAsync(body).then(() => { setLeveling(false); toast.success(`${L("Level", "Livello")} ${body.level}!`); })} />}
       <Modal open={!!detail} onClose={() => setDetail(null)} title={L("Details", "Dettagli")}>{detail && <ItemDetail item={detail} />}{detail?.section === "spells" && canEdit && d.spell && <CastSpell key={detail.id} cid={cid} ch={ch} d={d} spell={detail} save={save} />}</Modal>
       {resting && <ShortRest ch={ch} d={d} open onClose={() => setResting(false)} save={save} />}
       <Modal open={adding} onClose={() => setAdding(false)} title={L("Add to inventory", "Aggiungi all'inventario")} testid="inventory-dialog">

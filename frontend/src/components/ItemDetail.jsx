@@ -7,7 +7,7 @@ export function ItemDetail({ item }) {
   const val = (v) => (Array.isArray(v) ? (Array.isArray(v[0]) ? v.map(N).join(", ") : N(v)) : v);
   return (
     <div data-testid="item-detail" className="space-y-4">
-      {item.image && <img src={item.image} alt={N(item.n)} className="mx-auto aspect-square w-64 max-w-full rounded-xl border border-amber-400/30 object-cover shadow-lg" data-testid="item-image" />}
+      {item.image && <img src={item.image} alt={N(item.n)} className="gv-icon mx-auto aspect-square w-64 max-w-full rounded-xl border border-amber-400/30 object-cover shadow-lg" data-testid="item-image" />}
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-display text-2xl text-amber-100">{N(item.n)}</h3>

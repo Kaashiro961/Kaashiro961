@@ -9,6 +9,9 @@ import Board from "@/pages/Board";
 import { Waypoints } from "lucide-react";
 import Plan from "@/pages/Plan";
 import Manuals from "@/pages/Manuals";
+import Solo from "@/pages/Solo";
+import "@/lib/icons";
+import { Feather } from "lucide-react";
 import { useState } from "react";
 import "@/App.css";
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -54,14 +57,14 @@ function CampaignLayout() {
   const { L } = useL();
   const loc = useLocation();
   const [search, setSearch] = useState(false);
-  const { camp, me, isError, can } = useCamp(cid);
+  const { camp, me, isError, can, gm } = useCamp(cid);
   useCompendium(cid);
   const slim = /\/tabletop\/.+/.test(loc.pathname);
   const nav = [
-    ["", Compass, L("Overview", "Panoramica")], ["characters", Users, L("Characters", "Personaggi")], ["tabletop", Dices, L("Tabletop", "Tavolo virtuale")],
+    ["", Compass, L("Overview", "Panoramica")], ["characters", Users, L("Characters", "Personaggi")], ["tabletop", Dices, L("Tabletop", "Tavolo virtuale")], ["solo", Feather, L("Solo play", "Gioco in solitaria")],
     ["world", BookOpen, L("World codex", "Codex del mondo")], ["maps", MapPin, L("Maps", "Mappe")], ["timeline", History, L("Timeline", "Cronologia")],
     ["graph", Network, L("Relationships", "Relazioni")], ["board", Waypoints, L("Clue board", "Bacheca indizi")], ["compendium", Library, L("Compendium", "Compendio")], ["homebrew", Sparkles, "Homebrew"],
-  ].filter(([to]) => to !== "board" || camp?.ruleset === "investigator").filter(([to]) => ({ world: can("world"), graph: can("world"), maps: can("maps"), timeline: can("timeline"), tabletop: can("tabletop"), homebrew: can("homebrew") })[to] ?? true);
+  ].filter(([to]) => to !== "board" || camp?.ruleset === "investigator").filter(([to]) => ({ solo: gm, world: can("world"), graph: can("world"), maps: can("maps"), timeline: can("timeline"), tabletop: can("tabletop"), homebrew: can("homebrew") })[to] ?? true);
   if (isError) return (
     <div className="flex h-full flex-col items-center justify-center gap-4" data-testid="campaign-missing">
       <p className="text-muted-foreground">{L("This campaign does not exist.", "Questa campagna non esiste.")}</p>
@@ -215,6 +218,7 @@ export default function App() {
             <Route path="compendium/:section" element={<Compendium />} />
             <Route path="homebrew" element={<Homebrew />} />
             <Route path="board" element={<Board />} />
+            <Route path="solo" element={<Solo />} />
           </Route>
         </Routes>
         </ClerkAuthProvider>

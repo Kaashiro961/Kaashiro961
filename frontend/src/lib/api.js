@@ -22,6 +22,8 @@ const PLAN_MSG = {
   plan_share: "La condivisione dei manuali con i giocatori è del piano Pro.",
   plan_board: "La lavagna degli indizi si sblocca con un abbonamento del master o con il Pacchetto Investigatore a Vita.",
   plan_export: "L'esportazione della campagna è del piano Pro.",
+  plan_solo: "Hai finito i turni con il master IA: Free 5 di prova, Adventurer 40 al mese, Master 150 al mese.",
+  plan_solo_tools: "Riassunto nel diario e indizi in bacheca dal gioco in solitaria sono del piano Master.",
   plan_identikit: "Le generazioni IA sono finite per il tuo piano.",
 };
 http.interceptors.response.use((r) => r, async (err) => {
