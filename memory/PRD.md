@@ -186,3 +186,8 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - `GET /api/campaigns/{cid}/export.pdf` (reportlab): PDF impaginato con personaggi, identikit, lavagna, collegamenti e immagini; solo master Pro.
 - Carte della lavagna con `at` (momento in cui diventano visibili); "Cronologia del caso" sotto la lavagna, raggruppata per giorno di gioco.
 - I segnalini dei personaggi nel VTT mostrano sempre il ritratto attuale della scheda.
+
+## Dic 2026 — Marchio del Cacciatore, TS contro morte, Codex (iteration_10: backend 93/93; UI verificata solo per campi Codex e pallini sulla scheda)
+- Marchio del Cacciatore: bersaglio sulla mappa, badge sul segnalino, +1d6 forza (d10 al 20°), vantaggio al 17°, usi gratuiti (`extra.hm_used`), sposta marchio a 0 PF, concentrazione. Flusso VTT NON ancora provato dal vivo.
+- TS contro morte: `components/DeathSaves.jsx` (`extra.death {s,f}`); a 0 PF il pannello VTT mostra solo i tiri; azioni bloccate in `turnCheck`.
+- Codex: campi per tipo (`TYPE_FIELDS`), relazioni "Solo master" (`link.hidden`) filtrate lato server; grafo relazioni marca i nascosti per il master.

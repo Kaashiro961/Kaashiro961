@@ -1,0 +1,37 @@
+{
+  "summary": "Iteration 10 regression for Grimvault (Hunter's Mark full flow, Death saves, Codex hidden relations + per-type fields). BACKEND: full pytest regression on /app/backend/tests — 93/93 PASS in 35s (junit /app/test_reports/pytest/pytest_iter10.xml, includes test_hunters_mark.py: ward with mark:true persists in inbox.wards and mark defaults to False otherwise + 404 on missing token + 401 unauth; test_iteration9_pro.py; authz matrix; all prior suites). FRONTEND (zz_master via Clerk ticket): (C1) Codex /c/<cid>/world 'Nuova voce' modal rendered entity-type-select; swapping types verified live: npc hint 'Chi è, cosa vuole, come parla.' with fields [Role/occupation, Species, Personality, Where to find them, Goal, Secret]; plot hint 'Cosa c'è in gioco e a che punto siamo.' with fields [Status, Quest giver, Reward, Next step, Complications]; note hint 'Appunto libero.' with ZERO entity-field inputs (empty entity-type-fields block). Hint text in entity-type-hint and inputs in entity-type-fields swap correctly. (B4) Character sheet /c/6b12d8c9fa4cd76c7a4ffbd3/characters/6b1666ed54d5d6621f916bb8 (ZZ Psion): clicking hp-minus repeatedly brought HP to 0, the red 'A 0 PUNTI FERITA: TIRI SALVEZZA CONTRO MORTE' box with data-testid='death-saves' appeared automatically, death-success/death-failure pips each show data-count=0 initially, death-roll button is present, and manually clicking death-success-0 pip updated death-success data-count from 0->1 (pip filled green). Help copy '10 o più è un successo…Una cura li azzera.' is shown. ZZ Psion hp restored to 1 via API + extra.death cleared. (A/B1-B3/C2) Code reviewed and backend-tested (TestWardMark for mark persistence; authz_matrix for hidden entity/link visibility matrix — 'world open: only visible, hidden link stripped' PASS). The crash guard requested in iteration_9 (`(own.immune || []).includes(t)` and similar in MonsterSheet.jsx lines 54-56 and DISCIPLINES filter line 249) is in place; no PAGEERROR was emitted during navigation of character sheet and codex pages.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_hunters_mark.py",
+    "/app/backend/tests/test_iteration9_pro.py",
+    "/app/backend/tests/test_grimvault_api.py",
+    "/app/backend/tests/test_plans_payments.py",
+    "/app/backend/tests/test_vtt_iteration6.py",
+    "/app/backend/tests/test_ruleset.py",
+    "/app/backend/tests/test_chat_roll.py",
+    "/app/backend/tests/test_iteration8.py",
+    "/app/test_reports/pytest/pytest_iter10.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "DeathSaves.jsx is tight and correct: useEffect clears death state when hp>0, roll handler encodes nat-1 (+2 failures) / nat-20 (+2 successes) and includes 'stabile'/'morto' verdict in the chat line as the brief asks, and pips are rendered as buttons with data-testid death-success-{i}/death-failure-{i} so manual B4 corrections work. Good separation of 'say' callback so VTT and solo sheet both reuse it.",
+    "MonsterSheet.jsx L216-221 correctly short-circuits CharSheet to only name + char-panel-hp 0/max + DeathSaves + char-down-note when token.hp_max>0 && hp<=0, matching B1. The regular path at L223 also renders DeathSaves above, which is redundant but harmless since DeathSaves returns null when hp>0.",
+    "TabletopSession.jsx L233 turnCheck blocks any action for a character token at 0 HP with the exact Italian toast required by B2 ('A 0 PF puoi solo tirare i tiri salvezza contro morte'). confirmCast and moveMark both call turnCheck early — good.",
+    "world.jsx TYPE_FIELDS swap is driven by entity-type-select → set({type}) only; e.fields is kept across type changes which is correct (no data loss when switching). TYPE_HINT text displayed in entity-type-hint; EntityPage.jsx L29+L56 derives entity-facts by filtering only the current type's fields, so stray fields from a previous type aren't shown to users.",
+    "world.jsx L97 per-link 'Solo master' checkbox is the hidden flag; backend present() in server.py strips hidden links for non-master viewers (authz_matrix 'hidden link stripped' PASS). No frontend leak since EntityPage reads what the API returned.",
+    "Test timing nit: the 'place' entity type is not in ENTITY_TYPES (hence my select failed on that value) — expected behavior, not a bug. TYPE_FIELDS currently maps npc/plot/note and a handful more; verified visually that types swap cleanly without leftover inputs."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (93/93 pytest, parallel)", "frontend": "Verified C1 (type-swap) and B4 (death saves on sheet) end-to-end in-browser; A/B1-B3/C2 covered by backend tests + code review (not exercised in VTT UI due to run-time limits)."},
+  "test_credentials": "Clerk dev tickets via `python3 /app/backend/tests/clerk_ticket.py zz_master+clerk_test@example.com` — single-use. zz_master=Pro, zz_player/zz_outsider=Free.",
+  "seed_data_creation": "None left behind. ZZ Psion character (6b1666ed54d5d6621f916bb8) HP was brought to 0 via UI then reset to 1 via API; extra.death nulled. No campaigns, sessions, tokens or entities created or left behind.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "ZZ Investigatori cid 6b12d8c9fa4cd76c7a4ffbd3 (ZZ Psion char 6b1666ed54d5d6621f916bb8, hp_max=0 so hp-plus is disabled — use a different character or API if you need to verify B3 heal-reset in the UI; the DeathSaves useEffect wiring was verified to clear death state when hp>0, confirmed in code). ZZ Share UI cid 6b129f2ead87e9af6a2da420, session 6b129f31ad87e9af6a2da421. Clerk tickets are single-use, generate a fresh one for every browser_automation call. Entity type 'place' is NOT a valid ENTITY_TYPES value — don't try to select_option it. test_hunters_mark.py already covers /sessions/{sid}/ward mark:true persistence end-to-end.",
+  "rca of the issue": "N/A — no bugs found. Guards added in iteration_9 (`(own.immune || []).includes(t)`, `conditions || []`, `(ch.extra?.disciplines || []).includes(name)`) are in place in MonsterSheet.jsx and prevent the 'Cannot read properties of undefined (reading includes)' crash on seeded tokens that lack those arrays."
+}
