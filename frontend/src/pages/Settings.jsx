@@ -19,7 +19,7 @@ export default function Settings() {
     try { const r = await api.post("/payments/portal", { origin_url: window.location.origin }); window.location.assign(r.url); }
     catch (e) { toast.error(e.response?.status === 404 ? L("There is no paid subscription on this account.", "Su questo account non c'è un abbonamento a pagamento.") : L("Could not open the subscription page", "Non riesco ad aprire la pagina dell'abbonamento")); setBusy(false); }
   };
-  const plan = !me ? "…" : me.pro_forever ? L("Pro (owner, free forever)", "Pro (proprietario, gratis per sempre)") : me.trial ? L("Pro trial", "Prova gratuita Pro") : me.pro ? "Pro" : L("Free", "Gratuito");
+  const plan = !me ? "…" : me.pro_forever ? L("Pro (owner, free forever)", "Pro (proprietario, gratis per sempre)") : me.trial ? L("Adventurer trial", "Prova gratuita Adventurer") : me.pro ? "Pro" : me.plus ? "Adventurer" : L("Free", "Gratuito");
   return (
     <div className="mx-auto max-w-3xl px-5 py-10" data-testid="settings-page">
       <Link to="/" className="text-sm text-muted-foreground hover:text-amber-300" data-testid="settings-back">← {L("Campaigns", "Campagne")}</Link>
@@ -33,7 +33,7 @@ export default function Settings() {
       </section>
       <section className="panel mt-4 space-y-3 p-5 text-sm" data-testid="settings-subscription">
         <div className="eyebrow">{L("Subscription", "Abbonamento")}</div>
-        <p>{L("Current plan", "Piano attuale")}: <b className="text-amber-200" data-testid="settings-plan">{plan}</b>{me?.pro && !me.pro_forever && me.pro_until ? ` · ${me.pro_cancelled || me.trial ? L("until", "fino al") : L("renews around", "si rinnova intorno al")} ${new Date(me.pro_until * 1000).toLocaleDateString()}` : ""}</p>
+        <p>{L("Current plan", "Piano attuale")}: <b className="text-amber-200" data-testid="settings-plan">{plan}</b>{me?.plus && !me.pro_forever && me.pro_until ? ` · ${me.pro_cancelled || me.trial ? L("until", "fino al") : L("renews around", "si rinnova intorno al")} ${new Date(me.pro_until * 1000).toLocaleDateString()}` : ""}</p>
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy || !me?.has_subscription} onClick={portal} data-testid="manage-subscription">{busy ? "…" : L("Manage or cancel subscription", "Gestisci o Annulla Abbonamento")}</Button>
           <Button asChild variant="secondary"><Link to="/plan" data-testid="settings-plans">{L("See plans", "Vedi i piani")}</Link></Button>

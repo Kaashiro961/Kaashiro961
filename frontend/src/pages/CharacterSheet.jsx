@@ -1,3 +1,4 @@
+import { VisToggle } from "@/components/common";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Minus, Pencil, Plus, Shield, X } from "lucide-react";
@@ -74,6 +75,7 @@ export default function CharacterSheet() {
         {canEdit && <div className="flex flex-wrap gap-2">
           {gm && people.length > 1 && <select className="sel h-8 w-44" value={ch.owner_id} onChange={(e) => save({ owner_id: e.target.value })} data-testid="sheet-owner" title={L("Player who controls this character", "Giocatore che controlla il personaggio")}>{people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name}</option>)}</select>}
           {ch.level < 20 && d.cls && <Button size="sm" onClick={() => setLeveling(true)} data-testid="sheet-levelup"><ArrowUpCircle className="mr-1 h-4 w-4" />{L("Level up", "Sali di livello")}</Button>}
+          {gm && <VisToggle name="characters" cid={cid} doc={ch} />}
           <Button size="sm" variant="outline" data-testid="sheet-pdf" onClick={async () => {
             const AB = Object.fromEntries(ABILITIES.map(([k, , itn]) => [k, itn])), sc = ch.abilities || {};
             const body = { subtitle: [ch.species, d.cls ? N(d.cls.n) : ch.cls, ch.subclass, `${L("level", "livello")} ${d.lvl}`, ch.background].filter(Boolean).join(" · "),
@@ -87,7 +89,7 @@ export default function CharacterSheet() {
                 { title: "Privilegi e talenti", text: [...(d.features || []), ...(d.feats || [])].map((x) => (typeof x === "string" ? x : x?.name || x?.n?.[1] || "")).filter(Boolean).join(" · ") },
                 { title: "Aspetto", text: ch.appearance || "" }, { title: "Storia", text: ch.backstory || "" }, { title: "Note", text: ch.notes || "" },
               ].map((x) => ({ ...x, rows: (x.rows || []).slice(0, 80).map((r) => r.map((c) => String(c ?? "").slice(0, 300))), text: String(x.text || "").slice(0, 12000) })) };
-            try { const a = document.createElement("a"); a.href = URL.createObjectURL(await pdfApi.postBlob(`/characters/${ch.id}/sheet.pdf`, body)); a.download = `${ch.name || "scheda"}.pdf`; a.click(); } catch { toast.error(L("Could not create the PDF", "Non riesco a creare il PDF")); }
+            try { const a = document.createElement("a"); a.href = URL.createObjectURL(await pdfApi.postBlob(`/characters/${ch.id}/sheet.pdf`, body)); a.download = `${ch.name || "scheda"}.pdf`; a.click(); } catch (e) { toast.error(e.response?.status === 402 ? L("PDF export is part of the Adventurer and Pro plans.", "L'esportazione in PDF è dei piani Adventurer e Pro.") : L("Could not create the PDF", "Non riesco a creare il PDF")); }
           }}>{L("Download PDF", "Scarica PDF")}</Button>
           <Button size="sm" variant="secondary" data-testid="sheet-long-rest" onClick={() => { save({ hp_current: d.hp, hp_temp: 0, extra: { ...ch.extra, slots_used: {}, hd_used: 0, psi_used: 0, hm_used: 0, res: {} } }); toast.success(L("Long rest: hit points, spell slots and class resources restored", "Riposo lungo: punti ferita, slot e risorse di classe ripristinati")); }}><Moon className="mr-1 h-4 w-4" />{L("Long rest", "Riposo lungo")}</Button>
           {d.cls && <Button size="sm" variant="secondary" onClick={() => setResting(true)} data-testid="sheet-short-rest"><Coffee className="mr-1 h-4 w-4" />{L("Short rest", "Riposo breve")}</Button>}
@@ -140,7 +142,7 @@ export default function CharacterSheet() {
             <ul className="space-y-1 text-sm" data-testid="sheet-training">{d.train.map((t, i) => <li key={t.id}>{i > 0 && <b className="text-amber-200">+ {N(CLASS[t.id]?.n || [t.id, t.id])}: </b>}<span className="text-muted-foreground">{t.text}</span></li>)}</ul>
           </Box>
           <Box title={L("Class features", "Privilegi di classe")}>
-            <ul className="space-y-1 text-sm" data-testid="sheet-features">{d.features.map((f, i) => { const desc = featureDesc(f.cls, f.key), name = f.name === "Subclass" && ch.subclass ? ch.subclass : f.name; return (
+            <ul className="space-y-1 text-sm" data-testid="sheet-features">{d.features.map((f, i) => { const desc = featureDesc(f.cls, f.key) || f.text, name = f.name === "Subclass" && ch.subclass ? ch.subclass : f.name; return (
               <li key={i} data-testid={`feature-${i}`}>{desc ? <details className="group"><summary className="flex cursor-pointer list-none justify-between gap-2 hover:text-amber-200"><span>{name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></summary><p className="mt-1 border-l border-amber-500/40 pl-2 text-xs leading-relaxed text-muted-foreground">{desc}</p></details>
                 : <div className="flex justify-between gap-2"><span>{name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></div>}</li>); })}</ul>
             <p className="mt-2 text-[11px] text-muted-foreground">{L("Click a feature to read what it does.", "Clicca un privilegio per leggere cosa fa.")}</p>

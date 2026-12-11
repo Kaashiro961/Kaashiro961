@@ -162,11 +162,11 @@ class TestAiCredits:
 
     def test_credits_402_outsider_no_campaign(self, creds):
         st, out = _req(creds["C"], "GET", "/ai/credits")
-        assert st == 402 and out.get("detail") == "plan_identikit"
+        assert st == 200 and out["limit"] == 2 and out["tier"] == "free"  # Free: 2 one-off trial generations
 
     def test_credits_402_outsider_in_free_campaign(self, creds, free_campaign):
-        st, _ = _req(creds["C"], "GET", f"/ai/credits?campaign_id={free_campaign}")
-        assert st == 402
+        st, out = _req(creds["C"], "GET", f"/ai/credits?campaign_id={free_campaign}")
+        assert st == 200 and out["limit"] == 2
 
     def test_429_at_limit(self, creds, pro_campaign):
         from datetime import datetime, timezone

@@ -25,6 +25,8 @@ export default function Campaigns() {
   const done = () => { qc.invalidateQueries({ queryKey: ["campaigns"] }); setForm(null); };
   const save = useMutation({ mutationFn: (b) => (b.id ? api.put(`/campaigns/${b.id}`, b) : api.post("/campaigns", b)), onSuccess: done, onError: (e) => e?.response?.status !== 402 && toast.error(e?.response?.status === 409 ? L("The rules can only change while the campaign has no characters", "Le regole si possono cambiare solo finché la campagna non ha personaggi") : L("Could not save", "Salvataggio non riuscito")) });
   const remove = useMutation({ mutationFn: (id) => api.del(`/campaigns/${id}`), onSuccess: done });
+  const { data: allManuals = [] } = useQuery({ queryKey: ["my-manuals"], queryFn: () => api.get("/my/manuals") });
+  const myManuals = allManuals.filter((m) => m.status === "ready");
   const blank = { name: "", setting: "", description: "", image: "", ruleset: "dnd2024" };
 
   const pending = localStorage.getItem("gv-invite");
@@ -85,6 +87,10 @@ export default function Campaigns() {
                 </button>))}</div>
               <p className="mt-1 text-xs text-muted-foreground">{L("You can change it later, as long as the campaign has no characters.", "Puoi cambiarla anche dopo, finché la campagna non ha personaggi.")}</p>
             </Field>
+            {!form.id && myManuals.length > 0 && <Field label={L("Rules from your PDF manuals", "Regole dai tuoi manuali PDF")}>
+              <div className="space-y-1" data-testid="campaign-manuals">{myManuals.map((m) => <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-md border p-2 text-sm"><input type="checkbox" className="accent-amber-500" checked={(form.manuals || []).includes(m.id)} onChange={(e) => setForm({ ...form, manuals: e.target.checked ? [...(form.manuals || []), m.id] : (form.manuals || []).filter((x) => x !== m.id) })} data-testid={`campaign-manual-${m.id}`} />{m.name}<span className="text-xs text-muted-foreground">{Object.values(m.counts || {}).reduce((a, b) => a + b, 0)} {L("entries", "contenuti")}</span></label>)}</div>
+              <p className="mt-1 text-xs text-muted-foreground">{L("Classes, species, spells, monsters and rules of the chosen manuals will be playable in this campaign.", "Classi, specie, incantesimi, mostri e regole dei manuali scelti saranno giocabili in questa campagna.")}</p>
+            </Field>}
             <div className="flex flex-wrap items-center gap-3">
               {form.image && <img src={fileUrl(form.image)} alt="" className="h-16 w-28 rounded-lg border object-cover" data-testid="campaign-cover-preview" />}
               <UploadButton testid="campaign-cover-upload" onUploaded={(f) => setForm((p) => ({ ...p, image: f.url }))}>{L("Cover image", "Immagine di copertina")}</UploadButton>

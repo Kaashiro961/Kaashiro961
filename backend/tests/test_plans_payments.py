@@ -179,12 +179,16 @@ class TestRtcPlan:
 
 # ---------- /identikit plan check (no real AI generation) ----------
 class TestIdentikitPlan:
-    def test_identikit_free_no_pro_campaign_402(self, tokens):
-        """Free user without a Pro campaign_id must get 402 plan_identikit BEFORE launching the AI task."""
+    def test_identikit_free_trial_used_up_402(self, tokens):
+        """Free user: once the 2 trial generations are used, 402 plan_ai BEFORE launching the AI task."""
+        import pymongo
+        db = pymongo.MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+        me = requests.get(f"{API}/me", headers=_h(tokens["outsider"]["jwt"]), timeout=15).json()
+        db.ai_usage.update_one({"owner_id": me["user_id"], "month": "once"}, {"$set": {"n": 2}}, upsert=True)
         r = requests.post(f"{API}/identikit", headers=_h(tokens["outsider"]["jwt"]),
                           json={"description": "man with scar", "sketch": "", "campaign_id": ""}, timeout=15)
         assert r.status_code == 402, r.text
-        assert r.json().get("detail") == "plan_identikit"
+        assert r.json().get("detail") == "plan_ai"
 
 
 # ---------- Payments: Stripe checkout ----------

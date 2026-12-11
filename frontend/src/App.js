@@ -90,7 +90,7 @@ function CampaignLayout() {
               className="flex h-9 w-full min-w-0 max-w-md items-center gap-2 rounded-full border bg-background/60 px-3 text-sm text-muted-foreground transition-colors hover:border-amber-500/50">
               <Search className="h-4 w-4" /><span className="flex-1 text-left">{L("Search everything…", "Cerca ovunque…")}</span><kbd className="hidden font-mono text-[10px] sm:block">Ctrl K</kbd>
             </button>
-            <div className="flex items-center gap-3"><DiceStyle pro={!!me?.pro} /><LangSwitch /><UserButton /></div>
+            <div className="flex items-center gap-3"><DiceStyle pro={!!me?.plus} /><LangSwitch /><UserButton /></div>
           </header>
         )}
         <main className={`min-h-0 flex-1 ${slim ? "" : "overflow-y-auto px-4 py-8 sm:px-8"}`}><Outlet context={{ openSearch: () => setSearch(true) }} />{!slim && <LegalFooter />}</main>
@@ -103,7 +103,7 @@ function CampaignLayout() {
 
 function CursorSync() {
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
-  useEffect(() => { setDicePro(!!me?.pro); applyCursor(!!me?.pro); }, [me?.pro]);
+  useEffect(() => { setDicePro(!!me?.plus); applyCursor(!!me?.plus); }, [me?.plus]);
   return null;
 }
 

@@ -6,8 +6,11 @@ from dotenv import load_dotenv
 load_dotenv("/app/backend/.env")
 stripe.api_key = os.environ.get("STRIPE_SECRET_KEY") or "sk_test_emergent"
 CATALOG = [{"emergent_product_id": "grimvault_pro", "name": "Grimvault Codex Pro", "tax_code": "txcd_10103001",
-            "prices": [{"lookup_key": "pro_monthly", "amount": 499, "currency": "eur", "interval": "month"},
-                       {"lookup_key": "pro_yearly", "amount": 4900, "currency": "eur", "interval": "year"}]}]
+            "prices": [{"lookup_key": "pro_monthly", "amount": 599, "currency": "eur", "interval": "month"},
+                       {"lookup_key": "pro_yearly", "amount": 5900, "currency": "eur", "interval": "year"}]},
+           {"emergent_product_id": "grimvault_adventurer", "name": "Grimvault Adventurer", "tax_code": "txcd_10103001",
+            "prices": [{"lookup_key": "adv_monthly", "amount": 299, "currency": "eur", "interval": "month"},
+                       {"lookup_key": "adv_yearly", "amount": 2900, "currency": "eur", "interval": "year"}]}]
 
 
 def get_or_create_product(entry):

@@ -97,7 +97,9 @@ export function derive(ch) {
   const skills = R.skills.map(([k, en, it, ab]) => { const prof = skillSet.has(k), exp = prof && expert.has(k); return { k, n: [en, it], ab, prof, exp, bonus: mods[ab] + (prof ? pb : 0) + (exp ? pb : 0) }; });
   const saves = ABILITIES.map(([k]) => ({ k, prof: !!cls?.saves.includes(k), bonus: mods[k] + (cls?.saves.includes(k) ? pb : 0) }));
   const features = [];
-  if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; for (let l = 1; l <= c.level; l++) (k.features[l] || []).forEach((f) => features.push({ level: l, cls: c.id, key: f, name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` })); });
+  if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; for (let l = 1; l <= c.level; l++) (k.features[l] || []).forEach((f) => features.push({ level: l, cls: c.id, key: f, text: k.hbText?.[f], name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` }));
+    const sub = k.hbSubs?.[c.main ? ch.subclass : c.subclass];
+    if (sub) Object.entries(sub.features).forEach(([l, names]) => { if (Number(l) <= c.level) names.forEach((f) => features.push({ level: Number(l), cls: c.id, key: f, text: sub.text[f], name: `${f} (${c.main ? ch.subclass : c.subclass})` })); }); });
   const sl = spellLimits(ch), lvlOf = (id) => parts.find((p) => p.id === id)?.level || 0;
   return {
     cls, sp, bg, lvl, pb, parts, scores, mods, hp, hpAuto, ac,

@@ -11,12 +11,16 @@ http.interceptors.request.use(async (cfg) => {
 });
 
 const PLAN_MSG = {
-  plan_campaigns: "Il piano gratuito include 1 campagna come master. Passa a Pro per crearne altre.",
-  plan_players: "Questa campagna ha già 4 giocatori: il master deve passare a Pro per invitarne altri.",
+  plan_campaigns: "Hai raggiunto il numero di campagne del tuo piano (Free 1, Adventurer 3). Passa a un piano superiore per crearne altre.",
+  plan_characters: "Il piano Free include 3 schede personaggio. Passa ad Adventurer per averne illimitate.",
+  plan_ai: "Hai usato le 2 generazioni IA di prova. Con Adventurer ne hai 10 al mese, con Pro 40.",
+  plan_manuals: "Hai raggiunto il limite di manuali PDF o di spazio del tuo piano. Passa a un piano superiore.",
+  plan_pdf: "L'esportazione della scheda in PDF è dei piani Adventurer e Pro.",
+  plan_players: "Questa campagna ha raggiunto il numero di giocatori del piano del master (Free 4, Adventurer 5).",
   plan_call: "Webcam e microfono sono del piano Pro del master.",
   plan_board: "La lavagna degli indizi condivisa è del piano Pro del master.",
   plan_export: "L'esportazione della campagna è del piano Pro.",
-  plan_identikit: "L'identikit con l'IA è del piano Pro del master.",
+  plan_identikit: "Le generazioni IA sono finite per il tuo piano.",
 };
 http.interceptors.response.use((r) => r, async (err) => {
   const code = err.response?.status === 402 ? err.response.data?.detail : "";

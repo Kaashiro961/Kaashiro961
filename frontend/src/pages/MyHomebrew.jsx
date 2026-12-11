@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Modal, UploadButton } from "@/components/common";
+import { ManualLibrary } from "@/components/ManualLibrary";
 import { LegalFooter } from "@/components/LegalFooter";
 import { api, fileUrl } from "@/lib/api";
 import { useL } from "@/lib/i18n";
@@ -45,6 +46,7 @@ export default function MyHomebrew() {
       <p className="mt-2 text-sm text-muted-foreground">{L("Classes and rules you write. Only you see them, plus the players of the campaigns you run.", "Classi e regole scritte da te. Le vedi solo tu, più i giocatori delle campagne in cui sei master.")}</p>
       <div className="my-5 flex flex-wrap gap-2">{Object.keys(KIND).map((k) => <Button key={k} variant={k === "class" ? "default" : "secondary"} className="min-h-10" onClick={() => setDraft({ kind: k, name: "", data: { text: "" } })} data-testid={`my-hb-new-${k}`}><Plus className="mr-1 h-4 w-4" />{L(...KIND[k])}</Button>)}</div>
       {!list.length && <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground" data-testid="my-hb-empty">{L("Nothing yet: create your first class or rule.", "Ancora nulla: crea la tua prima classe o regola.")}</p>}
+      <div className="mt-8"><ManualLibrary /></div>
       <PersonalCards list={list} onEdit={(h) => setDraft({ ...h })} onDelete={(h) => api.del(`/my/homebrew/${h.id}`).then(done, () => toast.error(L("Could not delete", "Eliminazione non riuscita")))} />
       <Modal open={!!draft} onClose={() => setDraft(null)} title={draft ? `${draft.id ? L("Edit", "Modifica") : L("New", "Nuova")}: ${L(...KIND[draft.kind])}` : ""} testid="my-hb-dialog">
         {draft && <div className="space-y-3">

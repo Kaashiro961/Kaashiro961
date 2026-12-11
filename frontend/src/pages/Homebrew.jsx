@@ -2,6 +2,7 @@ import { useEffect as useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { UploadButton } from "@/components/common";
 import { fileUrl } from "@/lib/api";
+import { ManualLibrary } from "@/components/ManualLibrary";
 import { useQuery } from "@tanstack/react-query";
 import { PersonalCards } from "@/pages/MyHomebrew";
 import { api as hbApi } from "@/lib/api";
@@ -42,6 +43,7 @@ const KINDS = {
     { n: ["Identity", "Identità"], fields: [F("name", "Name", "Nome"), F("hd", "Hit die", "Dado vita"), F("prim", "Primary abilities", "Caratteristiche primarie"), F("saves", "Saving throws", "Tiri salvezza"), F("train", "Armor, weapons, tools", "Armature, armi, strumenti"), F("caster", "Spellcasting", "Incantatore", "select", ["Nessuno", "Completo", "Mezzo"]), F("abil", "Spellcasting ability", "Caratteristica da incantatore", "select", ["int", "wis", "cha"])] },
     { n: ["Features", "Privilegi"], fields: [F("desc", "Features level by level", "Privilegi livello per livello", "area")] },
   ] },
+  subclass: { n: ["Subclass", "Sottoclasse"], steps: [{ n: ["Subclass", "Sottoclasse"], fields: [F("name", "Name", "Nome"), F("class", "Class it belongs to (exact name)", "Classe di appartenenza (nome esatto)"), F("desc", "Features level by level", "Privilegi livello per livello", "area")] }] },
   species: { n: ["Species", "Specie"], steps: [{ n: ["Traits", "Tratti"], fields: [F("name", "Name", "Nome"), F("size", "Size", "Taglia"), F("speed", "Speed", "Velocità"), F("desc", "Traits", "Tratti", "area")] }] },
   rule: { n: ["Rule", "Regola"], steps: [{ n: ["Rule", "Regola"], fields: [F("name", "Name", "Nome"), F("desc", "Text", "Testo", "area")] }] },
 };
@@ -145,7 +147,7 @@ export default function Homebrew() {
     <div className="mx-auto max-w-6xl">
       <PageHead eyebrow="Homebrew" title={L("Your creations", "Le tue creazioni")} sub={L("They appear in the compendium and search, as tabletop tokens and in character inventories.", "Compaiono nel compendio e nella ricerca, come segnalini al tavolo e negli inventari dei personaggi.")} />
       {list.length > 0 && <div className="mb-6 flex flex-wrap gap-2" data-testid="hb-new-bar">{newButtons}</div>}
-      {gm && <ManualImport cid={cid} onDone={() => qc2.invalidateQueries({ queryKey: ["homebrew"] })} />}
+      <ManualLibrary cid={cid} gm={gm} inCampaign={manuals.map((x) => x.data?.library).filter(Boolean)} onUsed={() => qc2.invalidateQueries({ queryKey: ["homebrew"] })} />
       {!list.filter((h) => h.kind !== "manual").length && <div className="mb-8"><Empty icon={Sparkles} testid="homebrew-empty" title={L("Nothing forged yet", "Ancora nulla di forgiato")} desc={L("Create a monster, a magic item or a piece of equipment, step by step or with the quick form.", "Crea mostri, oggetti, incantesimi, classi, specie o regole, passo passo o con il modulo rapido. Oppure carica il tuo manuale in PDF qui sopra.")}>{newButtons}</Empty></div>}
       {manuals.length > 0 && <section className="mb-8" data-testid="hb-manuals">
         <h2 className="mb-3 text-lg text-amber-200">{L("Manuals", "Manuali")} <span className="font-mono text-sm text-muted-foreground">{manuals.length}</span></h2>

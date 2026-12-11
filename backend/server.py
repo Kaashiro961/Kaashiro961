@@ -103,6 +103,7 @@ class CampaignIn(BaseModel):
     image: str = Field(default="", max_length=500)
     player_sections: list[str] | None = None
     ruleset: Literal["dnd2024", "investigator"] | None = None
+    manuals: list[str] = Field(default=[], max_length=10)
 
 
 class Scoped(BaseDocument):
@@ -188,7 +189,7 @@ class Event(Scoped):
 
 
 class Homebrew(Scoped):
-    kind: Literal["monster", "magic_item", "equipment", "spell", "class", "species", "rule", "manual"]
+    kind: Literal["monster", "magic_item", "equipment", "spell", "class", "subclass", "species", "rule", "manual"]
     data: dict[str, Any] = {}
 
 
@@ -221,7 +222,8 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
             await db.campaigns.update_many({"owner_id": {"$in": [None, ""]}}, {"$set": {"owner_id": uid, "owner_email": email}})
     forever = doc.get("email", "").lower() in owner_emails()
     until = doc.get("pro_until") or 0
-    return {"user_id": uid, "email": doc.get("email", ""), "name": doc.get("nickname") or doc.get("name", ""), "nickname": doc.get("nickname", ""), "pro": forever or until > time.time(), "pro_forever": forever,
+    tier = tier_of(doc)
+    return {"tier": tier, "plus": tier != "free", "user_id": uid, "email": doc.get("email", ""), "name": doc.get("nickname") or doc.get("name", ""), "nickname": doc.get("nickname", ""), "pro": tier == "pro", "pro_forever": forever,
             "pro_until": until, "pro_cancelled": bool(doc.get("pro_cancelled")),
             "has_subscription": bool(doc.get("stripe_subscription_id")),
             "trial": not forever and doc.get("pro_plan") == "trial" and until > time.time(), "trial_used": bool(doc.get("trial_started"))}
@@ -232,14 +234,34 @@ def owner_emails() -> set:
 
 
 FREE_CAMPAIGNS, FREE_PLAYERS, TRIAL_DAYS = 1, 4, 14
+# Limits per plan: free, adv (Adventurer), pro. None = unlimited. Manuals: (how many, MB per file, MB in total).
+CAMPAIGNS = {"free": 1, "adv": 3, "pro": None}
+PLAYERS = {"free": 4, "adv": 5, "pro": None}
+FREE_CHARACTERS = 3
+AI_LIMIT = {"free": 2, "adv": 10, "pro": 40}
+MANUALS = {"free": (1, 15, 15), "adv": (5, 25, 100), "pro": (None, 50, 500)}
+
+
+def tier_of(doc: dict | None) -> str:
+    doc = doc or {}
+    if doc.get("email", "").lower() in owner_emails():
+        return "pro"
+    if (doc.get("pro_until") or 0) <= time.time():
+        return "free"
+    return "adv" if str(doc.get("pro_plan") or "").startswith(("adv", "trial")) else "pro"
+
+
+async def owner_tier(camp: dict) -> str:
+    if (camp.get("owner_email") or "").lower() in owner_emails():
+        return "pro"
+    return tier_of(await db.users.find_one({"user_id": camp.get("owner_id")}))
 
 
 async def owner_is_pro(camp: dict) -> bool:
     """Plan limits follow the master (owner) of the campaign."""
     if (camp.get("owner_email") or "").lower() in owner_emails():
         return True
-    doc = await db.users.find_one({"user_id": camp.get("owner_id")}) or {}
-    return doc.get("email", "").lower() in owner_emails() or (doc.get("pro_until") or 0) > time.time()
+    return await owner_tier(camp) == "pro"
 
 
 User = Annotated[dict, Depends(current_user)]
@@ -266,7 +288,7 @@ def visible(name: str, ctx: dict) -> dict | None:
     if ctx["role"] == "master":
         return {}
     if name == "characters":
-        return {} if "characters" in ctx["sections"] else {"owner_id": ctx["uid"]}
+        return {"$or": [{"hidden": {"$ne": True}}, {"owner_id": ctx["uid"]}]} if "characters" in ctx["sections"] else {"owner_id": ctx["uid"]}
     return {"hidden": {"$ne": True}} if SECTION_OF[name] in ctx["sections"] else None
 
 
@@ -323,16 +345,20 @@ async def list_campaigns(user: User):
 
 @api.post("/campaigns")
 async def create_campaign(body: CampaignIn, user: User):
-    if not user["pro"] and not user["trial_used"]:
-        # New masters get 14 days of Pro the first time they create a campaign.
+    if user["tier"] == "free" and not user["trial_used"]:
+        # New masters get 14 days of Adventurer the first time they create a campaign.
         await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"trial_started": now_iso(), "pro_until": time.time() + TRIAL_DAYS * 86400, "pro_plan": "trial"}})
-    elif not user["pro"] and await db.campaigns.count_documents({"owner_id": user["user_id"], **LIVE}) >= FREE_CAMPAIGNS:
+    elif CAMPAIGNS[user["tier"]] is not None and await db.campaigns.count_documents({"owner_id": user["user_id"], **LIVE}) >= CAMPAIGNS[user["tier"]]:
         raise HTTPException(402, "plan_campaigns")
     doc = {"name": body.name, "description": body.description, "setting": body.setting, "image": body.image, "created_at": now_iso(),
            "owner_id": user["user_id"], "owner_email": user["email"], "owner_name": user["name"], "members": [],
            "invite_code": secrets.token_urlsafe(16), "player_sections": ["characters", "tabletop"], "ruleset": body.ruleset or "dnd2024"}
     res = await db.campaigns.insert_one(doc)
     doc["_id"] = res.inserted_id
+    for mid in body.manuals[:10]:  # manuals of the master's library chosen as rules of the new campaign
+        man = await db.manuals.find_one({"_id": oid(mid), "owner_id": user["user_id"], "status": "ready"})
+        if man:
+            await apply_manual(man, str(res.inserted_id), user["user_id"])
     return campaign_out(doc, ctx_of(doc, user))
 
 
@@ -343,7 +369,8 @@ async def get_campaign(cid: str, user: User):
     if ctx["role"] == "master" and not camp.get("invite_code"):
         camp["invite_code"] = secrets.token_urlsafe(16)
         await db.campaigns.update_one({"_id": camp["_id"]}, {"$set": {"invite_code": camp["invite_code"], "owner_name": user["name"]}})
-    return {**campaign_out(camp, ctx), "pro": await owner_is_pro(camp)}
+    tier = await owner_tier(camp)
+    return {**campaign_out(camp, ctx), "pro": tier == "pro", "tier": tier}
 
 
 @api.put("/campaigns/{cid}")
@@ -520,7 +547,7 @@ async def invite_join(code: str, user: User):
     camp = await invite_campaign(code)
     uid = user["user_id"]
     if camp.get("owner_id") != uid:
-        if len(camp.get("members", [])) >= FREE_PLAYERS and not await owner_is_pro(camp):
+        if (cap := PLAYERS[await owner_tier(camp)]) is not None and len(camp.get("members", [])) >= cap:
             raise HTTPException(402, "plan_players")
         await db.campaigns.update_one({"_id": camp["_id"], "members.user_id": {"$ne": uid}},
                                       {"$push": {"members": {"user_id": uid, "name": user["name"], "email": user["email"], "joined_at": now_iso()}}})
@@ -594,6 +621,8 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
     """Strip what a player may not see from already-visible documents."""
     if ctx["role"] == "master":
         return outs
+    if name == "homebrew" and not await owner_is_pro(ctx["camp"]):  # PDF manuals are shared with the table only on Pro
+        outs = [o for o in outs if o.get("kind") != "manual" and not (o.get("data") or {}).get("manual")]
     hid = await hidden_entity_ids(ctx) if name in ("entities", "maps", "events") else set()
     gone = (lambda eid: True) if hid is None else (lambda eid: eid in hid)
     for o in outs:
@@ -651,6 +680,8 @@ def register(name: str, Model: type[Scoped]) -> None:
         ctx = await access(cid, user)
         can_write(name, ctx, None)
         body.campaign_id, body.owner_id = ctx["cid"], ctx["uid"]
+        if name == "characters" and user["tier"] == "free" and await owner_tier(ctx["camp"]) != "pro" and await db.characters.count_documents({"owner_id": ctx["uid"], **LIVE}) >= FREE_CHARACTERS:
+            raise HTTPException(402, "plan_characters")
         if ctx["role"] != "master":
             body.hidden = False
         res = await col.insert_one(body.to_mongo())
@@ -1029,13 +1060,13 @@ AI_MONTHLY = 40
 
 async def ai_account(user: dict, campaign_id: str) -> str:
     """The Pro account whose monthly AI credits are used: the caller if Pro, else the Pro master of the campaign."""
-    if user["pro"]:
+    if user["tier"] == "pro":
         return user["user_id"]
     if campaign_id:
         camp = (await access(campaign_id, user))["camp"]
         if await owner_is_pro(camp):
             return camp["owner_id"]
-    raise HTTPException(402, "plan_identikit")
+    return user["user_id"]  # Adventurer: 10 a month; Free: 2 trial generations, once
 
 
 def ai_month() -> tuple[str, str]:
@@ -1046,15 +1077,19 @@ def ai_month() -> tuple[str, str]:
 
 async def ai_credits(account: str) -> dict:
     month, renews = ai_month()
+    tier = tier_of(await db.users.find_one({"user_id": account}))
+    if tier == "free":
+        month, renews = "once", ""
     used = (await db.ai_usage.find_one({"owner_id": account, "month": month}) or {}).get("n", 0)
-    return {"used": used, "limit": AI_MONTHLY, "left": max(0, AI_MONTHLY - used), "renews": renews}
+    return {"used": used, "limit": AI_LIMIT[tier], "left": max(0, AI_LIMIT[tier] - used), "renews": renews, "month": month, "tier": tier}
 
 
 async def ai_spend(account: str, n: int = 1):
     """Atomically takes one credit (or gives it back with n=-1); 429 when the month is used up."""
-    month, _ = ai_month()
-    if n > 0 and (await ai_credits(account))["left"] <= 0:
-        raise HTTPException(429, "ai_credits")
+    cr = await ai_credits(account)
+    month = cr["month"]
+    if n > 0 and cr["left"] <= 0:
+        raise HTTPException(402 if cr["tier"] == "free" else 429, "plan_ai" if cr["tier"] == "free" else "ai_credits")
     await db.ai_usage.update_one({"owner_id": account, "month": month}, {"$inc": {"n": n}}, upsert=True)
 
 
@@ -1359,11 +1394,13 @@ async def stored_bytes(url: str, owner_id: str) -> bytes | None:
 
 
 IMPORT_CHUNK, IMPORT_MAX_CHUNKS = 12000, 25
-IMPORT_PROMPT = """Sei un archivista di manuali per giochi di ruolo compatibili con la 5a edizione. Dal testo qui sotto estrai SOLO i contenuti di gioco completi che vi compaiono: mostri, incantesimi, classi, specie (razze), regole, oggetti magici, equipaggiamento.
-Rispondi SOLO con un array JSON (anche vuoto: []). Ogni elemento: {"kind": "monster"|"spell"|"class"|"species"|"rule"|"magic_item"|"equipment", "name": "...", "data": {...}}. Mantieni la lingua del testo. Campi di data (stringhe salvo indicazione):
+HB_KINDS = ("monster", "spell", "class", "subclass", "species", "rule", "magic_item", "equipment")
+IMPORT_PROMPT = """Sei un archivista di manuali per giochi di ruolo compatibili con la 5a edizione. Dal testo qui sotto estrai SOLO i contenuti di gioco completi che vi compaiono: mostri, incantesimi, classi, sottoclassi, specie (razze), regole, oggetti magici, equipaggiamento.
+Rispondi SOLO con un array JSON (anche vuoto: []). Ogni elemento: {"kind": "monster"|"spell"|"class"|"subclass"|"species"|"rule"|"magic_item"|"equipment", "name": "...", "data": {...}}. Mantieni la lingua del testo. Campi di data (stringhe salvo indicazione):
 - monster: type, cr, ac (numero), hp (numero), speed, str, dex, con, int, wis, cha (numeri), traits, actions, desc
 - spell: level (numero, 0 = trucchetto), school, cast, range, duration, comp, desc
-- class: hd, prim, saves, train, caster ("Nessuno", "Completo" o "Mezzo"), abil (caratteristica da incantatore: "int", "wis" o "cha"), desc (privilegi livello per livello)
+- class: hd, prim, saves, train, caster ("Nessuno", "Completo" o "Mezzo"), abil (caratteristica da incantatore: "int", "wis" o "cha"), desc, levels (array di {"level": numero, "name": "nome del privilegio", "text": "cosa fa"} per ogni privilegio di classe)
+- subclass: class (nome della classe a cui appartiene), desc, levels (array di {"level": numero, "name": "...", "text": "..."} per ogni privilegio della sottoclasse)
 - species: size, speed, desc (tratti)
 - rule: desc
 - magic_item: category, rarity, attunement (true/false), desc
@@ -1377,10 +1414,22 @@ import_tasks: set = set()
 
 class ImportIn(BaseModel):
     name: str = Field(default="Manuale", min_length=1, max_length=120)
+    campaign_id: str = Field(default="", max_length=24)
     file: str = Field(max_length=200, pattern=r"^/api/files/[a-f0-9]{24}\?k=[A-Za-z0-9_\-]+$")
 
 
-async def run_import(job_id, camp: dict, uid: str, account: str, body: ImportIn):
+def clean_item(data: dict) -> dict:
+    out = {}
+    for k, v in list(data.items())[:20]:
+        if k == "levels" and isinstance(v, list):
+            out[k] = [{"level": max(1, min(20, int(x.get("level") or 1))), "name": str(x.get("name") or "")[:80], "text": str(x.get("text") or "")[:3000]} for x in v[:60] if isinstance(x, dict) and str(x.get("level") or "1").isdigit() and x.get("name")]
+        else:
+            out[str(k)[:30]] = v if isinstance(v, (int, float, bool)) else str(v)[:8000]
+    return out
+
+
+async def run_import(mid, uid: str, account: str, body: ImportIn):
+    """Reads the PDF into a list of found entries; the owner then reviews what to keep."""
     try:
         raw = await stored_bytes(body.file, uid)
         if not raw or raw[:5] != b"%PDF-":
@@ -1396,12 +1445,8 @@ async def run_import(job_id, camp: dict, uid: str, account: str, body: ImportIn)
         chunks = [text[i:i + IMPORT_CHUNK] for i in range(0, len(text), IMPORT_CHUNK)]
         cut = len(chunks) > IMPORT_MAX_CHUNKS
         chunks = chunks[:IMPORT_MAX_CHUNKS]
-        await db.imports.update_one({"_id": job_id}, {"$set": {"total": len(chunks), "pages": pages, "cut": cut}})
-        cid = str(camp["_id"])
-        seen = {(d["kind"], d["name"].lower()) async for d in db.homebrew.find({"campaign_id": cid, **LIVE}, {"kind": 1, "name": 1})}
-        added: dict = {}
-        man = await db.homebrew.insert_one(Homebrew(kind="manual", name=body.name.strip()[:120], data={"file": body.file, "file_name": body.name.strip()[:120], "pages": pages}, campaign_id=cid, owner_id=uid).to_mongo())
-        mid = str(man.inserted_id)
+        await db.manuals.update_one({"_id": mid}, {"$set": {"total": len(chunks), "pages": pages, "cut": cut}})
+        seen, found = set(), []
         for n, chunk in enumerate(chunks):
             try:
                 out = await asyncio.to_thread(fal_text, IMPORT_PROMPT + chunk)
@@ -1412,37 +1457,127 @@ async def run_import(job_id, camp: dict, uid: str, account: str, body: ImportIn)
                 items = []
             for it in items if isinstance(items, list) else []:
                 kind, name, data = it.get("kind"), str(it.get("name") or "").strip()[:120], it.get("data")
-                if kind not in ("monster", "spell", "class", "species", "rule", "magic_item", "equipment") or not name or not isinstance(data, dict) or (kind, name.lower()) in seen or sum(added.values()) >= 400:
+                if kind not in HB_KINDS or not name or not isinstance(data, dict) or (kind, name.lower()) in seen or len(found) >= 400:
                     continue
                 seen.add((kind, name.lower()))
-                clean = {str(k)[:30]: (v if isinstance(v, (int, float, bool)) else str(v)[:8000]) for k, v in list(data.items())[:20]}
-                await db.homebrew.insert_one(Homebrew(kind=kind, name=name, data={**clean, "source": "pdf", "manual": mid}, campaign_id=cid, owner_id=uid).to_mongo())
-                added[kind] = added.get(kind, 0) + 1
-            await db.imports.update_one({"_id": job_id}, {"$set": {"done": n + 1, "added": added}})
-        await db.imports.update_one({"_id": job_id}, {"$set": {"status": "done"}})
+                found.append({"kind": kind, "name": name, "data": clean_item(data)})
+            await db.manuals.update_one({"_id": mid}, {"$set": {"done": n + 1, "items": found}})
+        await db.manuals.update_one({"_id": mid}, {"$set": {"status": "review"}})
     except Exception as exc:
         logger.error("manual import failed: %s", exc)
-        done = (await db.imports.find_one({"_id": job_id}) or {}).get("added")
-        if not done:
+        got = (await db.manuals.find_one({"_id": mid}) or {}).get("items")
+        if not got:
             await ai_spend(account, -1)
-        await db.imports.update_one({"_id": job_id}, {"$set": {"status": "error", "error": "credits" if isinstance(exc, FalCredits) else str(exc) if str(exc) in ("pdf", "notext") else "failed"}})
+        await db.manuals.update_one({"_id": mid}, {"$set": {"status": "review" if got else "error", "error": "credits" if isinstance(exc, FalCredits) else str(exc) if str(exc) in ("pdf", "notext") else "failed"}})
 
 
-@api.post("/campaigns/{cid}/homebrew/import")
-async def import_manual(cid: str, body: ImportIn, user: User):
-    """The master's PDF manual, read by the AI into campaign homebrew (Pro, one AI credit)."""
-    ctx = await access(cid, user)
-    if ctx["camp"].get("owner_id") != user["user_id"]:
+def manual_out(d: dict, full: bool = False) -> dict:
+    items = d.get("items") or []
+    counts: dict = {}
+    for it in items:
+        counts[it["kind"]] = counts.get(it["kind"], 0) + 1
+    return {"id": str(d["_id"]), **{k: d.get(k) for k in ("name", "status", "done", "total", "pages", "cut", "error", "file")}, "counts": counts, **({"items": items} if full else {})}
+
+
+async def my_manual(mid: str, user: dict) -> dict:
+    d = await db.manuals.find_one({"_id": oid(mid), "owner_id": user["user_id"]})
+    if not d:
+        raise HTTPException(404, "Manual not found")
+    return d
+
+
+@api.post("/my/manuals")
+async def import_manual(body: ImportIn, user: User):
+    """A PDF manual read by the AI into the owner's library (Pro, one AI credit)."""
+    uid = user["user_id"]
+    if body.campaign_id and (await access(body.campaign_id, user))["camp"].get("owner_id") != uid:
         raise HTTPException(403, "Only the master imports a manual")
-    if await db.imports.find_one({"campaign_id": cid, "status": "running", "ts": {"$gt": time.time() - 1800}}):
+    if await db.manuals.find_one({"owner_id": uid, "status": "running", "ts": {"$gt": time.time() - 1800}}):
         raise HTTPException(409, "Un'importazione è già in corso")
-    account = await ai_account(user, cid)
+    count, per_file, total = MANUALS[user["tier"]]
+    rec = await db.files.find_one({"_id": oid(body.file.removeprefix("/api/files/").partition("?")[0]), "owner_id": uid, "is_deleted": False})
+    if not rec:
+        raise HTTPException(404, "File not found")
+    mine = [m async for m in db.manuals.find({"owner_id": uid, "status": {"$ne": "error"}}, {"size": 1})]
+    if (count is not None and len(mine) >= count) or rec["size"] > per_file * 1024 * 1024 or sum(m.get("size", 0) for m in mine) + rec["size"] > total * 1024 * 1024:
+        raise HTTPException(402, "plan_manuals")
+    account = await ai_account(user, body.campaign_id)
     await ai_spend(account)
-    res = await db.imports.insert_one({"campaign_id": cid, "owner_id": user["user_id"], "status": "running", "done": 0, "total": 0, "added": {}, "ts": time.time()})
-    task = asyncio.create_task(run_import(res.inserted_id, ctx["camp"], user["user_id"], account, body))
+    res = await db.manuals.insert_one({"owner_id": uid, "size": rec["size"], "name": body.name.strip()[:120], "file": body.file, "status": "running", "done": 0, "total": 0, "items": [], "ts": time.time()})
+    task = asyncio.create_task(run_import(res.inserted_id, uid, account, body))
     import_tasks.add(task)
     task.add_done_callback(import_tasks.discard)
     return {"id": str(res.inserted_id)}
+
+
+@api.get("/my/manuals")
+async def list_manuals(user: User):
+    out = []
+    async for d in db.manuals.find({"owner_id": user["user_id"]}).sort("_id", -1).limit(50):
+        if d["status"] == "running" and d.get("ts", 0) < time.time() - 1800:
+            d["status"] = "review" if d.get("items") else "error"
+        out.append(manual_out(d))
+    return out
+
+
+@api.get("/my/manuals-usage")
+async def manuals_usage(user: User):
+    count, per_file, total = MANUALS[user["tier"]]
+    mine = [m async for m in db.manuals.find({"owner_id": user["user_id"], "status": {"$ne": "error"}}, {"size": 1})]
+    return {"used": sum(m.get("size", 0) for m in mine), "limit": total * 1024 * 1024, "count": len(mine), "max_count": count, "max_file": per_file * 1024 * 1024, "tier": user["tier"]}
+
+
+@api.get("/my/manuals/{mid}")
+async def get_manual(mid: str, user: User):
+    return manual_out(await my_manual(mid, user), full=True)
+
+
+class KeepIn(BaseModel):
+    keep: list[int] = Field(max_length=400)
+
+
+@api.post("/my/manuals/{mid}/keep")
+async def keep_manual(mid: str, body: KeepIn, user: User):
+    """The owner's review: only the ticked entries stay in the manual."""
+    d = await my_manual(mid, user)
+    if d["status"] == "running":
+        raise HTTPException(409, "Importazione ancora in corso")
+    keep = set(body.keep)
+    items = [it for i, it in enumerate(d.get("items") or []) if i in keep]
+    await db.manuals.update_one({"_id": d["_id"]}, {"$set": {"items": items, "status": "ready"}})
+    return manual_out({**d, "items": items, "status": "ready"})
+
+
+class UseIn(BaseModel):
+    campaign_id: str = Field(max_length=24)
+
+
+@api.post("/my/manuals/{mid}/use")
+async def use_manual(mid: str, body: UseIn, user: User):
+    """Copies a reviewed manual of the library into one of the owner's campaigns."""
+    d = await my_manual(mid, user)
+    await access(body.campaign_id, user, master=True)
+    if d["status"] != "ready":
+        raise HTTPException(409, "Rivedi prima i contenuti del manuale")
+    if await db.homebrew.find_one({"campaign_id": body.campaign_id, "kind": "manual", "data.library": mid, **LIVE}):
+        raise HTTPException(409, "Questo manuale è già in questa campagna")
+    return {"ok": True, "added": await apply_manual(d, body.campaign_id, user["user_id"])}
+
+
+async def apply_manual(d: dict, cid: str, uid: str) -> int:
+    mid = str(d["_id"])
+    man = await db.homebrew.insert_one(Homebrew(kind="manual", name=d["name"], data={"file": d.get("file", ""), "file_name": d["name"], "pages": d.get("pages"), "library": mid}, campaign_id=cid, owner_id=uid).to_mongo())
+    docs = [Homebrew(kind=it["kind"], name=it["name"], data={**it["data"], "source": "pdf", "manual": str(man.inserted_id)}, campaign_id=cid, owner_id=uid).to_mongo() for it in d.get("items") or []]
+    if docs:
+        await db.homebrew.insert_many(docs)
+    return len(docs)
+
+
+@api.delete("/my/manuals/{mid}")
+async def delete_library_manual(mid: str, user: User):
+    d = await my_manual(mid, user)
+    await db.manuals.delete_one({"_id": d["_id"]})
+    return {"ok": True}
 
 
 @api.delete("/campaigns/{cid}/homebrew/manual/{mid}")
@@ -1534,7 +1669,9 @@ def build_sheet(name: str, body: SheetIn, portrait: bytes | None) -> bytes:
 
 @api.post("/characters/{char_id}/sheet.pdf")
 async def character_pdf(char_id: str, body: SheetIn, user: User):
-    doc, _ = await load("characters", char_id, user)
+    doc, ctx = await load("characters", char_id, user)
+    if user["tier"] == "free" and await owner_tier(ctx["camp"]) == "free":
+        raise HTTPException(402, "plan_pdf")
     portrait = await file_bytes(doc["portrait"]) if str(doc.get("portrait") or "").startswith("/api/files/") else None
     pdf = await asyncio.to_thread(build_sheet, doc.get("name") or "Personaggio", body, portrait)
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="scheda.pdf"'})
@@ -1608,11 +1745,11 @@ async def download_file(fid: str, k: str = ""):
 
 # ---------- plans & payments (Stripe) ----------
 stripe.api_key = os.environ.get("STRIPE_SECRET_KEY") or "sk_test_emergent"
-PLANS = {"pro_monthly": 31, "pro_yearly": 366}
+PLANS = {"pro_monthly": 31, "pro_yearly": 366, "adv_monthly": 31, "adv_yearly": 366}
 
 
 class CheckoutIn(BaseModel):
-    lookup_key: Literal["pro_monthly", "pro_yearly"]
+    lookup_key: Literal["pro_monthly", "pro_yearly", "adv_monthly", "adv_yearly"]
     origin_url: str = Field(pattern=r"^https?://[^/\s]+$", max_length=200)
 
 
@@ -1635,8 +1772,9 @@ def _create_checkout(body: CheckoutIn, user: dict):
 
 @api.post("/payments/checkout")
 async def create_checkout(body: CheckoutIn, user: User):
-    if user["pro_forever"] or (user["pro"] and not user["trial"]):
-        raise HTTPException(400, "Already Pro")
+    paid = user["tier"] != "free" and not user["trial"]
+    if user["pro_forever"] or (paid and (user["tier"] == "pro" or body.lookup_key.startswith("adv"))):
+        raise HTTPException(400, "Already on this plan: use the customer portal to change it")
     session, price = await asyncio.to_thread(_create_checkout, body, user)
     await db.payment_transactions.insert_one({"session_id": session.id, "user_id": user["user_id"], "lookup_key": body.lookup_key, "amount": float(price.unit_amount or 0) / 100,
                                               "currency": price.currency, "status": "initiated", "payment_status": "pending", "created_at": now_iso(), "updated_at": now_iso()})
@@ -1650,7 +1788,12 @@ async def mark_paid(session_id: str, subscription: str | None):
     if not res:
         return
     u = await db.users.find_one({"user_id": res["user_id"]}) or {}
-    until = max(time.time(), u.get("pro_until") or 0) + PLANS[res["lookup_key"]] * 86400
+    same = str(u.get("pro_plan") or "").split("_")[0] == res["lookup_key"].split("_")[0]
+    until = (max(time.time(), u.get("pro_until") or 0) if same else time.time()) + PLANS[res["lookup_key"]] * 86400
+    old = u.get("stripe_subscription_id")
+    if old and subscription and old != subscription:  # upgrade: the previous subscription stops
+        with suppress(stripe.error.StripeError):
+            await asyncio.to_thread(stripe.Subscription.cancel, old)
     await db.users.update_one({"user_id": res["user_id"]}, {"$set": {"pro_until": until, "pro_plan": res["lookup_key"], "stripe_subscription_id": subscription, "pro_cancelled": False}})
     return res["user_id"]
 
@@ -1717,6 +1860,15 @@ async def stripe_webhook(request: Request):
             await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"stripe_customer_id": obj["customer"]}})
     elif kind == "checkout.session.expired":
         await db.payment_transactions.update_one({"session_id": obj["id"], "payment_status": {"$ne": "paid"}}, {"$set": {"status": "expired", "payment_status": "expired", "updated_at": now_iso()}})
+    elif kind in ("customer.subscription.updated", "customer.subscription.deleted"):
+        # Changes made in the Customer Portal: plan switch, cancellation, end of the subscription.
+        if kind.endswith("deleted") or obj.get("status") in ("canceled", "unpaid", "incomplete_expired"):
+            await db.users.update_one({"stripe_subscription_id": obj["id"]}, {"$set": {"pro_until": time.time(), "pro_cancelled": True}})
+        else:
+            item = ((obj.get("items") or {}).get("data") or [{}])[0]
+            key, end = (item.get("price") or {}).get("lookup_key"), item.get("current_period_end") or obj.get("current_period_end")
+            patch = {"pro_cancelled": bool(obj.get("cancel_at_period_end")), **({"pro_plan": key} if key in PLANS else {}), **({"pro_until": end + 2 * 86400} if end and obj.get("status") in ("active", "trialing") else {})}
+            await db.users.update_one({"stripe_subscription_id": obj["id"]}, {"$set": patch})
     elif kind == "invoice.paid" and obj.get("billing_reason") == "subscription_cycle":
         sub = obj.get("subscription") or ((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription")
         ends = [ln.get("period", {}).get("end") or 0 for ln in (obj.get("lines") or {}).get("data", [])]
