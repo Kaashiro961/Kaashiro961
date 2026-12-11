@@ -9,6 +9,7 @@ import { ABILITIES, CLASS, CLASSES } from "@/data/rules";
 import { FEATS } from "@/data/catalog";
 import { derive, spellLimits } from "@/lib/charcalc";
 import { roll3d } from "@/lib/dice3d";
+import { spellFits } from "@/lib/privatePack";
 import { useL } from "@/lib/i18n";
 import { restResources } from "@/data/features";
 import { MulticlassWarn } from "@/components/MulticlassWarn";
@@ -52,22 +53,26 @@ export function LevelUp({ ch, open, onClose, onApply, spells = [] }) {
   const [a1, setA1] = useState("str");
   const [a2, setA2] = useState("str");
   const [picks, setPicks] = useState([]);
+  const [seen, setSeen] = useState(null);
+  const [swap, setSwap] = useState("");
   if (!cls) return null;
   const mc = ch.extra?.multiclass || [];
   const multiclass = main ? mc : mc.some((m) => m.cls === target) ? mc.map((m) => (m.cls === target ? { ...m, level: clsLvl } : m)) : [...mc, { cls: target, level: 1, subclass: "" }];
   const lim = spellLimits({ ...ch, level: lvl, extra: { ...ch.extra, multiclass } });
   const known = new Set([...(ch.cantrips || []), ...(ch.spells || [])]);
-  const pool = lim ? spells.filter((x) => !known.has(x.id) && x.level <= lim.maxLevel && (x.classes || []).some((c) => lim.classes.includes(c))).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
-  const room = lim ? { c: Math.max(0, lim.cantrips - (ch.cantrips || []).length), s: Math.max(0, lim.prepared - (ch.spells || []).length) } : { c: 0, s: 0 };
+  const pool = lim ? spells.filter((x) => !known.has(x.id) && x.level <= lim.maxLevel && spellFits(x, lim.classes)).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
+  const swapIsC = (ch.cantrips || []).includes(swap);
+  const room = lim ? { c: Math.max(0, lim.cantrips - (ch.cantrips || []).length + (swap && swapIsC ? 1 : 0)), s: Math.max(0, lim.prepared - (ch.spells || []).length + (swap && !swapIsC ? 1 : 0)) } : { c: 0, s: 0 };
+  const nameOf = (id) => { const x = spells.find((y) => y.id === id); return x ? N(x.n) : id; };
   const picked = picks.map((id) => pool.find((x) => x.id === id)).filter(Boolean), nC = picked.filter((x) => x.level === 0).length, nS = picked.length - nC;
-  const toggle = (x) => setPicks((p) => (p.includes(x.id) ? p.filter((i) => i !== x.id) : (x.level === 0 ? nC < room.c : nS < room.s) ? [...p, x.id] : p));
+  const toggle = (x) => { setSeen(x); setPicks((p) => (p.includes(x.id) ? p.filter((i) => i !== x.id) : (x.level === 0 ? nC < room.c : nS < room.s) ? [...p, x.id] : p)); };
   const featId = feat || options[0]?.id;
   const needSub = main && clsLvl >= 3 && !ch.subclass;
   const hpDie = mode === "roll" ? rolled : avg;
   const apply = () => {
     const abilities = { ...ch.abilities };
     if (featId === "Ability Score Improvement") [a1, a2].forEach((a) => { abilities[a] = Math.min(20, abilities[a] + 1); });
-    const body = { ...ch, cantrips: [...(ch.cantrips || []), ...picked.filter((x) => x.level === 0).map((x) => x.id)], spells: [...(ch.spells || []), ...picked.filter((x) => x.level > 0).map((x) => x.id)], level: lvl, subclass, abilities, feats: choice ? [...ch.feats, featId] : ch.feats, extra: { ...ch.extra, multiclass, ...(Number(ch.extra?.hp_manual) > 0 ? { hp_manual: Number(ch.extra.hp_manual) + Math.max(1, hpDie + d.mods.con) + (ch.species === "Dwarf" ? 1 : 0) + (d.feats.includes("Tough") ? 2 : 0) } : { hp_bonus: (ch.extra?.hp_bonus || 0) + (hpDie - avg) }) } };
+    const body = { ...ch, cantrips: [...(ch.cantrips || []).filter((i) => i !== swap), ...picked.filter((x) => x.level === 0).map((x) => x.id)], spells: [...(ch.spells || []).filter((i) => i !== swap), ...picked.filter((x) => x.level > 0).map((x) => x.id)], level: lvl, subclass, abilities, feats: choice ? [...ch.feats, featId] : ch.feats, extra: { ...ch.extra, multiclass, ...(Number(ch.extra?.hp_manual) > 0 ? { hp_manual: Number(ch.extra.hp_manual) + Math.max(1, hpDie + d.mods.con) + (ch.species === "Dwarf" ? 1 : 0) + (d.feats.includes("Tough") ? 2 : 0) } : { hp_bonus: (ch.extra?.hp_bonus || 0) + (hpDie - avg) }) } };
     body.hp_current = (ch.hp_current ?? d.hp) + (derive(body).hp - d.hp);
     onApply(body);
   };
@@ -94,8 +99,11 @@ export function LevelUp({ ch, open, onClose, onApply, spells = [] }) {
         {lim && <section className="space-y-2" data-testid="levelup-spells">
           <div className="eyebrow">{L("Spells", "Incantesimi")} · {L("up to level", "fino al livello")} {lim.maxLevel}</div>
           <p className="text-sm text-muted-foreground" data-testid="levelup-spell-room">{room.c + room.s === 0 ? L("No new spells to choose at this level.", "Nessun nuovo incantesimo da scegliere a questo livello.") : `${L("To choose", "Da scegliere")}: ${L("cantrips", "trucchetti")} ${nC}/${room.c} · ${L("spells", "incantesimi")} ${nS}/${room.s}`} <Link to="edit" className="text-amber-400 underline">{L("Swap the old ones from Edit.", "Cambia quelli vecchi da Modifica.")}</Link></p>
+          {known.size > 0 && <Field label={L("Swap a known spell (optional)", "Sostituisci un incantesimo noto (facoltativo)")}><select className="sel" value={swap} onChange={(e) => { setSwap(e.target.value); setPicks([]); }} data-testid="levelup-swap"><option value="">{L("Keep them all", "Tienili tutti")}</option>{[...known].map((id) => <option key={id} value={id}>{L("Give up", "Rinuncia a")}: {nameOf(id)}{(ch.cantrips || []).includes(id) ? ` (${L("cantrip", "trucchetto")})` : ""}</option>)}</select></Field>}
           {room.c + room.s > 0 && <div className="max-h-56 space-y-2 overflow-y-auto rounded-md border p-2">{[...new Set(pool.map((x) => x.level))].filter((lv) => (lv === 0 ? room.c : room.s) > 0).map((lv) => <div key={lv}><div className="eyebrow mb-1">{lv === 0 ? L("Cantrips", "Trucchetti") : `${L("Level", "Livello")} ${lv}`}</div>
             <div className="flex flex-wrap gap-1.5">{pool.filter((x) => x.level === lv).map((x) => <button key={x.id} type="button" title={[].concat(x.desc || "").join(" ").slice(0, 300)} onClick={() => toggle(x)} data-testid={`levelup-spell-${x.id}`} className={`chip normal-case ${picks.includes(x.id) ? "chip-on" : ""}`}>{N(x.n)}</button>)}</div></div>)}</div>}
+          {seen && <div className="rounded-md border border-amber-500/30 bg-background/60 p-3 text-sm" data-testid="levelup-spell-desc"><div className="font-medium text-amber-200">{N(seen.n)} <span className="eyebrow ml-1">{seen.level === 0 ? L("Cantrip", "Trucchetto") : `${L("Level", "Livello")} ${seen.level}`}{seen.school ? ` · ${seen.school}` : ""}</span></div>
+            <div className="mt-0.5 text-xs text-muted-foreground">{[seen.cast, seen.range, seen.duration].filter(Boolean).join(" · ")}</div><p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap text-slate-300">{[].concat(seen.desc || "").map((x) => (Array.isArray(x) ? N(x) : x)).join("\n")}</p></div>}
         </section>}
         <div className="flex justify-end"><Button onClick={apply} disabled={needSub && !subclass} data-testid="levelup-apply">{L("Confirm level", "Conferma livello")} {lvl}</Button></div>
       </div>

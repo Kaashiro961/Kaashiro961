@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, PageHead, UploadButton } from "@/components/common";
 import { Portrait } from "@/pages/Characters";
+import { spellFits } from "@/lib/privatePack";
 import { ABIL, ABILITIES, ALIGNMENTS, POINT_COST, STANDARD_ARRAY } from "@/data/rules";
 import { FORBIDDEN, SCHOOL_IT, INV_KIT, MAGIC_LAW, invEquip, rulesOf } from "@/data/investigator";
 import { FEATS } from "@/data/catalog";
@@ -132,7 +133,7 @@ export default function CharacterCreator() {
     catch { toast.error(L("Could not save", "Salvataggio non riuscito")); }
   };
 
-  const spellList = d.spell ? comp.spells.filter((s) => (d.spell?.classes || []).some((c) => s.classes.includes(c)) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
+  const spellList = d.spell ? comp.spells.filter((s) => spellFits(s, d.spell?.classes || []) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
   const body = [
     <div className="space-y-5" key="0">
       <div className="grid gap-4 sm:grid-cols-3">

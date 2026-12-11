@@ -39,7 +39,7 @@ const KINDS = {
     { n: ["Casting", "Lancio"], fields: [F("cast", "Casting time", "Tempo di lancio"), F("range", "Range", "Gittata"), F("duration", "Duration", "Durata"), F("comp", "Components", "Componenti"), F("desc", "Description", "Descrizione", "area")] },
   ] },
   class: { n: ["Class", "Classe"], steps: [
-    { n: ["Identity", "Identità"], fields: [F("name", "Name", "Nome"), F("hd", "Hit die", "Dado vita"), F("prim", "Primary abilities", "Caratteristiche primarie"), F("saves", "Saving throws", "Tiri salvezza"), F("train", "Armor, weapons, tools", "Armature, armi, strumenti")] },
+    { n: ["Identity", "Identità"], fields: [F("name", "Name", "Nome"), F("hd", "Hit die", "Dado vita"), F("prim", "Primary abilities", "Caratteristiche primarie"), F("saves", "Saving throws", "Tiri salvezza"), F("train", "Armor, weapons, tools", "Armature, armi, strumenti"), F("caster", "Spellcasting", "Incantatore", "select", ["Nessuno", "Completo", "Mezzo"]), F("abil", "Spellcasting ability", "Caratteristica da incantatore", "select", ["int", "wis", "cha"])] },
     { n: ["Features", "Privilegi"], fields: [F("desc", "Features level by level", "Privilegi livello per livello", "area")] },
   ] },
   species: { n: ["Species", "Specie"], steps: [{ n: ["Traits", "Tratti"], fields: [F("name", "Name", "Nome"), F("size", "Size", "Taglia"), F("speed", "Speed", "Velocità"), F("desc", "Traits", "Tratti", "area")] }] },
@@ -49,12 +49,13 @@ const NUM = (d) => ({ ...d, ...Object.fromEntries(["ac", "hp", "str", "dex", "co
 
 // The master's PDF manual, read by the AI: monsters, spells, classes, species, rules and items land in this campaign.
 function ManualImport({ cid, onDone }) {
+  const [name, setName] = useState("");
   const { L } = useL();
   const [st, setSt] = useState(null);
   const poll = async () => { for (;;) { const s = await hbApi.get(`/campaigns/${cid}/homebrew/import`); setSt(s); if (s.status !== "running") { onDone(); return s; } await new Promise((r) => setTimeout(r, 4000)); } };
   useEffect(() => { hbApi.get(`/campaigns/${cid}/homebrew/import`).then((s) => { setSt(s); if (s.status === "running") poll(); }, () => {}); }, [cid]); // eslint-disable-line react-hooks/exhaustive-deps
   const start = async (f) => {
-    try { await hbApi.post(`/campaigns/${cid}/homebrew/import`, { file: f.url }); setSt({ status: "running", done: 0, total: 0 }); const s = await poll(); if (s.status === "done") toast.success(L("Manual imported", "Manuale importato")); }
+    try { await hbApi.post(`/campaigns/${cid}/homebrew/import`, { file: f.url, name: name.trim() || "Manuale" }); setName(""); setSt({ status: "running", done: 0, total: 0 }); const s = await poll(); if (s.status === "done") toast.success(L("Manual imported", "Manuale importato")); }
     catch (e) { const c = e.response?.data?.detail; if (e.response?.status !== 402) toast.error(c === "ai_credits" ? L("This month's AI generations are used up.", "Le generazioni IA di questo mese sono finite.") : typeof c === "string" ? c : L("Import failed", "Importazione non riuscita")); }
   };
   const NAMES = { monster: "mostri", spell: "incantesimi", class: "classi", species: "specie", rule: "regole", magic_item: "oggetti magici", equipment: "equipaggiamento" };
@@ -65,7 +66,7 @@ function ManualImport({ cid, onDone }) {
       <h2 className="font-display text-lg text-amber-200">{L("Add your manual as PDF", "Aggiungi il tuo manuale in PDF")}</h2>
       <p className="text-sm text-muted-foreground">{L("Upload a PDF (up to 100 MB): the AI reads it and adds its rules, classes, species, monsters and spells to this campaign. Pro, 1 AI credit per manual; about the first 300,000 characters of text are read. Only upload manuals you own or have the right to use.", "Carica un PDF (fino a 100 MB): l'IA lo legge e aggiunge a questa campagna le sue regole, classi, specie, mostri e incantesimi. Pro, 1 credito IA per manuale; vengono letti circa i primi 300.000 caratteri di testo. Carica solo manuali tuoi o che hai il diritto di usare.")}</p>
       {running ? <p className="text-sm text-amber-200" data-testid="hb-import-progress">{L("Reading the manual…", "Sto leggendo il manuale…")} {st.total ? `${st.done}/${st.total}` : ""} — {L("you can leave this page, it continues by itself.", "puoi uscire dalla pagina, continua da solo.")}</p>
-        : <UploadButton big accept="application/pdf" variant="default" onUploaded={start} testid="hb-import-upload">{L("Upload PDF manual", "Carica manuale PDF")}</UploadButton>}
+        : <div className="flex flex-wrap items-center gap-2"><Input className="h-9 max-w-xs" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={L("Name of the manual", "Nome del manuale")} data-testid="hb-import-name" /><UploadButton big accept="application/pdf" variant="default" onUploaded={start} testid="hb-import-upload">{L("Upload PDF manual", "Carica manuale PDF")}</UploadButton></div>}
       {st?.status === "done" && <p className="text-sm text-emerald-300" data-testid="hb-import-result">{L("Last import", "Ultima importazione")}: {Object.entries(st.added || {}).map(([k, n]) => `${n} ${NAMES[k] || k}`).join(", ") || L("nothing found", "nessun contenuto trovato")}{st.cut ? ` · ${L("manual too long: only the first part was read", "manuale troppo lungo: letta solo la prima parte")}` : ""}</p>}
       {st?.status === "error" && <p className="text-sm text-red-300" data-testid="hb-import-error">{ERR[st.error] || ERR.failed}{Object.keys(st.added || {}).length ? ` (${L("part of the content was added", "una parte dei contenuti è stata aggiunta")})` : ""}</p>}
     </section>
@@ -128,7 +129,9 @@ export default function Homebrew() {
   const { data: table = [] } = useQuery({ queryKey: ["table-homebrew", cid], queryFn: () => hbApi.get(`/campaigns/${cid}/table-homebrew`) });
   const comp = useMemo(() => buildCompendium(list), [list]);
   const qc2 = useQueryClient();
-  const find = (h) => [...comp.monsters, ...comp.magic, ...comp.equipment, ...comp.spells, ...comp.classes, ...comp.species, ...comp.rules].find((i) => i.id === h.id);
+  const [only, setOnly] = useState("");
+  const manuals = list.filter((h) => h.kind === "manual");
+  const find = (h) => [...comp.monsters, ...comp.magic, ...comp.equipment, ...comp.spells, ...comp.classes, ...comp.species, ...comp.rules].find((i) => i.id === h.id || i.id === `hbc-${h.id}` || i.id === `hbs-${h.id}`);
   const save = (d) => {
     const { name, ...data } = d;
     const body = { kind: draft.kind, name: String(name).trim(), data: NUM(data), hidden: !!draft.hidden };
@@ -143,9 +146,22 @@ export default function Homebrew() {
       <PageHead eyebrow="Homebrew" title={L("Your creations", "Le tue creazioni")} sub={L("They appear in the compendium and search, as tabletop tokens and in character inventories.", "Compaiono nel compendio e nella ricerca, come segnalini al tavolo e negli inventari dei personaggi.")} />
       {list.length > 0 && <div className="mb-6 flex flex-wrap gap-2" data-testid="hb-new-bar">{newButtons}</div>}
       {gm && <ManualImport cid={cid} onDone={() => qc2.invalidateQueries({ queryKey: ["homebrew"] })} />}
-      {!list.length && <div className="mb-8"><Empty icon={Sparkles} testid="homebrew-empty" title={L("Nothing forged yet", "Ancora nulla di forgiato")} desc={L("Create a monster, a magic item or a piece of equipment, step by step or with the quick form.", "Crea mostri, oggetti, incantesimi, classi, specie o regole, passo passo o con il modulo rapido. Oppure carica il tuo manuale in PDF qui sopra.")}>{newButtons}</Empty></div>}
+      {!list.filter((h) => h.kind !== "manual").length && <div className="mb-8"><Empty icon={Sparkles} testid="homebrew-empty" title={L("Nothing forged yet", "Ancora nulla di forgiato")} desc={L("Create a monster, a magic item or a piece of equipment, step by step or with the quick form.", "Crea mostri, oggetti, incantesimi, classi, specie o regole, passo passo o con il modulo rapido. Oppure carica il tuo manuale in PDF qui sopra.")}>{newButtons}</Empty></div>}
+      {manuals.length > 0 && <section className="mb-8" data-testid="hb-manuals">
+        <h2 className="mb-3 text-lg text-amber-200">{L("Manuals", "Manuali")} <span className="font-mono text-sm text-muted-foreground">{manuals.length}</span></h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{manuals.map((mn) => { const n = list.filter((h) => h.data?.manual === mn.id).length; return (
+          <div key={mn.id} className={`panel p-4 ${only === mn.id ? "border-amber-400" : ""}`} data-testid={`hb-manual-${mn.id}`}>
+            <div className="font-medium">{mn.name}</div><div className="eyebrow mt-1">{n} {L("entries", "contenuti")}{mn.data?.pages ? ` · ${mn.data.pages} ${L("pages", "pagine")}` : ""}</div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" variant={only === mn.id ? "default" : "secondary"} onClick={() => setOnly(only === mn.id ? "" : mn.id)} data-testid={`hb-manual-filter-${mn.id}`}>{only === mn.id ? L("Show everything", "Mostra tutto") : L("Show its contents", "Mostra i contenuti")}</Button>
+              {mn.data?.file && <a className="chip normal-case hover:text-amber-300" href={fileUrl(mn.data.file)} target="_blank" rel="noreferrer">PDF</a>}
+              {gm && <DangerButton onConfirm={() => hbApi.del(`/campaigns/${cid}/homebrew/manual/${mn.id}`).then(() => { setOnly(""); qc2.invalidateQueries({ queryKey: ["homebrew"] }); })} testid={`hb-manual-delete-${mn.id}`}>{L("Delete manual and contents", "Elimina manuale e contenuti")}</DangerButton>}
+            </div>
+          </div>); })}</div>
+        <p className="mt-2 text-xs text-muted-foreground">{L("Classes and species of a manual can be picked when creating a character; its spells when choosing spells and levelling up; monsters as tokens; items in inventories.", "Le classi e le specie di un manuale si scelgono nella creazione del personaggio; gli incantesimi nella scelta degli incantesimi e nella salita di livello; i mostri come segnalini; gli oggetti negli inventari.")}</p>
+      </section>}
       {Object.entries(KINDS).map(([k, v]) => {
-        const rows = list.filter((h) => h.kind === k);
+        const rows = list.filter((h) => h.kind === k && (!only || h.data?.manual === only));
         return rows.length > 0 && (
           <section key={k} className="mb-8">
             <h2 className="mb-3 text-lg text-amber-200">{N(v.n)} <span className="font-mono text-sm text-muted-foreground">{rows.length}</span></h2>
@@ -154,6 +170,7 @@ export default function Homebrew() {
                 <div key={h.id} className="panel p-4" data-testid={`hb-card-${h.id}`}>
                   <button className="text-left font-medium hover:text-amber-300" onClick={() => setView(find(h))} data-testid={`hb-view-${h.id}`}>{h.name}</button>
                   <div className="eyebrow mt-1">{find(h)?.sub}</div>
+                  {h.data?.manual && <span className="chip mt-1">{manuals.find((x) => x.id === h.data.manual)?.name || L("Manual", "Manuale")}</span>}
                   {h.data?.file && <a className="mt-1 block text-xs underline hover:text-amber-300" href={fileUrl(h.data.file)} target="_blank" rel="noreferrer" data-testid={`hb-file-${h.id}`}>{h.data.file_name || L("Attached file", "File allegato")}</a>}
                   {gm && <div className="mt-3 flex flex-wrap gap-2">
                     <VisToggle name="homebrew" cid={cid} doc={h} />

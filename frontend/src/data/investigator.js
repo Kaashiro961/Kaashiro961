@@ -114,7 +114,7 @@ const ALL = INV_SKILLS.map((s) => s[0]);
 const INV = pack(
   INV_SKILLS,
   CLASSES.map((c) => {
-    const [fixed, pick, gold, alt] = GEAR[c.id], r = ROLE[c.id];
+    const [fixed, pick, gold, alt] = GEAR[c.id] || ["", null, 50, 100], r = ROLE[c.id];
     const skills = c.skills.length === SKILLS.length ? ALL : swap(c.skills);
     if (skills !== ALL && (c.skills.includes("investigation") || c.skills.includes("medicine"))) skills.push("criminology");
     return { ...c, skills, role: r ? [r[0], r[1]] : null, roleDesc: r?.[2] || "", gear: { fixed, pick, gold, alt } };

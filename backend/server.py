@@ -188,7 +188,7 @@ class Event(Scoped):
 
 
 class Homebrew(Scoped):
-    kind: Literal["monster", "magic_item", "equipment", "spell", "class", "species", "rule"]
+    kind: Literal["monster", "magic_item", "equipment", "spell", "class", "species", "rule", "manual"]
     data: dict[str, Any] = {}
 
 
@@ -1363,7 +1363,7 @@ IMPORT_PROMPT = """Sei un archivista di manuali per giochi di ruolo compatibili 
 Rispondi SOLO con un array JSON (anche vuoto: []). Ogni elemento: {"kind": "monster"|"spell"|"class"|"species"|"rule"|"magic_item"|"equipment", "name": "...", "data": {...}}. Mantieni la lingua del testo. Campi di data (stringhe salvo indicazione):
 - monster: type, cr, ac (numero), hp (numero), speed, str, dex, con, int, wis, cha (numeri), traits, actions, desc
 - spell: level (numero, 0 = trucchetto), school, cast, range, duration, comp, desc
-- class: hd, prim, saves, train, desc (privilegi livello per livello)
+- class: hd, prim, saves, train, caster ("Nessuno", "Completo" o "Mezzo"), abil (caratteristica da incantatore: "int", "wis" o "cha"), desc (privilegi livello per livello)
 - species: size, speed, desc (tratti)
 - rule: desc
 - magic_item: category, rarity, attunement (true/false), desc
@@ -1376,6 +1376,7 @@ import_tasks: set = set()
 
 
 class ImportIn(BaseModel):
+    name: str = Field(default="Manuale", min_length=1, max_length=120)
     file: str = Field(max_length=200, pattern=r"^/api/files/[a-f0-9]{24}\?k=[A-Za-z0-9_\-]+$")
 
 
@@ -1399,6 +1400,8 @@ async def run_import(job_id, camp: dict, uid: str, account: str, body: ImportIn)
         cid = str(camp["_id"])
         seen = {(d["kind"], d["name"].lower()) async for d in db.homebrew.find({"campaign_id": cid, **LIVE}, {"kind": 1, "name": 1})}
         added: dict = {}
+        man = await db.homebrew.insert_one(Homebrew(kind="manual", name=body.name.strip()[:120], data={"file": body.file, "file_name": body.name.strip()[:120], "pages": pages}, campaign_id=cid, owner_id=uid).to_mongo())
+        mid = str(man.inserted_id)
         for n, chunk in enumerate(chunks):
             try:
                 out = await asyncio.to_thread(fal_text, IMPORT_PROMPT + chunk)
@@ -1413,7 +1416,7 @@ async def run_import(job_id, camp: dict, uid: str, account: str, body: ImportIn)
                     continue
                 seen.add((kind, name.lower()))
                 clean = {str(k)[:30]: (v if isinstance(v, (int, float, bool)) else str(v)[:8000]) for k, v in list(data.items())[:20]}
-                await db.homebrew.insert_one(Homebrew(kind=kind, name=name, data={**clean, "source": "pdf"}, campaign_id=cid, owner_id=uid).to_mongo())
+                await db.homebrew.insert_one(Homebrew(kind=kind, name=name, data={**clean, "source": "pdf", "manual": mid}, campaign_id=cid, owner_id=uid).to_mongo())
                 added[kind] = added.get(kind, 0) + 1
             await db.imports.update_one({"_id": job_id}, {"$set": {"done": n + 1, "added": added}})
         await db.imports.update_one({"_id": job_id}, {"$set": {"status": "done"}})
@@ -1440,6 +1443,16 @@ async def import_manual(cid: str, body: ImportIn, user: User):
     import_tasks.add(task)
     task.add_done_callback(import_tasks.discard)
     return {"id": str(res.inserted_id)}
+
+
+@api.delete("/campaigns/{cid}/homebrew/manual/{mid}")
+async def delete_manual(cid: str, mid: str, user: User):
+    """Removes a manual together with everything that was read from it."""
+    await access(cid, user, master=True)
+    gone = {"$set": {"is_deleted": True, "deleted_at": now_iso()}}
+    await db.homebrew.update_one({"_id": oid(mid), "campaign_id": cid, "kind": "manual"}, gone)
+    res = await db.homebrew.update_many({"campaign_id": cid, "data.manual": mid, **LIVE}, gone)
+    return {"ok": True, "removed": res.modified_count}
 
 
 @api.get("/campaigns/{cid}/homebrew/import")

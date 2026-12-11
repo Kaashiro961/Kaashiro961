@@ -2,7 +2,7 @@ import { featureDesc } from "@/data/features";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useList, usePack } from "@/lib/api";
-import { applyPack } from "@/lib/privatePack";
+import { applyPack, applyHomebrew } from "@/lib/privatePack";
 import { ARMOR, CONDITIONS, EQUIPMENT, FEATS, MAGIC_ITEMS, MONSTERS, SPELLS } from "@/data/catalog";
 import { ABIL, BACKGROUNDS, CLASS, CLASSES, SKILLS, SPECIES } from "@/data/rules";
 import { rulesOf } from "@/data/investigator";
@@ -67,8 +67,8 @@ export function buildCompendium(homebrew = [], srd = null) {
     if (h.kind === "monster") out.monsters.push(monster({ id: h.id, n, cr: d.cr || "?", type: d.type || "Homebrew", ac: Number(d.ac) || 10, hp: Number(d.hp) || 1, speed: d.speed || "9 m", traits: d.traits, actions: d.actions, desc: d.desc, abilities: ["str", "dex", "con", "int", "wis", "cha"].map((k) => Number(d[k]) || 10) }, true));
     if (h.kind === "magic_item") out.magic.push(it("magic", h.id, n, d.rarity || "Homebrew", `${d.category || "Wondrous"} · ${d.rarity || "?"}`, [R("Attunement", "Sintonia", d.attunement ? ["Required", "Richiesta"] : ["No", "No"])], d.desc || "", { homebrew: true }));
     if (h.kind === "spell") out.spells.push({ ...spell({ id: h.id, n, level: Math.max(0, Math.min(9, parseInt(d.level, 10) || 0)), school: d.school || "Homebrew", cast: d.cast || "", range: d.range || "", duration: d.duration || "", comp: d.comp || "", classes: [], desc: d.desc || "" }), homebrew: true });
-    if (h.kind === "class") out.classes.push(it("classes", h.id, n, "Homebrew", `Homebrew${d.hd ? ` · ${d.hd}` : ""}`, [R("Hit die", "Dado vita", d.hd), R("Primary ability", "Caratteristica primaria", d.prim), R("Saving throws", "Tiri salvezza", d.saves), R("Training", "Addestramento", d.train)], d.desc || "", { homebrew: true }));
-    if (h.kind === "species") out.species.push(it("species", h.id, n, "Homebrew", "Homebrew", [R("Size", "Taglia", d.size), R("Speed", "Velocità", d.speed)], d.desc || "", { homebrew: true }));
+    if (h.kind === "class") out.classes.push(it("classes", `hbc-${h.id}`, n, "Homebrew", `Homebrew${d.hd ? ` · ${d.hd}` : ""}`, [R("Hit die", "Dado vita", d.hd), R("Primary ability", "Caratteristica primaria", d.prim), R("Saving throws", "Tiri salvezza", d.saves), R("Training", "Addestramento", d.train)], d.desc || "", { homebrew: true }));
+    if (h.kind === "species") out.species.push(it("species", `hbs-${h.id}`, n, "Homebrew", "Homebrew", [R("Size", "Taglia", d.size), R("Speed", "Velocità", d.speed)], d.desc || "", { homebrew: true }));
     if (h.kind === "rule") out.rules.push(it("rules", h.id, n, "Homebrew", L2("Rule", "Regola"), [], d.desc || "", { homebrew: true }));
     if (h.kind === "equipment") out.equipment.push(it("equipment", h.id, n, d.category || "Gear", d.category || "Gear", [R("Cost", "Costo", d.cost), R("Damage", "Danni", d.damage), R("Properties", "Proprietà", d.properties), R("Armor Class", "Classe Armatura", d.ac)], d.desc || "", { homebrew: true }));
   });
@@ -80,6 +80,7 @@ export function useCompendium(cid) {
   const { data: art } = useQuery({ queryKey: ["art"], staleTime: Infinity, queryFn: () => fetch(`${process.env.PUBLIC_URL}/art/index.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})) });
   const { data: pack } = usePack(cid);
   applyPack(pack);
+  applyHomebrew(homebrew);
   return useMemo(() => {
     const out = buildCompendium(homebrew || [], srd || null);
     if (art) ["monsters", "equipment", "spells", "skills"].forEach((k) => out[k].forEach((i) => { if (art[i.key]) i.image = art[i.key]; }));
