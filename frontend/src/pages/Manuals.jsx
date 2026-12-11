@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { ManualLibrary } from "@/components/ManualLibrary";
 import { useL } from "@/lib/i18n";
 
 const PRESENTATION = "https://customer-assets-m6fa6gv7.emergentagent.net/job_grimvault-codex--0auhwa69/artifacts/675d5685fdcc7230_Presentazione_Manuale_Investigatore.pdf";
@@ -33,7 +34,7 @@ function Handbook({ me }) {
         {info?.can_download ? <Button size="sm" onClick={() => api.blob("/investigator/handbook.pdf").then((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "Investigators-Handbook.pdf"; a.click(); }, () => toast.error(L("Download not available", "Download non disponibile")))} data-testid="handbook-download">{L("Download PDF", "Scarica PDF")}</Button> : <span className="text-xs text-muted-foreground" data-testid="handbook-readonly">{L("During the free trial the Handbook is read-only: subscribe or buy the Lifetime Pack to download it.", "Durante la prova gratuita il Manuale è in sola lettura: abbonati o acquista il Pacchetto a Vita per scaricarlo.")}</span>}</div>
       <div className="relative mx-auto max-w-3xl select-none overflow-hidden rounded-md border bg-slate-900" onContextMenu={(e) => e.preventDefault()} onDragStart={(e) => e.preventDefault()} data-testid="handbook-view">
         {src ? <div role="img" aria-label="page" className="w-full bg-contain bg-top bg-no-repeat" style={{ backgroundImage: `url(${src})`, aspectRatio: "595 / 842", filter: away ? "blur(28px) brightness(0.3)" : "none" }} /> : <div style={{ aspectRatio: "595 / 842" }} className="grid place-items-center text-sm text-muted-foreground">…</div>}
-        <div className="pointer-events-none absolute inset-x-0 bottom-1.5 text-center text-[10px] font-semibold tracking-[0.25em] text-black/45" aria-hidden data-testid="handbook-mark">GRIMVAULT</div>
+        <div className="pointer-events-none absolute inset-x-0 bottom-1.5 flex justify-center" aria-hidden data-testid="handbook-mark"><span className="rounded-full bg-white/55 px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.25em] text-black/70"><img src={`${process.env.PUBLIC_URL}/icon.svg`} alt="" className="mr-1.5 inline h-3.5 w-3.5 align-[-3px] opacity-80" />GRIMVAULT</span></div>
         <button type="button" aria-label="previous page" disabled={page <= 1} onClick={() => setPage(page - 1)} className="absolute inset-y-0 left-0 w-1/2 cursor-w-resize disabled:cursor-default" data-testid="handbook-click-prev" />
         <button type="button" aria-label="next page" disabled={page >= n} onClick={() => setPage(page + 1)} className="absolute inset-y-0 right-0 w-1/2 cursor-e-resize disabled:cursor-default" data-testid="handbook-click-next" />
         {away && <div className="absolute inset-0 grid place-items-center bg-black/80 p-6 text-center text-sm text-amber-100" data-testid="handbook-away">{L("Reading paused: come back to this window to continue.", "Lettura in pausa: torna su questa finestra per continuare.")}</div>}
@@ -67,6 +68,10 @@ export default function Manuals() {
         {me?.inv && !me.inv_pack && <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>{L("Want it forever, even without a subscription?", "Lo vuoi per sempre, anche senza abbonamento?")}</span><Button size="sm" variant="outline" disabled={busy} onClick={buy} data-testid="plan-buy-pack">{L("Lifetime Pack — 9.99 €", "Pacchetto a Vita — 9,99 €")}</Button></div>}
         {me?.inv && <div className="mt-6"><Handbook me={me} /></div>}
       </section>
+      <div className="mt-8" data-testid="manuals-library">
+        <p className="mb-3 text-sm text-muted-foreground">{L("Every manual you import lands here: open it to read it, then pick which ones to use in each campaign (button \"Add to a campaign\", or the Active manuals section inside the campaign).", "Ogni manuale che importi finisce qui: aprilo per leggerlo, poi scegli quali usare in ogni campagna (pulsante \"Aggiungi a una campagna\", oppure la sezione Manuali attivi dentro la campagna).")}</p>
+        <ManualLibrary />
+      </div>
     </div>
   );
 }
