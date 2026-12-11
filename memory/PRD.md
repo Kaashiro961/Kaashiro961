@@ -196,3 +196,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Codex: `fields.Secret` tolto lato server ai giocatori; modello d'articolo per tipo (`TYPE_SECTIONS`).
 - `POST /api/characters/{id}/stabilize` (qualsiasi membro che vede il personaggio); pulsante Stabilizza (Medicina CD 10, costa l'azione) per alleati adiacenti.
 - Colpi su personaggio a 0 PF: +1 fallimento, +2 col critico (`ko` negli hit, applicato dal tavolo del master).
+
+## Dic 2026 — Ripresa dopo stabile, segnalino a terra/morto, appunti master, abilità per caratteristica (pytest 93/93; tavolo caricato senza errori, flussi non provati dal vivo)
+- `extra.death.h` = ore (1d4) alla ripresa; pulsante "Tempo trascorso: torna a 1 PF" con avviso in chat.
+- VttCanvas `downOf`: croce rossa a terra, teschio se morto.
+- Codex `fields.MasterNotes` (tolto ai giocatori lato server come `Secret`).
+- Abilità raggruppate per caratteristica nella scheda e nel pannello del tavolo (aperte di default).

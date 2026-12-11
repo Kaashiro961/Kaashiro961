@@ -54,6 +54,7 @@ export default function EntityPage() {
         <aside className="space-y-5">
           {e.image && <a href={fileUrl(e.image)} target="_blank" rel="noreferrer"><img src={fileUrl(e.image)} alt={e.name} data-testid="entity-image" className="panel max-h-[28rem] w-full object-contain" /></a>}
           {e.fields?.Secret && <section className="panel border-red-500/40 p-4" data-testid="entity-secret-box"><h3 className="eyebrow mb-1 text-red-300">{L("Secret · master only", "Segreto · solo master")}</h3><p className="break-words text-sm text-slate-200">{e.fields.Secret}</p></section>}
+          {e.fields?.MasterNotes && <section className="panel border-red-500/40 p-4" data-testid="entity-master-notes-box"><h3 className="eyebrow mb-1 text-red-300">{L("Master's notes · private", "Appunti del master · privati")}</h3><p className="whitespace-pre-wrap break-words text-sm text-slate-200">{e.fields.MasterNotes}</p></section>}
           {facts.length > 0 && <section className="panel p-4" data-testid="entity-facts"><dl className="space-y-2 text-sm">{facts.map(([en, it]) => <div key={en}><dt className="eyebrow">{L(en, it)}</dt><dd className="break-words text-slate-200">{e.fields[en]}</dd></div>)}</dl></section>}
           <section className="panel p-4"><h3 className="eyebrow mb-3 text-amber-400/90">{L("Relationships", "Relazioni")}</h3>
             <div className="space-y-2" data-testid="entity-relations">

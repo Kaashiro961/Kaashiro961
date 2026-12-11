@@ -87,6 +87,7 @@ export function EntityForm({ initial, others, onSave, busy }) {
         {TYPE_FIELDS[e.type].map(([en, it]) => <Field key={en} label={L(en, it)}><Input maxLength={300} value={e.fields?.[en] || ""} onChange={(ev) => set({ fields: { ...e.fields, [en]: ev.target.value } })} data-testid={`entity-field-${en}`} /></Field>)}
       </div>}
       <Field label={L("Secret (master only, players never see it)", "Segreto (solo master, i giocatori non lo vedono mai)")}><Input maxLength={300} value={e.fields?.Secret || ""} onChange={(ev) => set({ fields: { ...e.fields, Secret: ev.target.value } })} data-testid="entity-secret" /></Field>
+      <Field label={L("Master's private notes (players never see them)", "Appunti privati del master (i giocatori non li vedono mai)")}><textarea rows={3} maxLength={4000} className="w-full rounded-md border bg-background/60 p-2 text-sm" value={e.fields?.MasterNotes || ""} onChange={(ev) => set({ fields: { ...e.fields, MasterNotes: ev.target.value } })} data-testid="entity-master-notes" /></Field>
       <Field label={L("Summary", "Sommario")}><Input value={e.summary} onChange={(ev) => set({ summary: ev.target.value })} data-testid="entity-summary-input" /></Field>
       <Field label={L("Tags (comma separated)", "Tag (separati da virgola)")}><Input value={tags} onChange={(ev) => setTags(ev.target.value)} data-testid="entity-tags-input" /></Field>
       <div className="flex items-center gap-4 rounded-xl border border-dashed border-amber-400/40 bg-background/40 p-3" data-testid="entity-image-box">

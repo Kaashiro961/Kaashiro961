@@ -14,7 +14,7 @@ function AreaShape({ a, g, ghost }) {
   return <rect x={0} y={-g / 2} width={L} height={g} {...common} />;
 }
 
-export function VttCanvas({ artOf, charArt, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active, aim, onAimToken }) {
+export function VttCanvas({ artOf, charArt, downOf, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active, aim, onAimToken }) {
   const svg = useRef(null);
   const [view, setView] = useState({ x: 24, y: 24, k: 1 });
   const [drag, setDrag] = useState(null);
@@ -136,6 +136,9 @@ export function VttCanvas({ artOf, charArt, s, update, tool, opts, gm, selected,
                   : <text x={size / 2} y={size / 2 + 6} textAnchor="middle" fontSize={size / 2.6} fontWeight="700" fill="#0b0f15">{t.name.slice(0, 2).toUpperCase()}</text>}
                 {t.hp_max > 0 && <><rect x={4} y={-7} width={size - 8} height={5} rx={2} fill="#1e293b" /><rect x={4} y={-7} width={(size - 8) * clamp(t.hp / t.hp_max, 0, 1)} height={5} rx={2} fill={t.hp / t.hp_max > 0.5 ? "#10b981" : t.hp / t.hp_max > 0.25 ? "#f59e0b" : "#ef4444"} /></>}
                 {t.conditions?.length > 0 && <g><circle cx={size - 6} cy={6} r={9} fill="#7c3aed" stroke="#0b0f15" /><text x={size - 6} y={10} textAnchor="middle" fontSize="11" fill="#fff" fontWeight="700">{t.conditions.length}</text><title>{t.conditions.join(", ")}</title></g>}
+                {downOf?.(t) === "down" && <g pointerEvents="none" data-testid={`vtt-down-${t.id}`}><circle cx={size / 2} cy={size / 2} r={r} fill="#7f1d1d" fillOpacity="0.55" /><path d={`M${size * 0.3} ${size * 0.3}L${size * 0.7} ${size * 0.7}M${size * 0.7} ${size * 0.3}L${size * 0.3} ${size * 0.7}`} stroke="#ef4444" strokeWidth={size / 9} strokeLinecap="round" /><title>A terra</title></g>}
+                {downOf?.(t) === "dead" && <g pointerEvents="none" data-testid={`vtt-dead-${t.id}`}><circle cx={size / 2} cy={size / 2} r={r} fill="#020617" fillOpacity="0.75" />
+                  <g transform={`translate(${size / 2},${size / 2}) scale(${size / 50})`} fill="#e2e8f0"><path d="M0 -15c-9 0-14 6-14 13 0 5 2 8 5 10v5h18v-5c3-2 5-5 5-10 0-7-5-13-14-13z" /><circle cx="-5.5" cy="-2" r="3.6" fill="#020617" /><circle cx="5.5" cy="-2" r="3.6" fill="#020617" /><path d="M0 3l-2 4h4z" fill="#020617" /><path d="M-4 9v4M0 9v4M4 9v4" stroke="#020617" strokeWidth="1.3" /></g><title>Morto</title></g>}
                 {t.wards?.some((w) => w.mark) && <g pointerEvents="none" data-testid={`vtt-marked-${t.id}`}><circle cx={6} cy={6} r={9} fill="#b91c1c" stroke="#0b0f15" /><circle cx={6} cy={6} r={4} fill="none" stroke="#fff" strokeWidth="1.5" /><path d="M6 -1v4M6 9v4M-1 6h4M9 6h4" stroke="#fff" strokeWidth="1.5" /><title>Marchio del Cacciatore</title></g>}
                 <text x={size / 2} y={size + 13} textAnchor="middle" fontSize="12" fill="#f8fafc" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke">{t.name.length > 14 ? `${t.name.slice(0, 13)}…` : t.name}</text>
               </g>);

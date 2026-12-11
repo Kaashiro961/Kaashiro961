@@ -104,10 +104,11 @@ export default function CharacterSheet() {
             </div>); })}</div>
         </Box>
         <Box title={L("Skills", "Abilità")}>
-          <div className="grid grid-cols-1 gap-1">{d.skills.map((s) => (
+          {ABILITIES.filter(([k]) => d.skills.some((x) => x.ab === k)).map(([k, en, itn]) => <div key={k} className="mb-3 last:mb-0" data-testid={`skills-${k}`}><div className="mb-1 flex items-center justify-between border-b border-amber-500/20 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-amber-400/80"><span>{L(en, itn)}</span><span className="font-mono">{fmt(d.mods[k])}</span></div>
+          <div className="grid grid-cols-1 gap-1">{d.skills.filter((x) => x.ab === k).map((s) => (
             <button key={s.k} onClick={() => roll(N(s.n), s.bonus)} data-testid={`roll-skill-${s.k}`} className="flex items-center justify-between rounded px-2 py-1 text-sm hover:bg-accent">
               <span className={s.prof ? "text-amber-200" : "text-muted-foreground"}>{s.prof ? "● " : "○ "}{N(s.n)}</span><span className="font-mono">{fmt(s.bonus)}</span>
-            </button>))}</div>
+            </button>))}</div></div>)}
         </Box>
         <div className="space-y-5">
           <Box title={L("Resistances and immunities", "Resistenze e immunità")}>

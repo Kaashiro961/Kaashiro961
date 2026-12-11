@@ -4,7 +4,7 @@ import { roll3d } from "@/lib/dice3d";
 import { useL } from "@/lib/i18n";
 
 // At 0 HP: d20, 10+ success, below failure; 1 = two failures, 20 = two successes. Three of a kind decide.
-export function DeathSaves({ ch, hp, save, say }) {
+export function DeathSaves({ ch, hp, save, say, notify }) {
   const { L } = useL();
   const dz = ch.extra?.death || {}, s = Math.min(3, dz.s || 0), f = Math.min(3, dz.f || 0);
   const set = (death) => save && save({ extra: { ...ch.extra, death } });
@@ -16,6 +16,7 @@ export function DeathSaves({ ch, hp, save, say }) {
     if (!r) return;
     const n = r.total, ok = n >= 10, w = n === 1 || n === 20 ? 2 : 1;
     const next = ok ? { s: Math.min(3, s + w), f } : { s, f: Math.min(3, f + w) };
+    if (next.s >= 3) next.h = 1 + Math.floor(Math.random() * 4);
     const verdict = n === 20 ? L("critical success: 2 successes", "successo critico: 2 successi") : n === 1 ? L("critical failure: 2 failures", "fallimento critico: 2 fallimenti") : ok ? L("success", "successo") : L("failure", "fallimento");
     say?.(`${L("Death save", "Tiro salvezza contro morte")} · ${verdict}${next.s >= 3 ? ` · ${L("stable", "stabile")}` : next.f >= 3 ? ` · ${L("dead", "morto")}` : ""}`, r);
     set(next);
@@ -28,6 +29,10 @@ export function DeathSaves({ ch, hp, save, say }) {
         <span className="flex items-center gap-2">{L("Successes", "Successi")}<Pips n={s} color="#10b981" id="success" /></span>
         <span className="flex items-center gap-2">{L("Failures", "Fallimenti")}<Pips n={f} color="#ef4444" id="failure" /></span>
       </div>
+      {s >= 3 && f < 3 && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/5 p-2 text-xs" data-testid="death-recover-box">
+        <span>{L("Recovers 1 HP after", "Si riprende con 1 PF dopo")} {dz.h ? `${dz.h} ${L(dz.h > 1 ? "hours" : "hour", dz.h > 1 ? "ore" : "ora")}` : L("1d4 hours", "1d4 ore")}</span>
+        <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={!save} data-testid="death-recover" onClick={() => { save({ hp_current: 1, extra: { ...ch.extra, death: null } }); notify?.(`${ch.name} ${L("comes round with 1 HP", "riprende conoscenza con 1 PF")}${dz.h ? ` (${L("after", "dopo")} ${dz.h} ${L("h", "h")})` : ""}`); }}>{L("Time has passed: back to 1 HP", "Tempo trascorso: torna a 1 PF")}</Button>
+      </div>}
       {over ? <p className="text-sm font-semibold" style={{ color: s >= 3 ? "#6ee7b7" : "#fca5a5" }} data-testid="death-result">{s >= 3 ? L("Stable: unconscious but out of danger.", "Stabile: privo di sensi ma fuori pericolo.") : L("Dead.", "Morto.")}</p>
         : <Button size="sm" disabled={!save} onClick={roll} data-testid="death-roll">{L("Roll death save", "Tira il tiro salvezza contro morte")}</Button>}
       <p className="text-[11px] text-muted-foreground">{L("10 or more is a success, less a failure; 1 counts as two failures, 20 as two successes. Healing clears them.", "10 o più è un successo, meno un fallimento; l'1 vale due fallimenti, il 20 due successi. Una cura li azzera.")}</p>
