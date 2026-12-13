@@ -1,0 +1,32 @@
+import React from "react";
+import { api } from "@/lib/api";
+
+// A crash in one page never leaves a black screen: the error is shown, sent to the server log, and the user can go on.
+export class ErrorBoundary extends React.Component {
+  state = { error: null };
+
+  static getDerivedStateFromError(error) { return { error }; }
+
+  componentDidCatch(error, info) {
+    api.post("/client-error", { message: String(error?.message || error).slice(0, 600), stack: `${String(error?.stack || "").slice(0, 1400)} @@ ${String(info?.componentStack || "").slice(0, 1400)}`, url: window.location.pathname.slice(0, 300) }).catch(() => {});
+  }
+
+  componentDidUpdate(prev) { if (prev.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null }); }
+
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return (
+      <div className="mx-auto max-w-xl p-8 text-center" data-testid="page-error">
+        <h2 className="font-display text-2xl text-amber-200">Qualcosa è andato storto in questa pagina</h2>
+        <p className="mt-2 text-sm text-muted-foreground">L'errore è stato registrato. Puoi riprovare o tornare indietro: i tuoi dati non sono andati persi.</p>
+        <pre className="mt-4 max-h-32 overflow-auto rounded-md border bg-background/60 p-3 text-left text-xs text-red-300" data-testid="page-error-text">{String(error?.message || error)}</pre>
+        <div className="mt-4 flex justify-center gap-2">
+          <button className="chip chip-on normal-case" onClick={() => this.setState({ error: null })} data-testid="page-error-retry">Riprova</button>
+          <button className="chip normal-case" onClick={() => window.history.back()} data-testid="page-error-back">Torna indietro</button>
+          <button className="chip normal-case" onClick={() => window.location.assign("/")} data-testid="page-error-home">Le tue campagne</button>
+        </div>
+      </div>
+    );
+  }
+}

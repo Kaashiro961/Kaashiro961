@@ -1,3 +1,6 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 """Emergent-managed Clerk auth, inert until CLERK_PUBLISHABLE_KEY/CLERK_SECRET_KEY
 are set: /api/clerk/config for the frontend, the /api/__clerk production relay
 (zero DNS per app), and the require_user dependency for protected routes."""
@@ -24,6 +27,7 @@ _HOP_HEADERS = {
 }
 
 clerk_router = APIRouter(prefix="/api")
+_relay_pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="clerk-relay")
 _http = requests.Session()
 # Clerk's edge closes idle keep-alive connections; retry idempotent calls on a dropped one.
 _retry = Retry(total=2, connect=2, read=2, status=0, backoff_factor=0.1,
@@ -74,18 +78,20 @@ async def clerk_proxy(path: str, request: Request):
     headers["X-Forwarded-For"] = _client_ip(request)
     headers["Accept-Encoding"] = "gzip"  # requests cannot decode brotli
 
-    try:
-        upstream = await run_in_threadpool(
-            _http.request,
-            request.method,
-            f"{CLERK_FRONTEND_API}/{path}",
-            params=list(request.query_params.multi_items()),
-            headers=headers,
-            data=await request.body(),
-            allow_redirects=False,
-            timeout=30,
-        )
-    except requests.RequestException:
+    body = await request.body()
+    call = partial(_http.request, request.method, f"{CLERK_FRONTEND_API}/{path}", params=list(request.query_params.multi_items()),
+                   headers=headers, data=body, allow_redirects=False, timeout=(5, 12))
+    # Own thread pool: a slow Clerk never takes the threads the app's own requests need.
+    # A token refresh is safe to repeat, so one more try before giving up.
+    upstream = None
+    for attempt in range(2 if path.endswith("/tokens") or request.method == "GET" else 1):
+        try:
+            upstream = await asyncio.get_running_loop().run_in_executor(_relay_pool, call)
+            break
+        except requests.RequestException:
+            if attempt == 0:
+                await asyncio.sleep(0.3)
+    if upstream is None:
         # Clerk's frontend retries a 502; an unhandled error would be a bare 500.
         return Response(status_code=502)
     response = Response(content=upstream.content, status_code=upstream.status_code)

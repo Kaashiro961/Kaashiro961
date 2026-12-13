@@ -56,6 +56,7 @@ export default function TabletopSession() {
   const sheetSeen = useRef({}), tokSeen = useRef({});
   const [sound, setSound] = useState(audioOn());
   const [vol, setVol] = useState(localVolume());
+  const rev = useRef(-1);
   const latest = useRef(null), timer = useRef(null), seen = useRef(0), hold = useRef(0), castDone = useRef(false), seenPings = useRef(null), lastSfx = useRef(null);
   const { camp, me, gm: master } = useCamp(cid);
   const player = !!camp && !master;
@@ -96,9 +97,14 @@ export default function TabletopSession() {
   const showPing = useCallback((p) => { setPings((x) => [...x, p]); setTimeout(() => setPings((x) => x.filter((q) => q.id !== p.id)), 3000); }, []);
   useEffect(() => {
     if (!camp) return undefined;
+    let busy = false;
     const iv = setInterval(async () => {
-      const d = await api.get(`/sessions/${sid}`).catch(() => null);
-      if (!d || !latest.current) return;
+      if (busy || !latest.current) return;
+      busy = true;
+      const d = await api.get(`/sessions/${sid}/poll?rev=${rev.current}`).catch(() => null);
+      busy = false;
+      if (!d || d.same || !latest.current) return;
+      rev.current = d.rev;
       const incoming = d.pings || Object.values(d.inbox?.pings || {});
       if (!seenPings.current) seenPings.current = new Set(incoming.map((p) => p.id));
       incoming.forEach((p) => { if (!seenPings.current.has(p.id)) { seenPings.current.add(p.id); showPing(p); } });
@@ -117,7 +123,7 @@ export default function TabletopSession() {
           chat: [...p.chat, ...chats.filter((c) => !p.chat.some((x) => x.id === c.id))].slice(-200),
           areas: [...p.areas, ...areas.filter((a) => !p.areas.some((x) => x.id === a.id)).map(({ ts, by, ...a }) => a)], ...(end ? nextTurn(p) : {}) };
       });
-    }, 2000);
+    }, 1000);
     return () => clearInterval(iv);
   }, [camp, master, sid, update, showPing]);
   useEffect(() => {
@@ -421,7 +427,7 @@ export default function TabletopSession() {
           <Button size="sm" variant={call.on ? "default" : "outline"} onClick={() => (call.on ? call.leave() : camp?.pro === false ? toast.error(L("Webcam and microphone are part of the master's Pro plan.", "Webcam e microfono sono del piano Pro del master."), { action: master ? { label: L("See plans", "Vedi i piani"), onClick: () => window.location.assign("/plan") } : undefined }) : call.join())} data-testid="call-toggle" title={L("Webcam and microphone", "Webcam e microfono")}><Video className="mr-1 h-4 w-4" />{call.on ? L("In call", "In chiamata") : L("Call", "Chiamata")}</Button>
           <button onClick={toggleSound} data-testid="sound-toggle" title={sound ? L("Mute the scene sounds", "Silenzia i suoni della scena") : L("Turn the scene sounds on", "Attiva i suoni della scena")} className={`rounded-full border p-1.5 transition-colors hover:border-amber-500/50 ${sound ? "text-amber-300" : (audio?.amb?.length || audio?.track) ? "animate-pulse text-red-300" : "text-muted-foreground"}`}>{sound ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}</button>
           {sound && <input type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => { const v = Number(e.target.value); setVol(v); setLocalVolume(v); }} className="w-16 accent-amber-500" data-testid="sound-volume" title={L("My volume", "Il mio volume")} />}
-          <DiceStyle pro={!!me?.plus} /><LangSwitch />
+          <DiceStyle pro={!!me?.plus || !!camp?.pro} /><LangSwitch />
         </div>
       </header>
       <div className="flex min-h-0 flex-1">

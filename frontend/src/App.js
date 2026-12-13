@@ -10,6 +10,7 @@ import { Waypoints } from "lucide-react";
 import Plan from "@/pages/Plan";
 import Manuals from "@/pages/Manuals";
 import Solo from "@/pages/Solo";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import "@/lib/icons";
 import { Feather } from "lucide-react";
 import { useState } from "react";
@@ -23,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { BookOpen, ChevronLeft, Compass, Dices, History, Library, MapPin, Network, Search, Sparkles, Users } from "lucide-react";
 import { Toaster } from "@/components/ui/sonner";
 import { LangProvider, useL } from "@/lib/i18n";
-import { api, fileUrl, useCamp, usePack } from "@/lib/api";
+import { api, fileUrl, useCamp, useLive, usePack } from "@/lib/api";
 import { applyPack } from "@/lib/privatePack";
 import { SearchPalette } from "@/components/SearchPalette";
 import { DiceStyle } from "@/components/DiceStyle";
@@ -59,13 +60,17 @@ function CampaignLayout() {
   const [search, setSearch] = useState(false);
   const { camp, me, isError, can, gm } = useCamp(cid);
   useCompendium(cid);
+  useLive(cid);
+  // In a Master's campaign the players get the Master extras too (dice style, custom pointer).
+  const plus = !!me?.plus || !!camp?.pro, pro = !!me?.pro || !!camp?.pro;
+  useEffect(() => { setDicePro(plus); applyCursor(pro); return () => { setDicePro(!!me?.plus); applyCursor(!!me?.pro); }; }, [plus, pro, me?.plus, me?.pro]);
   const slim = /\/tabletop\/.+/.test(loc.pathname);
   const nav = [
     ["", Compass, L("Overview", "Panoramica")], ["characters", Users, L("Characters", "Personaggi")], ["tabletop", Dices, L("Tabletop", "Tavolo virtuale")], ["solo", Feather, L("Solo play", "Gioco in solitaria")],
     ["world", BookOpen, L("World codex", "Codex del mondo")], ["maps", MapPin, L("Maps", "Mappe")], ["timeline", History, L("Timeline", "Cronologia")],
     ["graph", Network, L("Relationships", "Relazioni")], ["board", Waypoints, L("Clue board", "Bacheca indizi")], ["compendium", Library, L("Compendium", "Compendio")], ["homebrew", Sparkles, "Homebrew"],
   ].filter(([to]) => to !== "board" || camp?.ruleset === "investigator").filter(([to]) => ({ solo: gm, world: can("world"), graph: can("world"), maps: can("maps"), timeline: can("timeline"), tabletop: can("tabletop"), homebrew: can("homebrew") })[to] ?? true);
-  if (isError) return (
+  if (isError && !camp) return (
     <div className="flex h-full flex-col items-center justify-center gap-4" data-testid="campaign-missing">
       <p className="text-muted-foreground">{L("This campaign does not exist.", "Questa campagna non esiste.")}</p>
       <Link to="/" className="text-amber-400 underline">{L("Back to campaigns", "Torna alle campagne")}</Link>
@@ -94,10 +99,10 @@ function CampaignLayout() {
               className="flex h-9 w-full min-w-0 max-w-md items-center gap-2 rounded-full border bg-background/60 px-3 text-sm text-muted-foreground transition-colors hover:border-amber-500/50">
               <Search className="h-4 w-4" /><span className="flex-1 text-left">{L("Search everything…", "Cerca ovunque…")}</span><kbd className="hidden font-mono text-[10px] sm:block">Ctrl K</kbd>
             </button>
-            <div className="flex items-center gap-3"><DiceStyle pro={!!me?.plus} /><LangSwitch /><UserButton /></div>
+            <div className="flex items-center gap-3"><DiceStyle pro={plus} /><LangSwitch /><UserButton /></div>
           </header>
         )}
-        <main className={`min-h-0 flex-1 ${slim ? "" : "overflow-y-auto px-4 py-8 sm:px-8"}`}><Outlet context={{ openSearch: () => setSearch(true) }} />{!slim && <LegalFooter />}</main>
+        <main className={`min-h-0 flex-1 ${slim ? "" : "overflow-y-auto px-4 py-8 sm:px-8"}`}><ErrorBoundary resetKey={loc.pathname}><Outlet context={{ openSearch: () => setSearch(true) }} /></ErrorBoundary>{!slim && <LegalFooter />}</main>
         {slim && <LegalFooter compact />}
       </div>
       <SearchPalette cid={cid} open={search} setOpen={setSearch} />

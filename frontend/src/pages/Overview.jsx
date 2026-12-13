@@ -65,9 +65,10 @@ function SharePanel({ camp }) {
       <div className="space-y-2">
         <h2 className="text-xl">{L("Players", "Giocatori")} <span className="count">{camp.members.length}</span></h2>
         {!camp.members.length && <p className="text-sm text-muted-foreground">{L("Nobody has joined yet.", "Ancora nessuno si è unito.")}</p>}
+        {new Set(camp.members.map((m) => m.name)).size < camp.members.length && <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs text-amber-100" data-testid="member-duplicates">{L("Two players with the same name are two different accounts of the same person (for example one with Google and one with email). Keep the one with characters and remove the other with ×.", "Due giocatori con lo stesso nome sono due account diversi della stessa persona (per esempio uno con Google e uno con email). Tieni quello che ha i personaggi e rimuovi l'altro con la ×.")}</p>}
         <ul className="space-y-1" data-testid="member-list">{camp.members.map((m) => (
-          <li key={m.user_id} className="flex items-center justify-between rounded-lg border bg-background/40 px-3 py-1.5 text-sm"><span>{m.name}</span>
-            <button aria-label="remove" data-testid={`member-remove-${m.user_id}`} onClick={() => api.del(`/campaigns/${camp.id}/members/${m.user_id}`).then(refresh)}><X className="h-4 w-4 text-muted-foreground hover:text-red-400" /></button></li>))}</ul>
+          <li key={m.user_id} className="flex items-center justify-between rounded-lg border bg-background/40 px-3 py-1.5 text-sm"><span className="min-w-0"><span className="block truncate">{m.name}</span><span className="block text-[11px] text-muted-foreground" data-testid={`member-info-${m.user_id}`}>{m.chars || 0} {L("characters", "personaggi")}{m.joined_at ? ` · ${L("joined", "entrato il")} ${new Date(m.joined_at).toLocaleDateString()}` : ""}</span></span>
+            <button aria-label="remove" title={L("Remove from the campaign", "Rimuovi dalla campagna")} data-testid={`member-remove-${m.user_id}`} onClick={() => window.confirm(`${L("Remove", "Rimuovere")} ${m.name} ${L("from the campaign? Their characters stay.", "dalla campagna? I suoi personaggi restano.")}`) && api.del(`/campaigns/${camp.id}/members/${m.user_id}`).then(refresh)}><X className="h-4 w-4 text-muted-foreground hover:text-red-400" /></button></li>))}</ul>
       </div>
     </section>
   );

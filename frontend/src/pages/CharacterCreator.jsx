@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Check, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { Field, PageHead, UploadButton } from "@/components/common";
 import { Portrait } from "@/pages/Characters";
 import { spellFits } from "@/lib/privatePack";
 import { featureDesc } from "@/data/features";
-import { ABIL, ABILITIES, ALIGNMENTS, POINT_COST, STANDARD_ARRAY } from "@/data/rules";
+import { ABIL, ABILITIES, ALIGNMENTS, CLASS as CLASS_ALL, POINT_COST, STANDARD_ARRAY } from "@/data/rules";
 import { FORBIDDEN, SCHOOL_IT, INV_KIT, MAGIC_LAW, invEquip, rulesOf } from "@/data/investigator";
 import { FEATS } from "@/data/catalog";
 import { useCompendium } from "@/lib/compendium";
@@ -73,7 +73,8 @@ export default function CharacterCreator() {
   const rs = existing?.extra?.ruleset || camp?.ruleset || "dnd2024", inv = rs === "investigator";
   const R = rulesOf(rs);
   const SKILL = useMemo(() => Object.fromEntries(R.skills.map(([k, en, it, , tip]) => [k, [en, it, tip]])), [R]);
-  useEffect(() => { if (existing) { setCh({ ...BLANK, ...existing, extra: { ...BLANK.extra, ...existing.extra } }); setGroup(rulesOf().SPECIE[existing.species]?.group || "Common"); } }, [existing]);
+  const loaded = useRef("");
+  useEffect(() => { if (existing && loaded.current !== existing.id) { loaded.current = existing.id; setCh({ ...BLANK, ...existing, extra: { ...BLANK.extra, ...existing.extra } }); setGroup(rulesOf().SPECIE[existing.species]?.group || "Common"); } }, [existing]);
   const set = (patch) => setCh((p) => ({ ...p, ...patch }));
   const setExtra = (patch) => setCh((p) => ({ ...p, extra: { ...p.extra, ...patch } }));
   const toggle = (key, v, limit) => setCh((p) => { const has = p[key].includes(v); if (!has && p[key].length >= limit) return p; return { ...p, [key]: has ? p[key].filter((x) => x !== v) : [...p[key], v] }; });
@@ -93,7 +94,7 @@ export default function CharacterCreator() {
   const rollHp = () => {
     const die = (n) => 1 + Math.floor(Math.random() * n);
     let tot = 0;
-    d.parts.forEach((p, i) => { const hd = R.CLASS[p.id].hd; for (let l = 1; l <= p.level; l++) tot += Math.max(1, (i === 0 && l === 1 ? hd : die(hd)) + d.mods.con); });
+    d.parts.forEach((p, i) => { const hd = (R.CLASS[p.id] || CLASS_ALL[p.id])?.hd || 8; for (let l = 1; l <= p.level; l++) tot += Math.max(1, (i === 0 && l === 1 ? hd : die(hd)) + d.mods.con); });
     setExtra({ hp_manual: tot + (ch.species === "Dwarf" ? d.lvl : 0) + (d.feats.includes("Tough") ? 2 * d.lvl : 0) });
   };
 
@@ -166,7 +167,7 @@ export default function CharacterCreator() {
         {cls.roleDesc && <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-100" data-testid="class-role"><b>{N(cls.role)}.</b> {cls.roleDesc}</p>}
         <div className="space-y-0.5 text-sm text-muted-foreground" data-testid="class-training">{d.train.map((t, i) => <p key={t.id}>{i > 0 && <b className="text-amber-200">+ {N(R.CLASS[t.id].n)}: </b>}{t.text}</p>)}{mcs.n > 0 && <p className="text-xs text-amber-200/80">{L(`Multiclass: +${mcs.n} skill of your choice (below).`, `Multiclasse: +${mcs.n} abilità a scelta (qui sotto).`)}</p>}</div>
         <div className="space-y-2 rounded-md border border-dashed p-3" data-testid="multiclass-box">
-          <div className="flex items-center justify-between"><span className="eyebrow">{L("Multiclass", "Multiclasse")} · {N(cls.n)} {d.parts[0].level}{d.parts.slice(1).map((c) => ` / ${N(R.CLASS[c.id].n)} ${c.level}`).join("")}</span>
+          <div className="flex items-center justify-between"><span className="eyebrow">{L("Multiclass", "Multiclasse")} · {N(cls.n)} {d.parts[0].level}{d.parts.slice(1).map((c) => ` / ${N((R.CLASS[c.id] || CLASS_ALL[c.id] || { n: [c.id, c.id] }).n)} ${c.level}`).join("")}</span>
             <button type="button" className="chip normal-case hover:text-amber-300" data-testid="multiclass-add" onClick={() => setExtra({ multiclass: [...mc, { cls: R.classes.find((c) => c.id !== ch.cls && !mc.some((m) => m.cls === c.id)).id, level: 1, subclass: "" }] })}>+ {L("Add class", "Aggiungi classe")}</button></div>
           {mc.map((m, i) => { const upd = (p) => setExtra({ multiclass: mc.map((x, j) => (j === i ? { ...x, ...p } : x)) }); return (
             <div key={i} className="grid grid-cols-[1fr_5rem_1fr_auto] items-center gap-2" data-testid={`multiclass-row-${i}`}>

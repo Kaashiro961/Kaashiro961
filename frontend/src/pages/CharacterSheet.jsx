@@ -192,6 +192,12 @@ export default function CharacterSheet() {
           {inv && <Notebook ch={ch} cid={cid} gm={gm} save={canEdit ? save : null} />}
           <Box title={L("Notes & story", "Note e storia")}>
             {[["concept", L("Concept", "Concetto")], ["motivation", L("Motivation", "Motivazione")], ["likes", L("Likes", "Gli piace")], ["dislikes", L("Dislikes", "Non gli piace")], ["family", L("Family", "Famiglia")], ["risk", L("Would risk their life for", "Rischierebbe la vita per")]].map(([k, l]) => ch.extra?.[k] && <p key={k} className="mb-2 text-sm text-slate-300" data-testid={`sheet-${k}`}><b className="text-amber-200/90">{l}:</b> {ch.extra[k]}</p>)}
+            <label className="eyebrow">{L("Short description (everyone sees it, also in the character list)", "Descrizione breve (la vedono tutti, anche nell'elenco dei personaggi)")}</label>
+            {canEdit ? <Textarea key={`sum-${ch.id}`} rows={2} maxLength={400} className="mb-3 mt-1" defaultValue={ch.summary} placeholder={L("Who is this character, in two lines…", "Chi è questo personaggio, in due righe…")} onBlur={(e) => e.target.value !== (ch.summary || "") && save({ summary: e.target.value })} data-testid="sheet-summary" />
+              : <p className="mb-3 mt-1 text-sm text-slate-300" data-testid="sheet-summary-text">{ch.summary || "—"}</p>}
+            {canEdit && <div className="mb-3 rounded-md border border-red-400/30 bg-red-500/5 p-2" data-testid="sheet-secret-box">
+              <label className="eyebrow text-red-300">{L("Private section: only the player and the master see it", "Sezione privata: la vedono solo il giocatore e il master")}</label>
+              <Textarea key={`sec-${ch.id}`} rows={3} maxLength={6000} className="mt-1" defaultValue={ch.secret} placeholder={L("Secrets, hidden goals, things the others must not know…", "Segreti, obiettivi nascosti, cose che gli altri non devono sapere…")} onBlur={(e) => e.target.value !== (ch.secret || "") && save({ secret: e.target.value })} data-testid="sheet-secret" /></div>}
             {ch.appearance && <p className="mb-2 text-sm text-slate-300">{ch.appearance}</p>}
             {ch.backstory && <p className="mb-3 whitespace-pre-line text-sm text-slate-300">{ch.backstory}</p>}
             <Textarea rows={4} defaultValue={ch.notes} placeholder={L("Session notes…", "Appunti di sessione…")} onBlur={(e) => e.target.value !== ch.notes && save({ notes: e.target.value })} data-testid="sheet-notes" />

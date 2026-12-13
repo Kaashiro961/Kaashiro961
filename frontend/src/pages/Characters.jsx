@@ -27,12 +27,13 @@ export default function Characters() {
         {list.map((c) => {
           const d = derive(c);
           return (
-            <Link key={c.id} to={c.id} className="panel card-hover flex gap-4 p-4" data-testid={`character-card-${c.id}`}>
+            <Link key={c.id} to={c.id} className="panel card-hover flex items-start gap-4 p-4" data-testid={`character-card-${c.id}`}>
               <Portrait src={c.portrait} name={c.name} />
               <div className="min-w-0">
                 <h3 className="truncate font-display text-lg text-amber-100">{c.name}</h3>
                 <div className="text-sm text-muted-foreground">{d.sp ? N(d.sp.n) : ""} · {d.cls ? N(d.cls.n) : ""} {c.level}</div>
                 <div className="mt-2 flex gap-2"><span className="chip">CA {d.ac}</span><span className="chip">PF {d.hp}</span></div>
+                {(c.summary || c.appearance) && <p className="mt-2 line-clamp-3 text-xs text-slate-300" data-testid={`character-summary-${c.id}`}>{c.summary || c.appearance}</p>}
               </div>
             </Link>
           );

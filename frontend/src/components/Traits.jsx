@@ -18,13 +18,16 @@ const usesOf = (t) => { const m = t.match(/(\d+|una|due|tre|once|twice)\s+(volt[
 const speciesTraits = (sp) => String(sp?.desc || "").split(/(?<=[.;])\s+(?=[A-ZÀ-Ý])/).map((t) => t.trim()).filter((t) => t.length > 3).map((text) => { const i = text.indexOf(":"); return { title: i > 0 && i < 40 ? text.slice(0, i) : text.split(" ").slice(0, 4).join(" ").replace(/[.,;]$/, ""), desc: i > 0 && i < 40 ? text.slice(i + 1).trim() : text }; });
 const make = (key, source, tag, title, desc) => { const reset = resetOf(desc), max = reset === "none" ? 0 : usesOf(desc) || 1; const act = actionOf(desc); return { id: key, key, source, tag, title, desc, action: act === "passive" && max > 0 ? "special" : act, max, used: 0, reset }; };
 
-const clean = (k) => k.replace(/ \(\d\)$/, "");
-const num = (v, x) => (typeof v === "function" ? v(x) : v || 0);
+const clean = (k) => String(k || "").replace(/ \(\d\)$/, "");
+// Numbers, functions of the character, "pb", or templates such as "{pb}d4" and "1d4+{con}" (private pack traits are plain JSON).
+const fill = (v, x) => String(v).replace(/\+?\{(\w+)\}/g, (m, k) => { const n = k in x ? x[k] : x.mods?.[k] ?? 0; return m[0] === "+" ? (n < 0 ? `${n}` : `+${n}`) : `${n}`; });
+const num = (v, x) => (typeof v === "function" ? v(x) : v === "pb" ? x.pb : typeof v === "string" ? fill(v, x) : v || 0);
 // Base classes and species: action, uses and recharge come from the hand-set table, unless the player edited the trait.
-const precise = (t, m, x, res, used) => {
+const precise = (t, m, x, res, used, opt = {}, lin = "") => {
   if (!m || t.manual) return t;
-  const r = m.res && res[m.res], max = r ? r.max : num(m.max, x);
-  return { ...t, action: m.a || "passive", max, reset: r ? (r.rest === "long" ? "long" : "short") : m.reset || "none", used: Math.min(max, r ? used[m.res] || 0 : t.used || 0), res: r ? m.res : undefined, cost: m.cost || 1, dice: m.dice ? num(m.dice, x) : undefined };
+  const r = m.res && res[m.res], max = r ? r.max : Number(num(m.max, x)) || 0;
+  const o = m.opts ? m.opts.find((p) => p[0] === opt[t.key]) || m.opts.find((p) => lin && (p[0].toLowerCase().includes(lin) || lin.includes(p[0].toLowerCase()))) : null;
+  return { ...t, opts: m.opts, opt: o?.[0] || "", desc: o ? `${m.desc || t.desc}\n▸ ${o[0]}: ${o[1]}` : m.opts ? `${m.desc || t.desc}\n${m.opts.map((p) => `• ${p[0]}: ${p[1]}`).join("\n")}` : t.desc, action: m.a || "passive", max, reset: r ? (r.rest === "long" ? "long" : "short") : m.reset || "none", used: Math.min(max, r ? used[m.res] || 0 : t.used || 0), res: r ? m.res : undefined, cost: m.cost || 1, dice: m.dice ? num(m.dice, x) : undefined };
 };
 
 // Stored traits (extra.traits) plus anything new from class level or species that is not there yet.
@@ -32,15 +35,16 @@ export function traitsOf(ch, d, N = (n) => n[1] || n[0]) {
   const R = rulesOf(ch.extra?.ruleset), sp = R.SPECIE[ch.species], gone = new Set(ch.extra?.traits_gone || []);
   const res = Object.fromEntries(resourcesOf(d).map((r) => [r.k, r])), used = ch.extra?.res || {};
   const x = (cls) => ({ lvl: d.lvl, cl: d.parts.find((p) => p.id === cls)?.level || d.lvl, pb: d.pb, mods: d.mods });
-  const metaOf = (t) => { const [kind, a, ...rest] = t.key.split(":"); return kind === "cl" ? [CLASS_TRAITS[`${a}:${rest.join(":")}`] || CLASS_TRAITS[`${a}:${clean(rest.join(":"))}`], x(a)] : kind === "sp" ? [SPECIES_TRAITS[a]?.find((s) => s.t === rest.join(":")), x()] : [null, x()]; };
-  const tag = sp ? N(sp.n) : "", known = SPECIES_TRAITS[ch.species];
+  const packed = Array.isArray(sp?.traits) ? sp.traits : null;
+  const metaOf = (t) => { const [kind, a, ...rest] = String(t.key || "").split(":"); return kind === "sp" && packed ? [packed.find((s) => s.t === rest.join(":")), x()] : kind === "cl" ? [CLASS_TRAITS[`${a}:${rest.join(":")}`] || CLASS_TRAITS[`${a}:${clean(rest.join(":"))}`], x(a)] : kind === "sp" ? [SPECIES_TRAITS[a]?.find((s) => s.t === rest.join(":")), x()] : [null, x()]; };
+  const tag = sp ? N(sp.n) : "", known = packed || SPECIES_TRAITS[ch.species];
   const gen = [
     ...(known ? known.filter((s) => !s.min || d.lvl >= s.min).map((s) => ({ id: `sp:${ch.species}:${s.t}`, key: `sp:${ch.species}:${s.t}`, source: "species", tag, title: s.t, desc: s.desc, action: "passive", max: 0, used: 0, reset: "none" }))
       : speciesTraits(sp).map((t) => make(`sp:${ch.species}:${t.title}`, "species", tag, t.title, t.desc))),
-    ...d.features.filter((f) => !SKIP.includes(f.key) && !(clean(f.key) !== f.key && CLASS_TRAITS[`${f.cls}:${clean(f.key)}`]?.res)).map((f) => make(`cl:${f.cls}:${f.key}`, "class", `${N((R.CLASS[f.cls] || { n: [f.cls, f.cls] }).n)} ${f.level}`, f.name, featureDesc(f.cls, f.key) || f.text || "")),
+    ...d.features.filter((f) => f.key && !SKIP.includes(f.key) && !(clean(f.key) !== f.key && CLASS_TRAITS[`${f.cls}:${clean(f.key)}`]?.res)).map((f) => make(`cl:${f.cls}:${f.key}`, "class", `${N((R.CLASS[f.cls] || { n: [f.cls, f.cls] }).n)} ${f.level}`, String(f.name || f.key), String(featureDesc(f.cls, f.key) || f.text || ""))),
   ].filter((t, i, a) => a.findIndex((o) => o.key === t.key) === i);
-  const live = new Set(gen.map((t) => t.key)), stored = (ch.extra?.traits || []).filter((t) => t.source === "custom" || t.manual || live.has(t.key)), have = new Set(stored.map((t) => t.key));
-  return [...stored, ...gen.filter((t) => !have.has(t.key) && !gone.has(t.key))].map((t) => precise(t, ...metaOf(t), res, used));
+  const live = new Set(gen.map((t) => t.key)), stored = (Array.isArray(ch.extra?.traits) ? ch.extra.traits : []).filter((t) => t && typeof t === "object" && t.id).map((t) => ({ ...t, key: t.key || t.id, title: String(t.title || "—"), desc: String(t.desc || ""), max: Number(t.max) || 0, used: Number(t.used) || 0 })).filter((t) => t.source === "custom" || t.manual || live.has(t.key)), have = new Set(stored.map((t) => t.key));
+  return [...stored, ...gen.filter((t) => !have.has(t.key) && !gone.has(t.key))].map((t) => precise(t, ...metaOf(t), res, used, ch.extra?.trait_opt || {}, String(ch.lineage || "").toLowerCase()));
 }
 // Charges back after a rest: short rest -> "short"; long rest -> short, long and daily.
 export const restTraits = (ch, d, long) => traitsOf(ch, d).map((t) => ((long ? ["short", "long", "daily"] : ["short"]).includes(t.reset) ? { ...t, used: 0 } : t));
@@ -52,7 +56,7 @@ export function Traits({ ch, d, save, say, announce, compact }) {
   const put = (traits, more = {}) => save && save({ extra: { ...ch.extra, traits, ...more } });
   const patch = (id, p) => { const t = list.find((o) => o.id === id); return t?.res && "used" in p ? save && save({ extra: { ...ch.extra, res: { ...(ch.extra?.res || {}), [t.res]: p.used } } }) : put(list.map((o) => (o.id === id ? { ...o, ...p } : o))); };
   const use = async (t) => {
-    const cost = t.cost || 1, m = t.dice ? [t.dice] : t.desc.match(DICE), r = m ? await roll3d(m[0].replace(/\s/g, "")) : null;
+    const cost = t.cost || 1, m = t.dice ? [String(t.dice)] : t.desc.match(DICE), r = m ? await roll3d(m[0].replace(/\s/g, "")) : null;
     if (m && !r) return;
     if (t.max > 0) patch(t.id, { used: Math.min(t.max, t.used + cost) });
     const left = t.max > 0 ? ` (${t.max - t.used - cost}/${t.max})` : "";
@@ -65,12 +69,13 @@ export function Traits({ ch, d, save, say, announce, compact }) {
   const card = (t) => { const i = list.indexOf(t), spent = t.max > 0 && t.max - t.used < (t.cost || 1), passive = t.action === "passive"; return (
     <li key={t.id} className="rounded-md border bg-background/40 px-2 py-1.5" data-testid={`trait-${i}`} data-source={t.source}>
       <div className="flex items-center justify-between gap-2">
-        <details className="min-w-0 flex-1"><summary className="cursor-pointer list-none hover:text-amber-200"><span className="font-medium">{t.title}</span> <span className="ml-1 text-[10px] text-muted-foreground">{t.tag}</span>
+        <details className="min-w-0 flex-1"><summary className="cursor-pointer list-none hover:text-amber-200"><span className="font-medium">{t.title}{t.opt ? ` (${t.opt})` : ""}</span> <span className="ml-1 text-[10px] text-muted-foreground">{t.tag}</span>
           <span className={`ml-2 rounded px-1 text-[10px] ${passive ? "bg-slate-700 text-slate-300" : "bg-amber-500/20 text-amber-200"}`} data-testid={`trait-action-${i}`}>{L(...ACTIONS[t.action] || ACTIONS.special)}</span></summary>
+          {t.opts && save && <label className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">{L("Chosen option", "Opzione scelta")}<select className="sel h-7 w-48" value={t.opt} onChange={(e) => save({ extra: { ...ch.extra, trait_opt: { ...(ch.extra?.trait_opt || {}), [t.key]: e.target.value } } })} data-testid={`trait-opt-${i}`}><option value="">—</option>{t.opts.map((o) => <option key={o[0]} value={o[0]}>{o[0]}</option>)}</select></label>}
           {t.desc && <p className="mt-1 whitespace-pre-wrap border-l border-amber-500/40 pl-2 text-xs leading-relaxed text-muted-foreground">{t.desc}</p>}
           {save && !compact && <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-muted-foreground"><button className="underline" onClick={() => setEdit({ ...t })} data-testid={`trait-edit-${i}`}>{L("Edit", "Modifica")}</button><button className="underline" onClick={() => move(i, -1)}>↑</button><button className="underline" onClick={() => move(i, 1)}>↓</button>{t.max > 0 && <button className="underline" onClick={() => patch(t.id, { used: 0 })} data-testid={`trait-reset-${i}`}>{L("Recharge", "Ricarica")}</button>}<button className="underline hover:text-red-300" onClick={() => put(list.filter((x) => x.id !== t.id), { traits_gone: [...(ch.extra?.traits_gone || []), t.key].slice(-200) })} data-testid={`trait-delete-${i}`}>{L("Delete", "Elimina")}</button></div>}
         </details>
-        {t.max > 0 && <div className="flex shrink-0 items-center gap-1" data-testid={`trait-pips-${i}`} title={`${t.max - t.used}/${t.max} · ${L(...RESETS[t.reset])}`}>{t.max <= 6 ? Array.from({ length: t.max }, (_, k) => <button key={k} disabled={!save} aria-label="charge" onClick={() => patch(t.id, { used: k < t.max - t.used ? t.max - k - 1 : t.max - k })} className={`h-3.5 w-3.5 rounded-full border border-amber-400 ${k < t.max - t.used ? "bg-amber-400" : ""}`} />) : <span className="font-mono text-xs">{t.max - t.used}/{t.max}</span>}</div>}
+        {t.max > 0 && <div className="flex shrink-0 items-center gap-1" data-testid={`trait-pips-${i}`} title={`${t.max - t.used}/${t.max} · ${L(...(RESETS[t.reset] || RESETS.none))}`}>{t.max <= 6 ? Array.from({ length: t.max }, (_, k) => <button key={k} disabled={!save} aria-label="charge" onClick={() => patch(t.id, { used: k < t.max - t.used ? t.max - k - 1 : t.max - k })} className={`h-3.5 w-3.5 rounded-full border border-amber-400 ${k < t.max - t.used ? "bg-amber-400" : ""}`} />) : <span className="font-mono text-xs">{t.max - t.used}/{t.max}</span>}</div>}
         {!passive && <button className={`chip shrink-0 normal-case ${spent ? "opacity-50" : "chip-on"}`} disabled={!save || spent} onClick={() => use(t)} data-testid={`trait-use-${i}`}>{spent ? L("Expended", "Esaurito") : t.dice || DICE.test(t.desc) ? L("Use & roll", "Usa e tira") : L("Use", "Usa")}</button>}
       </div>
     </li>); };

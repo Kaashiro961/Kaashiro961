@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import axios from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -5,7 +6,7 @@ const BASE = process.env.REACT_APP_BACKEND_URL;
 const http = axios.create({ baseURL: `${BASE}/api` });
 
 http.interceptors.request.use(async (cfg) => {
-  const token = await window.Clerk?.session?.getToken();
+  const token = await window.Clerk?.session?.getToken().catch(() => null);
   if (token) cfg.headers.Authorization = `Bearer ${token}`;
   return cfg;
 });
@@ -64,10 +65,31 @@ export function useList(cid, name) {
   return useQuery({ queryKey: [name, "list", cid], queryFn: () => api.get(`/campaigns/${cid}/${name}`), enabled: !!cid });
 }
 export function useDoc(name, id) {
-  return useQuery({ queryKey: [name, "doc", id], queryFn: () => api.get(`/${name}/${id}`), enabled: !!id, retry: false });
+  return useQuery({ queryKey: [name, "doc", id], queryFn: () => api.get(`/${name}/${id}`), enabled: !!id, retry: (n, e) => n < 2 && ![403, 404].includes(e?.response?.status) });
 }
 // Private content pack: only the owner account and the owner's campaigns receive it (null for everyone else).
 export const usePack = (cid) => useQuery({ queryKey: ["pack", cid || ""], staleTime: Infinity, retry: false, queryFn: () => api.get(`/private/pack${cid ? `?campaign_id=${cid}` : ""}`).catch(() => null) });
+// Live campaign: a tiny change counter is polled; only the lists that really changed are reloaded.
+export function useLive(cid) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!cid) return undefined;
+    let last = null, busy = false;
+    const tick = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      const now = await api.get(`/campaigns/${cid}/rev`).catch(() => null);
+      busy = false;
+      if (!now) return;
+      if (last) Object.keys(now).forEach((k) => { if (now[k] !== last[k]) qc.invalidateQueries({ queryKey: [k] }); });
+      last = now;
+    };
+    tick();
+    const iv = setInterval(tick, 3000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(iv); document.removeEventListener("visibilitychange", tick); };
+  }, [cid, qc]);
+}
 export function useCamp(cid) {
   const { data: camp, isError } = useDoc("campaigns", cid);
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
@@ -77,9 +99,11 @@ export function useCamp(cid) {
 export function useMutate(name, cid) {
   const qc = useQueryClient();
   const onSuccess = () => qc.invalidateQueries({ queryKey: [name] });
+  // Edits show at once; the server answer then confirms (or the refetch undoes) them.
+  const onMutate = (b) => { const put = (x) => (x && x.id === b.id ? { ...x, ...b } : x); qc.setQueryData([name, "doc", b.id], put); qc.setQueryData([name, "list", cid], (l) => (Array.isArray(l) ? l.map(put) : l)); };
   return {
     create: useMutation({ mutationFn: (b) => api.post(`/campaigns/${cid}/${name}`, b), onSuccess }),
-    update: useMutation({ mutationFn: (b) => api.put(`/${name}/${b.id}`, b), onSuccess }),
+    update: useMutation({ mutationFn: (b) => api.put(`/${name}/${b.id}`, b), onMutate, onSuccess, onError: onSuccess }),
     remove: useMutation({ mutationFn: (id) => api.del(`/${name}/${id}`), onSuccess }),
   };
 }

@@ -145,6 +145,8 @@ class Character(Scoped):
     notes: str = ""
     appearance: str = ""
     backstory: str = ""
+    summary: str = Field(default="", max_length=400)
+    secret: str = Field(default="", max_length=6000)
     extra: dict[str, Any] = {}
 
 
@@ -383,7 +385,12 @@ async def get_campaign(cid: str, user: User):
         camp["invite_code"] = secrets.token_urlsafe(16)
         await db.campaigns.update_one({"_id": camp["_id"]}, {"$set": {"invite_code": camp["invite_code"], "owner_name": user["name"]}})
     tier = await owner_tier(camp)
-    return {**campaign_out(camp, ctx), "pro": tier == "pro", "tier": tier}
+    out = {**campaign_out(camp, ctx), "pro": tier == "pro", "tier": tier}
+    if ctx["role"] == "master":  # same nickname twice = two different accounts: tell them apart
+        joined = {m["user_id"]: m.get("joined_at", "") for m in camp.get("members", [])}
+        counts = {r["_id"]: r["n"] async for r in db.characters.aggregate([{"$match": {"campaign_id": ctx["cid"], **LIVE}}, {"$group": {"_id": "$owner_id", "n": {"$sum": 1}}}])}
+        out["members"] = [{**m, "joined_at": joined.get(m["user_id"], ""), "chars": counts.get(m["user_id"], 0)} for m in out["members"]]
+    return out
 
 
 @api.put("/campaigns/{cid}")
@@ -399,6 +406,7 @@ async def update_campaign(cid: str, body: CampaignIn, user: User):
             raise HTTPException(409, "Characters already exist in this campaign")
         patch["ruleset"] = body.ruleset
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": patch})
+    await bump(ctx["cid"], "campaigns")
     return campaign_out({**ctx["camp"], **patch}, ctx)
 
 
@@ -540,6 +548,7 @@ async def remove_member(cid: str, member_id: str, user: User):
     if ctx["role"] != "master" and member_id != user["user_id"]:
         raise HTTPException(403, "Only the master can do this")
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$pull": {"members": {"user_id": member_id}}})
+    await bump(ctx["cid"], "campaigns")
     return {"ok": True}
 
 
@@ -566,6 +575,7 @@ async def invite_join(code: str, user: User):
             raise HTTPException(402, "plan_players")
         await db.campaigns.update_one({"_id": camp["_id"], "members.user_id": {"$ne": uid}},
                                       {"$push": {"members": {"user_id": uid, "name": user["name"], "email": user["email"], "joined_at": now_iso()}}})
+        await bump(str(camp["_id"]), "campaigns")
     return {"id": str(camp["_id"])}
 
 
@@ -641,7 +651,9 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
     hid = await hidden_entity_ids(ctx) if name in ("entities", "maps", "events") else set()
     gone = (lambda eid: True) if hid is None else (lambda eid: eid in hid)
     for o in outs:
-        if name == "entities":
+        if name == "characters" and o.get("owner_id") != ctx["uid"]:
+            o["secret"] = ""
+        elif name == "entities":
             o["links"] = [link for link in o["links"] if not link.get("hidden") and not gone(link.get("target_id"))]
             o["fields"] = {k: v for k, v in (o.get("fields") or {}).items() if k not in ("Secret", "MasterNotes")}
         elif name == "maps":
@@ -673,6 +685,30 @@ async def load(name: str, doc_id: str, user: dict) -> tuple[dict, dict]:
     return doc, ctx
 
 
+async def bump(cid: str, name: str) -> None:
+    """Change counter per campaign and collection: clients poll it and refresh only what changed."""
+    await db.revs.update_one({"_id": str(cid)}, {"$inc": {name: 1}}, upsert=True)
+
+
+@api.get("/campaigns/{cid}/rev")
+async def campaign_rev(cid: str, user: User):
+    ctx = await access(cid, user)
+    doc = await db.revs.find_one({"_id": ctx["cid"]}) or {}
+    return {k: v for k, v in doc.items() if k != "_id"}
+
+
+class ClientError(BaseModel):
+    message: str = Field(default="", max_length=600)
+    stack: str = Field(default="", max_length=3000)
+    url: str = Field(default="", max_length=300)
+
+
+@api.post("/client-error")
+async def client_error(body: ClientError, user: User):
+    logger.error("CLIENT_ERROR url=%s msg=%s stack=%s", body.url, body.message, body.stack.replace("\n", " | "))
+    return {"ok": True}
+
+
 def can_write(name: str, ctx: dict, doc: dict | None) -> None:
     if ctx["role"] == "master":
         return
@@ -701,6 +737,7 @@ def register(name: str, Model: type[Scoped]) -> None:
             body.hidden = False
         res = await col.insert_one(body.to_mongo())
         body.id = str(res.inserted_id)
+        await bump(ctx["cid"], name)
         return body.out()
 
     async def get_doc(doc_id: str, user: User):
@@ -730,6 +767,11 @@ def register(name: str, Model: type[Scoped]) -> None:
             seen += [f"inbox.pings.{k}" for k, v in (inbox.get("pings") or {}).items() if v.get("ts", 0) < time.time() * 1000 - 15000]
             if seen:
                 update["$unset"] = dict.fromkeys(seen, "")
+            update["$inc"] = {"rev": 1}
+        else:
+            if name == "characters" and not gm and old.get("owner_id") != ctx["uid"]:
+                data["secret"] = old.get("secret", "")
+            await bump(old["campaign_id"], name)
         await col.update_one({"_id": old["_id"]}, update)
         return Model.from_mongo({**old, **data}).out()
 
@@ -737,6 +779,7 @@ def register(name: str, Model: type[Scoped]) -> None:
         old, ctx = await load(name, doc_id, user)
         can_write(name, ctx, old)
         await col.update_one({"_id": old["_id"]}, {"$set": {"is_deleted": True, "deleted_at": now_iso()}})
+        await bump(old["campaign_id"], name)
         return {"ok": True}
 
     api.add_api_route(f"/campaigns/{{cid}}/{name}", list_docs, methods=["GET"], name=f"list_{name}")
@@ -748,6 +791,21 @@ def register(name: str, Model: type[Scoped]) -> None:
 
 for _name, _model in MODELS.items():
     register(_name, _model)
+
+@api.get("/sessions/{sid}/poll")
+async def poll_session(sid: str, user: User, rev: int = -1):
+    """Cheap tabletop polling: nothing is rebuilt or sent when the scene has not changed since `rev`."""
+    light = await db.sessions.find_one({"_id": oid(sid), **LIVE}, {"rev": 1, "campaign_id": 1})
+    if not light:
+        raise HTTPException(404, "Not found")
+    if light.get("rev", 0) == rev:
+        await access(light["campaign_id"], user)
+        return {"same": True}
+    doc, ctx = await load("sessions", sid, user)
+    out = (await present("sessions", [Session.from_mongo(doc).out()], ctx))[0]
+    out["rev"] = doc.get("rev", 0)
+    return out
+
 
 TokenId = Annotated[str, Field(pattern=r"^[A-Za-z0-9]{1,24}$")]
 
@@ -791,7 +849,7 @@ async def move_token(sid: str, body: MoveIn, user: User):
         if ctx["role"] != "master" and used > (6 if speed is None else speed) + 1e-6:
             raise HTTPException(403, "Movement exhausted")
         entry.update(key=key, used=used)
-    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.moves.{body.token_id}": entry}})
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.moves.{body.token_id}": entry}})
     return {"x": x, "y": y}
 
 
@@ -839,7 +897,7 @@ async def ping(sid: str, body: PingIn, user: User):
     doc, _ = await load("sessions", sid, user)
     old = {f"inbox.pings.{k}": "" for k, v in ((doc.get("inbox") or {}).get("pings") or {}).items() if v.get("ts", 0) < time.time() * 1000 - 15000}
     entry = {"id": body.id, "x": body.x, "y": body.y, "who": user["name"], "ts": time.time() * 1000}
-    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.pings.{body.id}": entry}, **({"$unset": old} if old else {})})
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.pings.{body.id}": entry}, **({"$unset": old} if old else {})})
     return entry
 
 
@@ -849,7 +907,7 @@ async def place_area(sid: str, body: AreaIn, user: User):
     if len((doc.get("inbox") or {}).get("areas") or {}) >= 20:
         raise HTTPException(429, "Too many pending areas")
     entry = {**body.model_dump(), "by": user["name"], "ts": time.time() * 1000}
-    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.areas.{body.id}": entry}})
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.areas.{body.id}": entry}})
     return entry
 
 
@@ -873,6 +931,7 @@ async def stabilize_character(char_id: str, user: User):
     if death.get("f", 0) >= 3:
         raise HTTPException(409, "Already dead")
     await db.characters.update_one({"_id": doc["_id"]}, {"$set": {"extra.death": {"s": 3, "f": death.get("f", 0), "h": secrets.randbelow(4) + 1}}})
+    await bump(doc["campaign_id"], "characters")
     return {"ok": True}
 
 
@@ -887,7 +946,7 @@ async def hit_token(sid: str, body: HitIn, user: User):
         raise HTTPException(404, "Not found")
     if len((doc.get("inbox") or {}).get("hits") or {}) >= 40:
         raise HTTPException(429, "Too many pending hits")
-    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.hits.{body.id}": {**body.model_dump(), "ts": time.time() * 1000}}})
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.hits.{body.id}": {**body.model_dump(), "ts": time.time() * 1000}}})
     return {"ok": True}
 
 
@@ -912,7 +971,7 @@ async def ward_token(sid: str, body: WardIn, user: User):
         raise HTTPException(429, "Too many pending wards")
     until = (doc.get("round") or 1) + body.rounds if body.rounds and doc.get("initiative") else None
     entry = {**body.model_dump(exclude={"rounds"}), "until": until, "ts": time.time() * 1000}
-    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.wards.{body.id}": entry}})
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.wards.{body.id}": entry}})
     return entry
 
 
@@ -921,7 +980,7 @@ async def end_turn(sid: str, user: User):
     doc, ctx = await load("sessions", sid, user)
     if not doc.get("turn_mode") or not await owns_token(doc, active_token(doc), ctx):
         raise HTTPException(403, "Not your turn")
-    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {"inbox.endturn": {"key": turn_key(doc), "ts": time.time() * 1000}}})
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {"inbox.endturn": {"key": turn_key(doc), "ts": time.time() * 1000}}})
     return {"ok": True}
 
 
@@ -935,7 +994,7 @@ async def turn_act(sid: str, body: ActIn, user: User):
     doc, ctx = await load("sessions", sid, user)
     if not doc.get("initiative") or not await owns_token(doc, active_token(doc), ctx):
         raise HTTPException(403, "Not your turn")
-    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.acts.{body.kind}": {"key": turn_key(doc), "used": body.used, "ts": time.time() * 1000}}})
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.acts.{body.kind}": {"key": turn_key(doc), "used": body.used, "ts": time.time() * 1000}}})
     return {"ok": True}
 
 
@@ -977,7 +1036,7 @@ async def post_chat(sid: str, body: ChatIn, user: User):
         raise HTTPException(422, "Empty message")
     ts = time.time() * 1000
     msg = {"id": uuid.uuid4().hex[:12], "who": user["name"], "text": body.text.strip(), "roll": roll, "ts": ts}
-    await db.sessions.update_one({"_id": doc["_id"]}, {"$set": {f"inbox.chat.{msg['id']}": msg}})
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.chat.{msg['id']}": msg}})
     return msg
 
 # ---------- object storage ----------
@@ -1206,6 +1265,7 @@ async def set_books(cid: str, body: BooksIn, user: User):
     if "core" in off and not ids - set(off):
         raise HTTPException(409, "Serve almeno un manuale attivo")
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"books_off": off}})
+    await bump(ctx["cid"], "campaigns")
     return {"books_off": off}
 
 
