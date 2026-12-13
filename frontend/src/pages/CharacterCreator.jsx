@@ -72,7 +72,7 @@ export default function CharacterCreator() {
   const { camp } = useCamp(cid);
   const rs = existing?.extra?.ruleset || camp?.ruleset || "dnd2024", inv = rs === "investigator";
   const R = rulesOf(rs);
-  const SKILL = useMemo(() => Object.fromEntries(R.skills.map(([k, en, it, , tip]) => [k, [en, it, tip]])), [R]);
+  const SKILL = useMemo(() => new Proxy(Object.fromEntries(R.skills.map(([k, en, it, , tip]) => [k, [en, it, tip]])), { get: (o, k) => o[k] || [String(k), String(k), ""] }), [R]);
   const loaded = useRef("");
   useEffect(() => { if (existing && loaded.current !== existing.id) { loaded.current = existing.id; setCh({ ...BLANK, ...existing, extra: { ...BLANK.extra, ...existing.extra } }); setGroup(rulesOf().SPECIE[existing.species]?.group || "Common"); } }, [existing]);
   const set = (patch) => setCh((p) => ({ ...p, ...patch }));

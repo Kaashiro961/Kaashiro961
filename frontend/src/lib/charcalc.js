@@ -30,7 +30,7 @@ export function classesOf(ch) {
 function limitsFor(cls, lvl) {
   const maxLevel = cls.caster === "full" ? Math.min(9, Math.ceil(lvl / 2)) : cls.caster === "half" ? Math.min(5, Math.ceil(lvl / 4)) : Math.min(5, Math.ceil(lvl / 2));
   const cantrips = cls.cantrips ? cls.cantrips + (lvl >= 4 ? 1 : 0) + (lvl >= 10 ? 1 : 0) : 0;
-  return { maxLevel, cantrips, prepared: PREPARED[cls.prep][lvl - 1] };
+  return { maxLevel, cantrips, prepared: (PREPARED[cls.prep] || PREPARED.full || Object.values(PREPARED)[0] || [])[Math.min(20, lvl) - 1] ?? lvl + 1 };
 }
 
 export function spellLimits(ch) {
@@ -39,10 +39,10 @@ export function spellLimits(ch) {
   const each = parts.map((p) => limitsFor(p.cls, p.lvl)), abil = parts[0].cls.abil, classes = parts.map((p) => p.cls.id);
   const sum = (k) => each.reduce((n, e) => n + e[k], 0), maxLevel = Math.max(...each.map((e) => e.maxLevel));
   const pact = parts.find((p) => p.cls.caster === "pact"), other = parts.filter((p) => p.cls.caster !== "pact");
-  if (pact && !other.length) return { maxLevel, cantrips: sum("cantrips"), prepared: sum("prepared"), abil, classes, slots: { pact: PACT_SLOTS[pact.lvl - 1], level: maxLevel } };
+  if (pact && !other.length) return { maxLevel, cantrips: sum("cantrips"), prepared: sum("prepared"), abil, classes, slots: { pact: (PACT_SLOTS[Math.min(20, pact.lvl) - 1] ?? 1), level: maxLevel } };
   const casterLevel = other.reduce((n, p) => n + (p.cls.caster === "half" ? Math.ceil(p.lvl / 2) : p.lvl), 0);
   const list = [...FULL_SLOTS[Math.min(20, casterLevel) - 1]];
-  if (pact) { const pl = Math.min(5, Math.ceil(pact.lvl / 2)); while (list.length < pl) list.push(0); list[pl - 1] += PACT_SLOTS[pact.lvl - 1]; }
+  if (pact) { const pl = Math.min(5, Math.ceil(pact.lvl / 2)); while (list.length < pl) list.push(0); list[pl - 1] += (PACT_SLOTS[Math.min(20, pact.lvl) - 1] ?? 1); }
   return { maxLevel: parts.length > 1 ? Math.max(maxLevel, list.length) : maxLevel, cantrips: sum("cantrips"), prepared: sum("prepared"), abil, classes, slots: { list } };
 }
 
