@@ -20,7 +20,7 @@ export class ErrorBoundary extends React.Component {
       <div className="mx-auto max-w-xl p-8 text-center" data-testid="page-error">
         <h2 className="font-display text-2xl text-amber-200">Qualcosa è andato storto in questa pagina</h2>
         <p className="mt-2 text-sm text-muted-foreground">L'errore è stato registrato. Puoi riprovare o tornare indietro: i tuoi dati non sono andati persi.</p>
-        <pre className="mt-4 max-h-32 overflow-auto rounded-md border bg-background/60 p-3 text-left text-xs text-red-300" data-testid="page-error-text">{String(error?.message || error)}</pre>
+        <pre className="mt-4 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-background/60 p-3 text-left text-xs text-red-300" data-testid="page-error-text">{String(error?.message || error)}</pre>
         <div className="mt-4 flex justify-center gap-2">
           <button className="chip chip-on normal-case" onClick={() => this.setState({ error: null })} data-testid="page-error-retry">Riprova</button>
           <button className="chip normal-case" onClick={() => window.history.back()} data-testid="page-error-back">Torna indietro</button>

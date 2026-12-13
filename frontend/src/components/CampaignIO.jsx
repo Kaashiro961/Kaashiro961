@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Download, FileUp, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal, UploadButton } from "@/components/common";
-import { api } from "@/lib/api";
+import { api, fileUrl } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 const download = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
@@ -59,7 +59,7 @@ export function StoryImport({ cid }) {
   const start = (f, file) => api.post(`/campaigns/${cid}/story-import`, { file: f.url, name: file.name.slice(0, 200) }).then(() => { reload(); toast.success(L("Reading started", "Lettura avviata")); }, fail);
   const items = job?.items || [], sel = keep || new Set(items.map((_, i) => i));
   const toggle = (i) => { const n = new Set(sel); if (n.has(i)) n.delete(i); else n.add(i); setKeep(n); };
-  const confirm = () => api.post(`/campaigns/${cid}/story-import/keep`, { keep: [...sel] }).then((r) => { setOpen(false); setKeep(null); reload(); ["entities", "events"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast.success(`${r.entities} ${L("Codex entries and", "voci del Codex e")} ${r.events} ${L("events added (hidden from players)", "eventi aggiunti (nascosti ai giocatori)")}`); }, fail);
+  const confirm = () => api.post(`/campaigns/${cid}/story-import/keep`, { keep: [...sel] }).then((r) => { setOpen(false); setKeep(null); reload(); ["entities", "events", "maps"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast.success(`${r.entities} ${L("Codex entries and", "voci del Codex e")} ${r.events} ${L("events added (hidden from players)", "eventi aggiunti (nascosti ai giocatori)")}${r.maps ? ` · ${r.maps} ${L("maps", "mappe")}` : ""}`); }, fail);
   return (
     <>
       {job?.status === "running" ? <span className="chip chip-on normal-case" data-testid="story-import-progress">{L("The AI is reading the PDF…", "L'IA sta leggendo il PDF…")} {job.total ? `${job.done}/${job.total}` : ""}</span>
@@ -71,9 +71,10 @@ export function StoryImport({ cid }) {
           <span className="flex gap-2"><button className="chip normal-case" onClick={() => setKeep(new Set(items.map((_, i) => i)))}>{L("All", "Tutti")}</button><button className="chip normal-case" onClick={() => setKeep(new Set())}>{L("None", "Nessuno")}</button></span></div>
         <ul className="max-h-[55vh] space-y-1 overflow-y-auto pr-1">{items.map((it, i) => (
           <li key={i}><label className="flex cursor-pointer items-start gap-2 rounded-md border bg-background/50 p-2 text-sm"><input type="checkbox" className="mt-1 accent-amber-500" checked={sel.has(i)} onChange={() => toggle(i)} data-testid={`story-item-${i}`} />
-            <span className="min-w-0"><span className="chip mr-2">{it.kind === "event" ? L("Event", "Evento") : TYPE[it.type] || "Nota"}</span><b>{it.name}</b>{it.kind === "event" && it.year ? <span className="ml-2 text-xs text-muted-foreground">{it.year} {it.era}</span> : null}
+            {it.kind === "map" && <img src={fileUrl(it.image)} alt="" className="h-16 w-24 shrink-0 rounded border object-cover" />}
+            <span className="min-w-0"><span className="chip mr-2">{it.kind === "map" ? L("Map / picture", "Mappa / immagine") : it.kind === "event" ? L("Event", "Evento") : TYPE[it.type] || "Nota"}</span><b>{it.name}</b>{it.kind === "event" && it.year ? <span className="ml-2 text-xs text-muted-foreground">{it.year} {it.era}</span> : null}
               <span className="block break-words text-xs text-muted-foreground">{String(it.summary || it.description || it.content || "").slice(0, 240)}</span></span></label></li>))}</ul>
-        <p className="mt-2 text-xs text-muted-foreground">{L("Everything is added hidden from the players: reveal entries one by one when you want.", "Tutto viene aggiunto nascosto ai giocatori: rivela le voci una a una quando vuoi.")}</p>
+        <p className="mt-2 text-xs text-muted-foreground">{L("Entries and events are added hidden from the players. The large pictures of the PDF are offered as maps: keep only the real maps (they go in the Maps section, visible to players who can open it).", "Voci ed eventi vengono aggiunti nascosti ai giocatori. Le immagini grandi del PDF sono proposte come mappe: tieni solo le mappe vere (vanno nella sezione Mappe, visibile ai giocatori che possono aprirla).")}</p>
         <div className="mt-3 flex justify-end"><Button onClick={confirm} data-testid="story-keep-save">{L("Add the selected ones", "Aggiungi i selezionati")}</Button></div>
       </Modal>
     </>
@@ -118,7 +119,7 @@ export function ImportCampaign() {
           </div>
           <div className="rounded-md border p-4">
             <div className="font-medium text-amber-100">{L("From your PDF (AI)", "Dal tuo PDF (IA)")}</div>
-            <p className="mb-3 mt-1 text-xs text-muted-foreground">{L("Upload the PDF of a campaign or adventure you wrote: a new campaign is created and the AI extracts places, characters, factions and events for you to review. 1 AI credit; about the first 300,000 characters are read.", "Carica il PDF di una campagna o avventura scritta da te: viene creata una nuova campagna e l'IA ne ricava luoghi, personaggi, fazioni ed eventi che poi rivedi. 1 credito IA; vengono letti circa i primi 300.000 caratteri.")}</p>
+            <p className="mb-3 mt-1 text-xs text-muted-foreground">{L("Upload the PDF of a campaign or adventure you wrote: a new campaign is created and the AI extracts places, characters, factions, events and the large pictures (maps) for you to review. 1 AI credit; about the first 300,000 characters are read.", "Carica il PDF di una campagna o avventura scritta da te: viene creata una nuova campagna e l'IA ne ricava luoghi, personaggi, fazioni, eventi e le immagini grandi (mappe) che poi rivedi. 1 credito IA; vengono letti circa i primi 300.000 caratteri.")}</p>
             <UploadButton big accept="application/pdf" variant="default" onUploaded={pdf} testid="import-pdf-upload">{L("Upload the PDF", "Carica il PDF")}</UploadButton>
           </div>
         </div>

@@ -1600,14 +1600,44 @@ async def run_story(jid, uid: str, account: str, file: str):
             raise ValueError("pdf")
         import fitz
         def read():
+            import io
+            from PIL import Image as PILImage
+            pics, seen_x = [], set()
             with fitz.open(stream=raw, filetype="pdf") as doc:
-                return "\n".join(page.get_text() for page in doc)
-        text = re.sub(r"[ \t]+", " ", await asyncio.to_thread(read)).strip()
-        if len(text) < 200:
+                txt = "\n".join(page.get_text() for page in doc)
+                for n, page in enumerate(doc):
+                    for info in page.get_images(full=True):
+                        if len(pics) >= 12:
+                            break
+                        if info[0] in seen_x or info[2] < 700 or info[3] < 500:
+                            continue
+                        seen_x.add(info[0])
+                        try:  # full-page or large pictures only: maps and big illustrations, not icons or decorations
+                            im = PILImage.open(io.BytesIO(doc.extract_image(info[0])["image"])).convert("RGB")
+                            im.thumbnail((2400, 2400))
+                            buf = io.BytesIO()
+                            im.save(buf, "JPEG", quality=85)
+                            pics.append((n + 1, buf.getvalue()))
+                        except Exception:
+                            continue
+            return txt, pics
+        text, pics = await asyncio.to_thread(read)
+        text = re.sub(r"[ \t]+", " ", text).strip()
+        maps = []
+        for page_no, data in pics:
+            with suppress(Exception):
+                stored = await asyncio.to_thread(put_object, f"{APP_NAME}/uploads/{uuid.uuid4()}.jpg", data, "image/jpeg")
+                key = secrets.token_urlsafe(18)
+                res = await db.files.insert_one({"key": key, "owner_id": uid, "storage_path": stored["path"], "original_filename": "mappa.jpg", "content_type": "image/jpeg", "size": len(data), "is_deleted": False, "created_at": now_iso()})
+                maps.append({"kind": "map", "name": f"Mappa (pagina {page_no})", "image": f"/api/files/{res.inserted_id}?k={key}"})
+        if len(text) < 200 and not maps:
             raise ValueError("notext")
+        if len(text) < 200:
+            await db.story_imports.update_one({"_id": jid}, {"$set": {"status": "review", "items": maps}})
+            return
         chunks = [text[i:i + IMPORT_CHUNK] for i in range(0, len(text), IMPORT_CHUNK)][:IMPORT_MAX_CHUNKS]
         await db.story_imports.update_one({"_id": jid}, {"$set": {"total": len(chunks)}})
-        seen, found = set(), []
+        seen, found = set(), list(maps)
         for n, chunk in enumerate(chunks):
             try:
                 out = await asyncio.to_thread(fal_text, STORY_PROMPT + chunk)
@@ -1685,8 +1715,12 @@ async def keep_story_import(cid: str, body: StoryKeep, user: User):
     if evs:
         await db.events.insert_many(evs)
         await bump(ctx["cid"], "events")
+    maps = [WorldMap(name=it["name"], image=it["image"], campaign_id=ctx["cid"], owner_id=user["user_id"]).to_mongo() for it in items if it["kind"] == "map"]
+    if maps:
+        await db.maps.insert_many(maps)
+        await bump(ctx["cid"], "maps")
     await db.story_imports.delete_one({"_id": job["_id"]})
-    return {"entities": len(ents), "events": len(evs)}
+    return {"entities": len(ents), "events": len(evs), "maps": len(maps)}
 
 
 # ---- Who is at the table: clients polling a scene are "online" for the next 20 seconds ----
@@ -1743,13 +1777,15 @@ def build_pdf(d: dict, imgs: dict) -> bytes:
     h2 = ParagraphStyle("h2", parent=ss["Heading2"], fontName="Times-Bold", fontSize=15, textColor=colors.HexColor("#5b3a12"), spaceBefore=14, spaceAfter=6)
     P = lambda t, st=body: Paragraph(esc(str(t or "")).replace("\n", "<br/>"), st)  # noqa: E731
 
-    def pic(url, w=32 * mm):
+    def pic(url, w=32 * mm, px=500, maxh=None):
         raw = imgs.get(url)
         if not raw:
             return ""
         try:
             im = PILImage.open(io.BytesIO(raw)).convert("RGB")
-            im.thumbnail((500, 500))
+            im.thumbnail((px, px))
+            if maxh and w * im.height / im.width > maxh:
+                w = maxh * im.width / im.height
             buf = io.BytesIO()
             im.save(buf, "JPEG", quality=80)
             buf.seek(0)
@@ -1766,15 +1802,17 @@ def build_pdf(d: dict, imgs: dict) -> bytes:
     from reportlab.platypus import PageBreak
     plain = lambda t: re.sub(r"[ \t]+", " ", re.sub(r"<[^>]+>", " ", str(t or "").replace("</p>", "\n").replace("<br>", "\n"))).strip()  # noqa: E731
     ents, evs = d.get("entities") or [], d.get("events") or []
-    cover = ParagraphStyle("cv", parent=h1, fontSize=34, leading=40, alignment=1, spaceBefore=70 * mm)
+    front = pic(d["campaign"].get("image"), 174 * mm, 1600, 110 * mm)
+    cover = ParagraphStyle("cv", parent=h1, fontSize=34, leading=40, alignment=1, spaceBefore=(12 if front else 70) * mm)
     mid = ParagraphStyle("mid", parent=body, alignment=1, fontSize=12, leading=16)
-    story = [Paragraph(esc(d["campaign"]["name"] or "Campagna"), cover), Spacer(1, 6 * mm)]
+    story = ([front] if front else []) + [Paragraph(esc(d["campaign"]["name"] or "Campagna"), cover), Spacer(1, 6 * mm)]
+    maps = [m for m in d.get("maps") or [] if imgs.get(m.get("image"))]
     if d["campaign"].get("setting"):
         story.append(Paragraph(esc(d["campaign"]["setting"]), mid))
     if d["campaign"].get("description"):
         story += [Spacer(1, 8 * mm), Paragraph(esc(plain(d["campaign"]["description"])[:1500]).replace("\n", "<br/>"), mid)]
     story += [Spacer(1, 14 * mm), Paragraph(f"Grimvault · esportata il {d['exported_at'][:10]}", ParagraphStyle("cs", parent=small, alignment=1)), PageBreak(), Paragraph("Indice", h2)]
-    parts = [("Personaggi", len(d["characters"])), ("Codex del mondo", len(ents)), ("Cronologia", len(evs)), ("Identikit", len(d["identikits"])), ("Lavagna degli indizi", len(d["board"]["cards"]))]
+    parts = [("Personaggi", len(d["characters"])), ("Codex del mondo", len(ents)), ("Cronologia", len(evs)), ("Mappe", len(maps)), ("Identikit", len(d["identikits"])), ("Lavagna degli indizi", len(d["board"]["cards"]))]
     story += [P(f"{i + 1}. {t}  ({n})") for i, (t, n) in enumerate(p for p in parts if p[1] or p[0] == "Personaggi")]
     story += [PageBreak(), Paragraph("Personaggi", h2)]
     AB = (("str", "FOR"), ("dex", "DES"), ("con", "COS"), ("int", "INT"), ("wis", "SAG"), ("cha", "CAR"))
@@ -1812,6 +1850,14 @@ def build_pdf(d: dict, imgs: dict) -> bytes:
         story.append(Paragraph("Cronologia", h2))
         for e in sorted(evs, key=lambda x: x.get("year") or 0):
             story.append(box([[[Paragraph(f"<b>{esc(e.get('name') or '')}</b>", body), P(" · ".join(str(x) for x in (e.get("year") or "", e.get("era")) if x), small), P(plain(e.get("description"))[:2000])]]], [W]))
+    for m in maps:
+        names = {e.get("id"): e.get("name") for e in ents}
+        pins = [names.get(p.get("entity_id")) or p.get("label") or p.get("name") for p in m.get("pins") or []]
+        story += [PageBreak(), Paragraph(esc(f"Mappa — {m.get('name') or ''}"), h2), pic(m["image"], 174 * mm, 2000, 215 * mm)]
+        if any(pins):
+            story.append(P("Segnaposto: " + ", ".join(str(x) for x in pins if x), small))
+    if maps:
+        story.append(PageBreak())
     story.append(Paragraph("Identikit", h2))
     for f in d["identikits"]:
         story.append(box([[pic(f.get("url")), [Paragraph(f"<b>{esc(str(f.get('name') or 'Identikit'))}</b>", body), P(f"Taccuino di {f.get('character', '')}", small), P(f.get("desc", ""))]]], [36 * mm, W - 36 * mm]))
@@ -1842,7 +1888,7 @@ def build_pdf(d: dict, imgs: dict) -> bytes:
 @api.get("/campaigns/{cid}/export.pdf")
 async def export_campaign_pdf(cid: str, user: User):
     d = await export_data(cid, user)
-    urls = [u for u in dict.fromkeys([c.get("portrait") for c in d["characters"]] + [f.get("url") for f in d["identikits"]] + [c.get("img") for c in d["board"]["cards"]] + [e.get("image") for e in d.get("entities") or []]) if isinstance(u, str) and u.startswith("/api/files/")][:120]
+    urls = [u for u in dict.fromkeys([c.get("portrait") for c in d["characters"]] + [f.get("url") for f in d["identikits"]] + [c.get("img") for c in d["board"]["cards"]] + [e.get("image") for e in d.get("entities") or []] + [d["campaign"].get("image")] + [m.get("image") for m in d.get("maps") or []]) if isinstance(u, str) and u.startswith("/api/files/")][:160]
     imgs = dict(zip(urls, await asyncio.gather(*(file_bytes(u) for u in urls))))
     pdf = await asyncio.to_thread(build_pdf, d, imgs)
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="grimvault-campagna.pdf"'})

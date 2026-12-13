@@ -265,3 +265,5 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Import dei manuali sospeso: flag `MANUAL_IMPORT = false` in `components/ManualLibrary.jsx` (solo interfaccia; gli endpoint restano).
 - Tratti nel pacchetto privato per altre 18 specie (Goblin, Bugbear, Tortle, Kenku, Centaur, Githyanki, Githzerai, Harengon, Hobgoblin, Kobold, Lizardfolk, Minotaur, Satyr, Triton, Yuan-ti, Khoravar, Hexblood, Reborn).
 - Backlog: rimappatura id mirata nell'import (oggi regex su tutto il JSON), limite dimensione backup lato client più severo, cache presenza per più worker.
+- (Dic 2026, 5) PDF esportato: immagine di copertina in prima pagina e sezione Mappe (una per pagina, con segnaposto). Import da PDF: le immagini grandi (≥700×500) vengono estratte e proposte come mappe (`kind: "map"`) nella revisione; nessun riconoscimento IA del contenuto. Auto-verificato via API, non dall'agente di test.
+- APERTO: crash in produzione nella sezione Personaggi ("Cannot read properties of undefined"): richiesti i log CLIENT_ERROR al deployer.
