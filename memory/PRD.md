@@ -256,3 +256,12 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Personaggi: campi `summary` (pubblico, visibile nell'elenco) e `secret` (solo proprietario + master, rimosso lato server per gli altri).
 - Master: nelle campagne di un master con piano Master i giocatori hanno stile dadi e puntatore personalizzato (`camp.pro`).
 - Giocatori doppi: sono account distinti; il master vede n. personaggi e data d'ingresso per distinguerli, rimozione con conferma.
+
+## Dic 2026 (4) — Esportazione/importazione campagna, presenza al tavolo, altre specie (iteration_18: backend 18/18, frontend ok)
+- Esporta: `components/CampaignIO.jsx` `ExportButton` (PDF da leggere con copertina, indice, personaggi, Codex, cronologia, identikit, bacheca; oppure backup completo JSON v2 con tutte le collezioni). Solo piano Master.
+- Importa backup: `POST /api/campaigns/import` crea una nuova campagna "(importata)" con id nuovi e riferimenti rimappati; rispetta limiti di piano.
+- Importa da PDF (IA): `POST/GET /api/campaigns/{cid}/story-import`, `.../keep`; job in `db.story_imports`; 1 credito IA; voci ed eventi creati nascosti. Dalla home "Importa campagna" crea la campagna e avvia la lettura.
+- Presenza: `presence()` su `/sessions/{sid}/poll` (db.presence, 20 s), chip verdi/grigi nell'intestazione del tavolo.
+- Import dei manuali sospeso: flag `MANUAL_IMPORT = false` in `components/ManualLibrary.jsx` (solo interfaccia; gli endpoint restano).
+- Tratti nel pacchetto privato per altre 18 specie (Goblin, Bugbear, Tortle, Kenku, Centaur, Githyanki, Githzerai, Harengon, Hobgoblin, Kobold, Lizardfolk, Minotaur, Satyr, Triton, Yuan-ti, Khoravar, Hexblood, Reborn).
+- Backlog: rimappatura id mirata nell'import (oggi regex su tutto il JSON), limite dimensione backup lato client più severo, cache presenza per più worker.
