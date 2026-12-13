@@ -1,3 +1,4 @@
+import { ExportButton, StoryImport } from "@/components/CampaignIO";
 import { Feather } from "lucide-react";
 import { ActiveBooks } from "@/components/ActiveBooks";
 import { api as xApi, fileUrl as xFile } from "@/lib/api";
@@ -100,10 +101,7 @@ export default function Overview() {
     <div className="mx-auto max-w-6xl">
       {camp?.image && <img src={fileUrl(camp.image)} alt="" data-testid="overview-cover" className="mb-8 h-44 w-full rounded-2xl border object-cover sm:h-56" />}
       <PageHead eyebrow={camp?.setting || L("Campaign", "Campagna")} title={camp?.name || "…"} sub={camp?.description} />
-      {camp?.role === "master" && <div className="mb-6 flex flex-wrap gap-2" data-testid="export-box">
-        <button className="chip normal-case hover:text-amber-300" onClick={() => exportBackup(cid, "json")} data-testid="export-json">{L("Export backup (JSON)", "Esporta Backup (JSON)")}</button>
-        <button className="chip normal-case hover:text-amber-300" onClick={() => exportBackup(cid, "pdf")} data-testid="export-pdf">{L("Export backup (PDF)", "Esporta Backup (PDF)")}</button>
-      </div>}
+      {camp?.role === "master" && <div className="mb-6 flex flex-wrap items-center gap-2" data-testid="export-box"><ExportButton cid={cid} name={camp.name} /><StoryImport cid={cid} /></div>}
       {camp && <div className="mb-6 flex flex-wrap items-center gap-3 text-sm" data-testid="ruleset-row">
         <span className="eyebrow">{L("Character creation", "Creazione dei personaggi")}</span>
         {gm ? <select className="sel h-8 w-64" value={camp.ruleset} disabled={counts.characters > 0} data-testid="ruleset-select"

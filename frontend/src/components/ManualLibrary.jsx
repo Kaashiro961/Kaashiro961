@@ -9,6 +9,8 @@ import { PdfReader } from "@/components/PdfReader";
 import { api } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
+// Importing manuals is switched off for now: manuals already in the library stay readable.
+export const MANUAL_IMPORT = false;
 const NAMES = { monster: "Mostri", spell: "Incantesimi", class: "Classi", subclass: "Sottoclassi", species: "Specie", rule: "Regole", magic_item: "Oggetti magici", equipment: "Equipaggiamento" };
 const ERR = { pdf: "Il file non è un PDF valido.", notext: "Il PDF non contiene testo leggibile (è una scansione).", credits: "I crediti IA vanno ricaricati.", failed: "Lettura IA non riuscita: riprova." };
 const CATS = ["Regolamento", "Ambientazione", "Avventura", "Homebrew"];
@@ -39,7 +41,7 @@ export function ManualLibrary({ cid, gm = true, inCampaign = [], onUsed }) {
   const toggle = (i) => setKeep((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   const kinds = review ? [...new Set(review.items.map((x) => x.kind))] : [];
   const mine = camps.filter((c) => c.role === "master");
-  if (!gm) return null;
+  if (!gm || (!MANUAL_IMPORT && !list.length)) return null;
   return (
     <section className="panel mb-8 space-y-3 p-4" data-testid="manual-library">
       <h2 className="font-display text-lg text-amber-200">{L("Your personal PDF manuals", "I tuoi manuali PDF personali")}</h2>
@@ -47,7 +49,8 @@ export function ManualLibrary({ cid, gm = true, inCampaign = [], onUsed }) {
         <div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className={`h-full ${full ? "bg-red-500" : "bg-amber-500"}`} style={{ width: `${Math.min(100, (use0.used / use0.limit) * 100)}%` }} /></div>
         {full && <p className="mt-1 text-xs text-red-300" data-testid="manual-full">{L("Limit of your plan reached: upgrade or delete a manual to upload more.", "Limite del tuo piano raggiunto: cambia piano o elimina un manuale per caricarne altri.")}</p>}</div>}
       <p className="text-xs text-muted-foreground">{L("Private: only you see them. Only upload manuals you own or have the right to use.", "Privati: li vedi solo tu. Carica solo manuali tuoi o che hai il diritto di usare.")}</p>
-      <div className={`grid gap-2 sm:grid-cols-[1fr_170px] ${full ? "pointer-events-none opacity-50" : ""}`}>
+      {!MANUAL_IMPORT && <p className="text-xs text-amber-200/80" data-testid="manual-import-off">{L("Importing new manuals is paused for now.", "L'importazione di nuovi manuali è sospesa per il momento.")}</p>}
+      <div className={`grid gap-2 sm:grid-cols-[1fr_170px] ${!MANUAL_IMPORT ? "hidden" : full ? "pointer-events-none opacity-50" : ""}`}>
         <Input className="h-9" value={form.name} maxLength={120} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={L("Title", "Titolo")} data-testid="manual-name" />
         <select className="sel h-9" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} data-testid="manual-category">{CATS.map((c) => <option key={c}>{c}</option>)}</select>
         <Input className="h-9" value={form.description} maxLength={500} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={L("Short description (optional)", "Breve descrizione (facoltativa)")} data-testid="manual-description" />
@@ -62,7 +65,7 @@ export function ManualLibrary({ cid, gm = true, inCampaign = [], onUsed }) {
             <Button size="sm" onClick={() => setReading(m)} data-testid={`manual-read-${m.id}`}>{L("Read", "Leggi")}</Button>
             {mine[0] && <Link className="chip normal-case hover:text-amber-300" to={`/c/${cid || mine[0].id}/tabletop`} data-testid={`manual-tabletop-${m.id}`}>{L("Open in the Tabletop", "Apri nel Tabletop")}</Link>}
             <Button size="sm" variant="secondary" onClick={() => setRename({ ...m })} data-testid={`manual-rename-${m.id}`}>{L("Rename", "Rinomina")}</Button>
-            {m.status === "stored" && <Button size="sm" variant="outline" onClick={() => api.post(`/my/manuals/${m.id}/read`).then(reload, fail)} data-testid={`manual-ai-${m.id}`}>{L("Make it playable with AI (1 credit)", "Rendilo giocabile con l'IA (1 credito)")}</Button>}
+            {MANUAL_IMPORT && m.status === "stored" && <Button size="sm" variant="outline" onClick={() => api.post(`/my/manuals/${m.id}/read`).then(reload, fail)} data-testid={`manual-ai-${m.id}`}>{L("Make it playable with AI (1 credit)", "Rendilo giocabile con l'IA (1 credito)")}</Button>}
             {(m.status === "review" || m.status === "ready") && <Button size="sm" variant={m.status === "review" ? "default" : "secondary"} onClick={() => open(m)} data-testid={`manual-review-${m.id}`}>{m.status === "review" ? L("Choose what to keep", "Scegli cosa tenere") : L("Contents", "Contenuti")}</Button>}
             {cid && m.status === "ready" && <Button size="sm" disabled={here} onClick={() => use(m)} data-testid={`manual-use-${m.id}`}>{here ? L("Already in this campaign", "Già in questa campagna") : L("Add to this campaign", "Aggiungi a questa campagna")}</Button>}
             {!cid && m.status === "ready" && mine.length > 0 && <select className="sel h-8 w-52" value="" onChange={(e) => e.target.value && use(m, e.target.value)} data-testid={`manual-use-in-${m.id}`}><option value="">{L("Add to a campaign…", "Aggiungi a una campagna…")}</option>{mine.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}

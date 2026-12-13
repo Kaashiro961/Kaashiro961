@@ -1,3 +1,4 @@
+import { ImportCampaign } from "@/components/CampaignIO";
 import { LegalFooter } from "@/components/LegalFooter";
 import { DiceStyle } from "@/components/DiceStyle";
 import { useState } from "react";
@@ -47,7 +48,7 @@ export default function Campaigns() {
           <h1 className="text-4xl font-semibold text-amber-50 sm:text-5xl">{L("Your campaigns", "Le tue campagne")}</h1>
           <p className="mt-3 max-w-xl text-muted-foreground">{L("Everything lives inside a campaign: characters, world, tabletop and homebrew.", "Tutto vive dentro una campagna: personaggi, mondo, tavolo e homebrew.")}</p>
         </div>
-        {list.length > 0 && <Button onClick={() => setForm(blank)} data-testid="create-campaign-button"><Plus className="mr-1 h-4 w-4" />{L("New campaign", "Nuova campagna")}</Button>}
+        <div className="flex flex-wrap gap-2"><ImportCampaign />{list.length > 0 && <Button onClick={() => setForm(blank)} data-testid="create-campaign-button"><Plus className="mr-1 h-4 w-4" />{L("New campaign", "Nuova campagna")}</Button>}</div>
       </div>
 
       {!isLoading && !list.length && (

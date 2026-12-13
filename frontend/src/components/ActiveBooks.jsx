@@ -26,7 +26,7 @@ export function ActiveBooks({ cid }) {
           <span className="min-w-0"><span className="block truncate">{r.name}</span><span className="eyebrow">{r.tag}{r.n != null ? ` · ${r.n} ${L("entries", "contenuti")}` : ""}</span></span>
           {gm ? <Switch checked={!off.includes(r.id)} onCheckedChange={(on) => toggle(r.id, on)} data-testid={`book-switch-${r.id}`} /> : <span className={`chip ${off.includes(r.id) ? "" : "chip-on"}`}>{off.includes(r.id) ? L("Off", "Spento") : L("Active", "Attivo")}</span>}
         </li>))}</ul>
-      {gm && <p className="mt-2 text-xs text-muted-foreground">{L("To add another manual, take it from your library below or upload it in Personal homebrew.", "Per aggiungere un altro manuale prendilo dalla tua libreria qui sotto o caricalo in Homebrew personale.")}</p>}
+      {false && <p className="mt-2 text-xs text-muted-foreground">{L("To add another manual, take it from your library below or upload it in Personal homebrew.", "Per aggiungere un altro manuale prendilo dalla tua libreria qui sotto o caricalo in Homebrew personale.")}</p>}
     </section>
   );
 }

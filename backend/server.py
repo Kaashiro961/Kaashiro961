@@ -798,12 +798,13 @@ async def poll_session(sid: str, user: User, rev: int = -1):
     light = await db.sessions.find_one({"_id": oid(sid), **LIVE}, {"rev": 1, "campaign_id": 1})
     if not light:
         raise HTTPException(404, "Not found")
+    online = await presence(sid, user["user_id"])
     if light.get("rev", 0) == rev:
         await access(light["campaign_id"], user)
-        return {"same": True}
+        return {"same": True, "online": online}
     doc, ctx = await load("sessions", sid, user)
     out = (await present("sessions", [Session.from_mongo(doc).out()], ctx))[0]
-    out["rev"] = doc.get("rev", 0)
+    out["rev"], out["online"] = doc.get("rev", 0), online
     return out
 
 
@@ -1510,6 +1511,9 @@ async def solo_clue(sid: str, body: SoloClue, user: User):
     return {"ok": True}
 
 
+BACKUP_COLS = ("entities", "characters", "sessions", "maps", "events", "homebrew")
+
+
 async def export_data(cid: str, user: dict) -> dict:
     ctx = await access(cid, user)
     camp = ctx["camp"]
@@ -1517,9 +1521,191 @@ async def export_data(cid: str, user: dict) -> dict:
         raise HTTPException(403, "Only the master exports the campaign")
     if not await owner_is_pro(camp):
         raise HTTPException(402, "plan_export")
-    chars = [Character.from_mongo(d).out() async for d in db.characters.find({"campaign_id": cid, **LIVE})]
+    data = {name: [MODELS[name].from_mongo(d).out() async for d in db[name].find({"campaign_id": cid, **LIVE}).sort("_id", 1)] for name in BACKUP_COLS}
+    chars = data["characters"]
     faces = [{**f, "character": c["name"]} for c in chars for f in ((c.get("extra") or {}).get("notebook") or {}).get("faces", [])]
-    return {"exported_at": now_iso(), "campaign": {"id": cid, "name": camp.get("name"), "description": camp.get("description", ""), "ruleset": camp.get("ruleset", "")}, "characters": chars, "identikits": faces, "board": camp.get("board") or {"cards": [], "pos": {}, "links": []}}
+    return {"grimvault_backup": 2, "exported_at": now_iso(),
+            "campaign": {"id": cid, "name": camp.get("name"), "description": camp.get("description", ""), "setting": camp.get("setting", ""), "image": camp.get("image", ""), "ruleset": camp.get("ruleset", ""),
+                         "player_sections": camp.get("player_sections", ["characters", "tabletop"]), "books_off": camp.get("books_off", [])},
+            **data, "identikits": faces, "board": camp.get("board") or {"cards": [], "pos": {}, "links": []}}
+
+
+class BackupIn(BaseModel):
+    backup: dict[str, Any]
+
+
+@api.post("/campaigns/import")
+async def import_campaign(body: BackupIn, user: User):
+    """A Grimvault backup (JSON) becomes a new campaign of the caller: same contents, new ids, no players."""
+    b = body.backup
+    src = b.get("campaign") if isinstance(b.get("campaign"), dict) else None
+    if not src or not b.get("exported_at") or not isinstance(b.get("characters", []), list):
+        raise HTTPException(422, "Questo file non è un backup di Grimvault")
+    if CAMPAIGNS[user["tier"]] is not None and await db.campaigns.count_documents({"owner_id": user["user_id"], **LIVE}) >= CAMPAIGNS[user["tier"]]:
+        raise HTTPException(402, "plan_campaigns")
+    rows = {name: [d for d in (b.get(name) or []) if isinstance(d, dict)][:3000] for name in BACKUP_COLS}
+    if sum(len(v) for v in rows.values()) > 6000:
+        raise HTTPException(413, "Backup troppo grande")
+    ruleset = src.get("ruleset") if src.get("ruleset") in ("dnd2024", "investigator") else "dnd2024"
+    if ruleset == "investigator" and not user["inv"]:
+        raise HTTPException(402, "plan_investigator")
+    camp_id = ObjectId()
+    ids = {str(src.get("id") or ""): str(camp_id)}
+    for docs in rows.values():
+        for d in docs:
+            if re.fullmatch(r"[0-9a-f]{24}", str(d.get("id") or "")):
+                ids[d["id"]] = str(ObjectId())
+    ids.pop("", None)
+    # Every reference (links, pins, tokens, board cards) follows the documents to their new ids.
+    swap = lambda obj: json.loads(re.sub(r"[0-9a-f]{24}", lambda m: ids.get(m.group(0), m.group(0)), json.dumps(obj)))  # noqa: E731
+    made = {}
+    for name, docs in rows.items():
+        out = []
+        for d in swap(docs):
+            try:
+                m = MODELS[name].model_validate({**d, "campaign_id": str(camp_id), "owner_id": user["user_id"]})
+            except Exception:
+                continue
+            doc = m.to_mongo()
+            doc["_id"] = ObjectId(d["id"]) if ObjectId.is_valid(str(d.get("id") or "")) else ObjectId()
+            out.append(doc)
+        if out:
+            await db[name].insert_many(out)
+        made[name] = len(out)
+    board = swap(b.get("board")) if isinstance(b.get("board"), dict) else None
+    doc = {"_id": camp_id, "name": f"{str(src.get('name') or 'Campagna')[:180]} (importata)", "description": str(src.get("description") or "")[:5000], "setting": str(src.get("setting") or "")[:200],
+           "image": str(src.get("image") or "")[:500] if str(src.get("image") or "").startswith("/api/files/") else "", "created_at": now_iso(), "owner_id": user["user_id"], "owner_email": user["email"], "owner_name": user["name"],
+           "members": [], "ruleset": ruleset, "player_sections": [s for s in src.get("player_sections") or ["characters", "tabletop"] if s in SECTIONS], "books_off": [str(x) for x in swap(src.get("books_off") or [])][:60],
+           "invite_code": secrets.token_urlsafe(16), **({"board": board} if board else {})}
+    await db.campaigns.insert_one(doc)
+    return {"id": str(camp_id), "name": doc["name"], "made": made}
+
+
+# ---- A campaign written as a PDF: the AI reads it into Codex entries and timeline events, the master keeps what he wants ----
+STORY_TYPES = ("npc", "location", "settlement", "country", "organization", "deity", "religion", "species", "item", "note")
+STORY_PROMPT = """Sei l'archivista di una campagna di gioco di ruolo. Dal testo qui sotto estrai gli elementi dell'ambientazione e della storia che vi compaiono.
+Rispondi SOLO con un array JSON (anche vuoto: []). Mantieni la lingua del testo. Ogni elemento è uno di questi:
+- {"kind": "entity", "type": "npc"|"location"|"settlement"|"country"|"organization"|"deity"|"religion"|"species"|"item"|"note", "name": "...", "summary": "una frase", "content": "descrizione completa in 1-4 paragrafi", "secret": "ciò che i giocatori non devono sapere, se c'è"}
+- {"kind": "event", "name": "...", "year": numero intero o 0 se ignoto, "era": "...", "description": "cosa accade"}
+Non inventare nulla che non sia nel testo. Ignora indici, crediti, regole di gioco e blocchi di statistiche.
+
+TESTO:
+"""
+
+
+async def run_story(jid, uid: str, account: str, file: str):
+    try:
+        raw = await stored_bytes(file, uid)
+        if not raw or raw[:5] != b"%PDF-":
+            raise ValueError("pdf")
+        import fitz
+        def read():
+            with fitz.open(stream=raw, filetype="pdf") as doc:
+                return "\n".join(page.get_text() for page in doc)
+        text = re.sub(r"[ \t]+", " ", await asyncio.to_thread(read)).strip()
+        if len(text) < 200:
+            raise ValueError("notext")
+        chunks = [text[i:i + IMPORT_CHUNK] for i in range(0, len(text), IMPORT_CHUNK)][:IMPORT_MAX_CHUNKS]
+        await db.story_imports.update_one({"_id": jid}, {"$set": {"total": len(chunks)}})
+        seen, found = set(), []
+        for n, chunk in enumerate(chunks):
+            try:
+                out = await asyncio.to_thread(fal_text, STORY_PROMPT + chunk)
+                items = json.loads(out[out.index("["):out.rindex("]") + 1])
+            except FalCredits:
+                raise
+            except Exception:
+                items = []
+            for it in items if isinstance(items, list) else []:
+                if not isinstance(it, dict):
+                    continue
+                kind, name = it.get("kind"), str(it.get("name") or "").strip()[:150]
+                if kind not in ("entity", "event") or not name or (kind, name.lower()) in seen or len(found) >= 400:
+                    continue
+                seen.add((kind, name.lower()))
+                found.append({"kind": "entity", "type": it.get("type") if it.get("type") in STORY_TYPES else "note", "name": name, "summary": str(it.get("summary") or "")[:400], "content": str(it.get("content") or "")[:8000], "secret": str(it.get("secret") or "")[:2000]}
+                             if kind == "entity" else {"kind": "event", "name": name, "year": int(it["year"]) if str(it.get("year") or "").lstrip("-").isdigit() else 0, "era": str(it.get("era") or "")[:80], "description": str(it.get("description") or "")[:4000]})
+            await db.story_imports.update_one({"_id": jid}, {"$set": {"done": n + 1, "items": found}})
+        await db.story_imports.update_one({"_id": jid}, {"$set": {"status": "review"}})
+    except Exception as exc:
+        logger.error("story import failed: %s", exc)
+        got = (await db.story_imports.find_one({"_id": jid}) or {}).get("items")
+        if not got:
+            await ai_spend(account, -1)
+        await db.story_imports.update_one({"_id": jid}, {"$set": {"status": "review" if got else "failed", "error": "credits" if isinstance(exc, FalCredits) else str(exc) if str(exc) in ("pdf", "notext") else "failed"}})
+
+
+def story_out(d: dict | None) -> dict | None:
+    return d and {"id": str(d["_id"]), "status": d["status"], "done": d.get("done", 0), "total": d.get("total", 0), "error": d.get("error"), "name": d.get("name", ""), "items": d.get("items") or [] if d["status"] == "review" else []}
+
+
+class StoryIn(BaseModel):
+    file: str = Field(pattern=r"^/api/files/[0-9a-f]{24}\?k=[A-Za-z0-9_-]+$")
+    name: str = Field(default="", max_length=200)
+
+
+@api.get("/campaigns/{cid}/story-import")
+async def get_story_import(cid: str, user: User):
+    ctx = await access(cid, user, master=True)
+    return story_out(await db.story_imports.find_one({"campaign_id": ctx["cid"], "status": {"$in": ["running", "review", "failed"]}}, sort=[("_id", -1)]))
+
+
+@api.post("/campaigns/{cid}/story-import")
+async def start_story_import(cid: str, body: StoryIn, user: User):
+    """The master's own campaign PDF read by the AI (one AI credit)."""
+    ctx = await access(cid, user, master=True)
+    if await db.story_imports.find_one({"owner_id": user["user_id"], "status": "running", "ts": {"$gt": time.time() - 1800}}):
+        raise HTTPException(409, "Un'importazione è già in corso")
+    account = await ai_account(user, "")
+    await ai_spend(account)
+    await db.story_imports.delete_many({"campaign_id": ctx["cid"]})
+    res = await db.story_imports.insert_one({"campaign_id": ctx["cid"], "owner_id": user["user_id"], "name": body.name, "status": "running", "done": 0, "total": 0, "items": [], "ts": time.time()})
+    task = asyncio.create_task(run_story(res.inserted_id, user["user_id"], account, body.file))
+    import_tasks.add(task)
+    task.add_done_callback(import_tasks.discard)
+    return {"ok": True}
+
+
+class StoryKeep(BaseModel):
+    keep: list[int] = Field(default=[], max_length=400)
+
+
+@api.post("/campaigns/{cid}/story-import/keep")
+async def keep_story_import(cid: str, body: StoryKeep, user: User):
+    ctx = await access(cid, user, master=True)
+    job = await db.story_imports.find_one({"campaign_id": ctx["cid"], "status": {"$in": ["review", "failed"]}}, sort=[("_id", -1)])
+    if not job:
+        raise HTTPException(404, "Not found")
+    items = [it for i, it in enumerate(job.get("items") or []) if i in set(body.keep)]
+    ents = [Entity(name=it["name"], type=it["type"], summary=it["summary"], content=it["content"], fields={"Secret": it["secret"]} if it.get("secret") else {}, hidden=True, campaign_id=ctx["cid"], owner_id=user["user_id"]).to_mongo() for it in items if it["kind"] == "entity"]
+    evs = [Event(name=it["name"], year=it["year"], era=it["era"], description=it["description"], hidden=True, campaign_id=ctx["cid"], owner_id=user["user_id"]).to_mongo() for it in items if it["kind"] == "event"]
+    if ents:
+        await db.entities.insert_many(ents)
+        await bump(ctx["cid"], "entities")
+    if evs:
+        await db.events.insert_many(evs)
+        await bump(ctx["cid"], "events")
+    await db.story_imports.delete_one({"_id": job["_id"]})
+    return {"entities": len(ents), "events": len(evs)}
+
+
+# ---- Who is at the table: clients polling a scene are "online" for the next 20 seconds ----
+_presence_sent: dict = {}
+_presence_cache: dict = {}
+
+
+async def presence(sid: str, uid: str) -> list[str]:
+    now = time.time()
+    if now - _presence_sent.get((sid, uid), 0) > 8:
+        _presence_sent[(sid, uid)] = now
+        await db.presence.update_one({"_id": f"{sid}:{uid}"}, {"$set": {"sid": sid, "uid": uid, "ts": now}}, upsert=True)
+    at, who = _presence_cache.get(sid, (0, []))
+    if now - at > 4:
+        who = [d["uid"] async for d in db.presence.find({"sid": sid, "ts": {"$gt": now - 20}}, {"uid": 1})]
+        _presence_cache[sid] = (now, who)
+        if len(_presence_sent) > 5000:
+            _presence_sent.clear()
+    return who
 
 
 @api.get("/campaigns/{cid}/export")
@@ -1577,10 +1763,20 @@ def build_pdf(d: dict, imgs: dict) -> bytes:
         return KeepTogether([t, Spacer(1, 5)])
 
     W = A4[0] - 36 * mm
-    story = [Paragraph(esc(d["campaign"]["name"] or "Campagna"), h1), P(f"Backup del {d['exported_at'][:10]}", small)]
+    from reportlab.platypus import PageBreak
+    plain = lambda t: re.sub(r"[ \t]+", " ", re.sub(r"<[^>]+>", " ", str(t or "").replace("</p>", "\n").replace("<br>", "\n"))).strip()  # noqa: E731
+    ents, evs = d.get("entities") or [], d.get("events") or []
+    cover = ParagraphStyle("cv", parent=h1, fontSize=34, leading=40, alignment=1, spaceBefore=70 * mm)
+    mid = ParagraphStyle("mid", parent=body, alignment=1, fontSize=12, leading=16)
+    story = [Paragraph(esc(d["campaign"]["name"] or "Campagna"), cover), Spacer(1, 6 * mm)]
+    if d["campaign"].get("setting"):
+        story.append(Paragraph(esc(d["campaign"]["setting"]), mid))
     if d["campaign"].get("description"):
-        story.append(P(d["campaign"]["description"]))
-    story.append(Paragraph("Personaggi", h2))
+        story += [Spacer(1, 8 * mm), Paragraph(esc(plain(d["campaign"]["description"])[:1500]).replace("\n", "<br/>"), mid)]
+    story += [Spacer(1, 14 * mm), Paragraph(f"Grimvault · esportata il {d['exported_at'][:10]}", ParagraphStyle("cs", parent=small, alignment=1)), PageBreak(), Paragraph("Indice", h2)]
+    parts = [("Personaggi", len(d["characters"])), ("Codex del mondo", len(ents)), ("Cronologia", len(evs)), ("Identikit", len(d["identikits"])), ("Lavagna degli indizi", len(d["board"]["cards"]))]
+    story += [P(f"{i + 1}. {t}  ({n})") for i, (t, n) in enumerate(p for p in parts if p[1] or p[0] == "Personaggi")]
+    story += [PageBreak(), Paragraph("Personaggi", h2)]
     AB = (("str", "FOR"), ("dex", "DES"), ("con", "COS"), ("int", "INT"), ("wis", "SAG"), ("cha", "CAR"))
     for c in d["characters"]:
         ab = c.get("abilities") or {}
@@ -1596,6 +1792,26 @@ def build_pdf(d: dict, imgs: dict) -> bytes:
         story.append(box([[pic(c.get("portrait"), 26 * mm), lines]], [30 * mm, W - 30 * mm]))
     if not d["characters"]:
         story.append(P("Nessun personaggio.", small))
+    if ents:
+        story.append(Paragraph("Codex del mondo", h2))
+        TYPES = {"npc": "Personaggi e PNG", "location": "Luoghi", "settlement": "Insediamenti", "country": "Nazioni e regni", "organization": "Organizzazioni", "deity": "Divinità", "religion": "Religioni", "species": "Popoli e specie", "item": "Oggetti e artefatti"}
+        h3 = ParagraphStyle("h3", parent=body, fontName="Times-Bold", fontSize=12, textColor=colors.HexColor("#7a5520"), spaceBefore=8, spaceAfter=4)
+        for ty in dict.fromkeys(e.get("type") or "note" for e in ents):
+            story.append(Paragraph(esc(TYPES.get(ty, "Altre voci")), h3))
+            for e in (x for x in ents if (x.get("type") or "note") == ty):
+                lines = [Paragraph(f"<b>{esc(e.get('name') or '')}</b>" + (" <font size=8 color='#9b1c1c'>(nascosta ai giocatori)</font>" if e.get("hidden") else ""), body)]
+                if e.get("summary"):
+                    lines.append(P(plain(e["summary"]), small))
+                if e.get("content"):
+                    lines.append(P(plain(e["content"])[:2500]))
+                sec = plain((e.get("fields") or {}).get("Secret"))
+                if sec:
+                    lines.append(P(f"Segreto: {sec[:800]}", ParagraphStyle("r2", parent=body, textColor=colors.HexColor("#9b1c1c"))))
+                story.append(box([[pic(e.get("image"), 26 * mm), lines]], [30 * mm, W - 30 * mm]) if imgs.get(e.get("image")) else box([[lines]], [W]))
+    if evs:
+        story.append(Paragraph("Cronologia", h2))
+        for e in sorted(evs, key=lambda x: x.get("year") or 0):
+            story.append(box([[[Paragraph(f"<b>{esc(e.get('name') or '')}</b>", body), P(" · ".join(str(x) for x in (e.get("year") or "", e.get("era")) if x), small), P(plain(e.get("description"))[:2000])]]], [W]))
     story.append(Paragraph("Identikit", h2))
     for f in d["identikits"]:
         story.append(box([[pic(f.get("url")), [Paragraph(f"<b>{esc(str(f.get('name') or 'Identikit'))}</b>", body), P(f"Taccuino di {f.get('character', '')}", small), P(f.get("desc", ""))]]], [36 * mm, W - 36 * mm]))
@@ -1626,10 +1842,10 @@ def build_pdf(d: dict, imgs: dict) -> bytes:
 @api.get("/campaigns/{cid}/export.pdf")
 async def export_campaign_pdf(cid: str, user: User):
     d = await export_data(cid, user)
-    urls = [u for u in dict.fromkeys([c.get("portrait") for c in d["characters"]] + [f.get("url") for f in d["identikits"]] + [c.get("img") for c in d["board"]["cards"]]) if isinstance(u, str) and u.startswith("/api/files/")][:60]
+    urls = [u for u in dict.fromkeys([c.get("portrait") for c in d["characters"]] + [f.get("url") for f in d["identikits"]] + [c.get("img") for c in d["board"]["cards"]] + [e.get("image") for e in d.get("entities") or []]) if isinstance(u, str) and u.startswith("/api/files/")][:120]
     imgs = dict(zip(urls, await asyncio.gather(*(file_bytes(u) for u in urls))))
     pdf = await asyncio.to_thread(build_pdf, d, imgs)
-    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="grimvault-backup.pdf"'})
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="grimvault-campagna.pdf"'})
 
 
 class IdentikitIn(BaseModel):

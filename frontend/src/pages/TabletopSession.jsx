@@ -57,6 +57,7 @@ export default function TabletopSession() {
   const [sound, setSound] = useState(audioOn());
   const [vol, setVol] = useState(localVolume());
   const rev = useRef(-1);
+  const [online, setOnline] = useState([]);
   const latest = useRef(null), timer = useRef(null), seen = useRef(0), hold = useRef(0), castDone = useRef(false), seenPings = useRef(null), lastSfx = useRef(null);
   const { camp, me, gm: master } = useCamp(cid);
   const player = !!camp && !master;
@@ -103,6 +104,7 @@ export default function TabletopSession() {
       busy = true;
       const d = await api.get(`/sessions/${sid}/poll?rev=${rev.current}`).catch(() => null);
       busy = false;
+      if (d?.online) setOnline((o) => (o.join() === d.online.join() ? o : d.online));
       if (!d || d.same || !latest.current) return;
       rev.current = d.rev;
       const incoming = d.pings || Object.values(d.inbox?.pings || {});
@@ -414,6 +416,9 @@ export default function TabletopSession() {
         <span className="flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs text-amber-200" data-testid="vtt-clock"><span data-testid="vtt-clock-text">{clockText}</span>
           {master && [[10, "+10m"], [60, "+1h"], [480, "+8h"]].map(([m, l]) => <button key={m} className="rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-amber-300" title={L("Advance the game clock", "Fai avanzare l'orologio di gioco")} onClick={() => advance(m)} data-testid={`vtt-clock-${m}`}>{l}</button>)}
           {master && <><button className="rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-amber-300" onClick={() => rest(false)} data-testid="vtt-rest-short">{L("Short rest", "Riposo breve")}</button><button className="rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-amber-300" onClick={() => rest(true)} data-testid="vtt-rest-long">{L("Long rest", "Riposo lungo")}</button></>}</span>
+        {camp && <span className="flex items-center gap-1.5" data-testid="vtt-online">{[{ user_id: camp.owner_id, name: camp.owner_name || "Master", gm: true }, ...(camp.members || [])].map((p) => { const on = online.includes(p.user_id); return (
+          <span key={p.user_id} title={`${p.name}${p.gm ? " (master)" : ""}: ${on ? L("at the table", "al tavolo") : L("not connected", "non collegato")}`} className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] ${on ? "border-emerald-400/50 text-emerald-100" : "text-muted-foreground opacity-60"}`} data-testid={`vtt-online-${p.user_id}`} data-online={on}>
+            <span className={`h-2 w-2 rounded-full ${on ? "bg-emerald-400" : "bg-slate-600"}`} />{(p.name || "?").split(" ")[0].slice(0, 12)}</span>); })}</span>}
         <span className="eyebrow" data-testid="vtt-save-state">{player ? L("Live", "Dal vivo") : saved ? L("Saved", "Salvato") : L("Saving…", "Salvataggio…")}</span>
         <div className="ml-auto flex items-center gap-2">
           {tool === "draw" && <><Swatches value={opts.color} onChange={(color) => setOpts({ ...opts, color })} testid="draw-colors" /><input type="range" min={2} max={14} value={opts.width} onChange={(e) => setOpts({ ...opts, width: Number(e.target.value) })} className="w-20 accent-amber-500" data-testid="draw-width" /></>}

@@ -3,7 +3,7 @@ import { useEffect as useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { UploadButton } from "@/components/common";
 import { fileUrl } from "@/lib/api";
-import { ManualLibrary } from "@/components/ManualLibrary";
+import { MANUAL_IMPORT, ManualLibrary } from "@/components/ManualLibrary";
 import { useQuery } from "@tanstack/react-query";
 import { PersonalCards } from "@/pages/MyHomebrew";
 import { api as hbApi } from "@/lib/api";
@@ -65,7 +65,7 @@ function ManualImport({ cid, onDone }) {
   const ERR = { pdf: "Il file non è un PDF valido.", notext: "Il PDF non contiene testo leggibile (è una scansione di immagini).", credits: "I crediti IA (Universal Key) vanno ricaricati.", failed: "Importazione non riuscita: riprova." };
   const running = st?.status === "running";
   return (
-    <section className="panel mb-8 space-y-2 p-4" data-testid="hb-import">
+    <section className={`panel mb-8 space-y-2 p-4 ${MANUAL_IMPORT || running ? "" : "hidden"}`} data-testid="hb-import">
       <h2 className="font-display text-lg text-amber-200">{L("Add your manual as PDF", "Aggiungi il tuo manuale in PDF")}</h2>
       <p className="text-sm text-muted-foreground">{L("Upload a PDF (up to 100 MB): the AI reads it and adds its rules, classes, species, monsters and spells to this campaign. Pro, 1 AI credit per manual; about the first 300,000 characters of text are read. Only upload manuals you own or have the right to use.", "Carica un PDF (fino a 100 MB): l'IA lo legge e aggiunge a questa campagna le sue regole, classi, specie, mostri e incantesimi. Pro, 1 credito IA per manuale; vengono letti circa i primi 300.000 caratteri di testo. Carica solo manuali tuoi o che hai il diritto di usare.")}</p>
       {running ? <p className="text-sm text-amber-200" data-testid="hb-import-progress">{L("Reading the manual…", "Sto leggendo il manuale…")} {st.total ? `${st.done}/${st.total}` : ""} — {L("you can leave this page, it continues by itself.", "puoi uscire dalla pagina, continua da solo.")}</p>

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { ManualLibrary } from "@/components/ManualLibrary";
+import { MANUAL_IMPORT, ManualLibrary } from "@/components/ManualLibrary";
 import { useL } from "@/lib/i18n";
 
 const PRESENTATION = "https://customer-assets-m6fa6gv7.emergentagent.net/job_grimvault-codex--0auhwa69/artifacts/675d5685fdcc7230_Presentazione_Manuale_Investigatore.pdf";
@@ -69,7 +69,7 @@ export default function Manuals() {
         {me?.inv && <div className="mt-6"><Handbook me={me} /></div>}
       </section>
       <div className="mt-8" data-testid="manuals-library">
-        <p className="mb-3 text-sm text-muted-foreground">{L("Every manual you import lands here: open it to read it, then pick which ones to use in each campaign (button \"Add to a campaign\", or the Active manuals section inside the campaign).", "Ogni manuale che importi finisce qui: aprilo per leggerlo, poi scegli quali usare in ogni campagna (pulsante \"Aggiungi a una campagna\", oppure la sezione Manuali attivi dentro la campagna).")}</p>
+        <p className={`mb-3 text-sm text-muted-foreground ${MANUAL_IMPORT ? "" : "hidden"}`}>{L("Every manual you import lands here: open it to read it, then pick which ones to use in each campaign (button \"Add to a campaign\", or the Active manuals section inside the campaign).", "Ogni manuale che importi finisce qui: aprilo per leggerlo, poi scegli quali usare in ogni campagna (pulsante \"Aggiungi a una campagna\", oppure la sezione Manuali attivi dentro la campagna).")}</p>
         <ManualLibrary />
       </div>
     </div>
