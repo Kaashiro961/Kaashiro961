@@ -169,7 +169,7 @@ export const api = {
       if (error) fail(404, "Not found");
       return { id: hid, kind: b.kind, name: b.name, data: b.data || {} };
     }
-    if (p.match(/^\/campaigns\/[^/]+\/solo$/)) {
+    if (p.match(/^\/campaigns\/[^/]+\/solo$/) || p.startsWith("/solo/")) {
       const sid = p.split("/")[2];
       await updateRow("solo_sessions", sid, { messages: b.messages || [] });
       return b;
@@ -214,12 +214,26 @@ function campOut(c) {
 
 function soloOut(s, full = false) {
   const out = { id: s.id, campaign_id: s.campaign_id, name: s.name, role: s.role || "", goal: s.goal || "", mods: s.mods || {}, created_at: s.created_at, turns: (s.messages || []).filter((m) => m.role === "user" && !m.hidden && !m.roll).length };
-  if (full) out.messages = (s.messages || []).filter((m) => !m.hidden).map((m) => { const o = { role: m.role, content: m.content }; if (m.roll) o.roll = m.roll; return o; });
+  if (full) { out.messages = (s.messages || []).filter((m) => !m.hidden).map((m) => { const o = { role: m.role, content: m.content }; if (m.roll) o.roll = m.roll; return o; }); out.scene = s.scene || ""; out.codex = s.codex || ""; }
   return out;
 }
 
 export const fileUrl = (u) => (u && u.startsWith("/api") ? u : u || "");
 export const uid = () => Math.random().toString(36).slice(2, 10);
+
+// Calls a deployed Supabase Edge Function with the signed-in user's access token.
+export async function aiFn(fn, body) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) fail(401, "not signed in");
+  const res = await fetch(`${process.env.VITE_SUPABASE_URL}/functions/v1/${fn}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) fail(res.status, data.detail || data.error || "failed");
+  return data;
+}
 
 export function useList(cid, name) { return { data: undefined, isLoading: false }; }
 export function useDoc(name, id) { return { data: undefined, isLoading: false }; }

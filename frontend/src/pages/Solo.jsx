@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DangerButton, Empty, Field, Modal, PageHead } from "@/components/common";
 import { rulesOf } from "@/data/investigator";
-import { api, useCamp, useList } from "@/lib/api";
+import { api, aiFn, useCamp, useList } from "@/lib/api";
 import { derive } from "@/lib/charcalc";
 import { roll3d } from "@/lib/dice3d";
 import { useL } from "@/lib/i18n";
@@ -71,36 +71,26 @@ function Chat({ sid, info, setCredits }) {
   const [text, setText] = useState("");
   const [clue, setClue] = useState(null);
   const [tool, setTool] = useState("");
-  const end = useRef(null), started = useRef(false);
+  const end = useRef(null), started = useRef(null), raw = useRef([]);
   const fail = (code) => toast.error(code === "plan_solo" ? L("You have used all your AI master turns.", "Hai finito i turni con il master IA del tuo piano.") : code === "budget" ? L("The AI balance of the app is exhausted. Try again later.", "Il credito IA dell'app è esaurito. Riprova più tardi.") : L("The master did not answer. Try again.", "Il master non ha risposto. Riprova."), code === "plan_solo" ? { action: { label: L("See plans", "Vedi i piani"), onClick: () => window.location.assign("/plan") } } : undefined);
-  const send = async (body, local) => {
+  const send = async (body, local, sess) => {
     setBusy(true);
     const before = msgs;
-    setMsgs([...before, ...(local ? [local] : []), { role: "assistant", content: "" }]);
+    const localMsgs = local ? [local] : [];
+    setMsgs([...before, ...localMsgs, { role: "assistant", content: "" }]);
     try {
-      const token = await window.Clerk?.session?.getToken();
-      const res = await fetch(`${process.env.REACT_APP_BACKEND_URL}/api/solo/${sid}/turn`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "failed");
-      const reader = res.body.getReader(), dec = new TextDecoder();
-      let buf = "", done = false;
-      while (!done) {
-        const { value, done: over } = await reader.read();
-        if (over) break;
-        buf += dec.decode(value, { stream: true });
-        const evs = buf.split("\n\n"); buf = evs.pop();
-        for (const e of evs) {
-          if (!e.startsWith("data: ")) continue;
-          const m = JSON.parse(e.slice(6));
-          if (m.delta) setMsgs((a) => [...a.slice(0, -1), { role: "assistant", content: a[a.length - 1].content + m.delta }]);
-          if (m.error) throw new Error(m.error);
-          if (m.done) { done = true; setCredits(m.credits); }
-        }
-      }
-      if (!done) throw new Error("failed");
+      const S = sess || s;
+      const hist = [...before, ...localMsgs].map((m) => m.roll
+        ? { role: "user", content: `${m.roll.skill} check (DC ${m.roll.dc}): rolled ${m.roll.d20}${fmt(m.roll.mod)} = ${m.roll.total}, ${m.roll.ok ? "success" : "failure"}. Continue the story based on this result.` }
+        : { role: m.role, content: m.content }).filter((m) => m.content).slice(-12);
+      const { text } = await aiFn("solo-master", { name: S?.name || "Adventurer", role: S?.role || "", goal: S?.goal || "", mods: S?.mods || {}, scene: S?.scene || "", codex: S?.codex || "", history: hist });
+      raw.current = [...raw.current, ...localMsgs, { role: "assistant", content: text }];
+      api.put(`/solo/${sid}`, { messages: raw.current }).catch(() => {});
+      setMsgs((a) => [...a.slice(0, -1), { role: "assistant", content: text }]);
     } catch (e) { setMsgs(before); if (body.text) setText(body.text); fail(e.message); }
     setBusy(false);
   };
-  useEffect(() => { api.get(`/solo/${sid}`).then((d) => { setS(d); setMsgs(d.messages); if (!d.messages.length && !started.current) { started.current = true; send({}); } }); }, [sid]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { api.get(`/solo/${sid}`).then((d) => { raw.current = d.messages || []; setS(d); setMsgs(d.messages); if (!d.messages.length && !started.current) { started.current = true; send({}, null, d); } }); }, [sid]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [msgs]);
   const say = () => { const t = text.trim(); if (!t || busy) return; setText(""); send({ text: t }, { role: "user", content: t }); };
   const roll = async (skill, dc) => {

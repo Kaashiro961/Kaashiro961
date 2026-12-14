@@ -1,0 +1,8 @@
+# Bolt Supabase configuration
+project_id = "grimvault"
+
+[functions.solo-master]
+verify_jwt = true
+
+[functions.portrait]
+verify_jwt = true

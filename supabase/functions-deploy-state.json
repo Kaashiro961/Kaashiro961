@@ -1,0 +1,13 @@
+{
+  "projectId": "73668177",
+  "functions": {
+    "portrait": {
+      "hasChanged": false,
+      "hash": "fc393faceea7ce05459beea34f7851af176b119e9fa233e7591662c923db64a0"
+    },
+    "solo-master": {
+      "hasChanged": false,
+      "hash": "6449ff595b514a13baa38227f1457c6ccc9f5a9b52a0220130975bb781031f79"
+    }
+  }
+}

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { api, fileUrl, uid } from "@/lib/api";
+import { api, aiFn, fileUrl, uid } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 import { ClueBoard } from "@/components/ClueBoard";
 
@@ -84,19 +84,11 @@ export function Notebook({ ch, save, cid, gm }) {
   const generate = async () => {
     setBusy("ai");
     try {
-      const { id } = await api.post("/identikit", { campaign_id: cid || "", description: desc, sketch: drawn ? pad.current.toDataURL("image/jpeg", 0.85) : "" });
-      for (let i = 0; i < 80; i++) {
-        await new Promise((r) => setTimeout(r, 2500));
-        const t = await api.get(`/identikit/${id}`);
-        if (t.status === "done") { addFace(t.url, "ai"); toast.success(L("Identikit ready", "Identikit pronto")); return; }
-        if (t.status === "error") throw new Error(t.error);
-      }
-      throw new Error("timeout");
-    } catch (e) {
-      const code = e.response?.data?.detail || e.message;
-      if (code === "plan_identikit") return;
-      if (code === "ai_credits") { toast.error(L("This month's AI generations are used up.", "Le generazioni IA di questo mese sono finite.")); return; }
-      toast.error(code === "credits" ? L("The image credits (Universal Key) are used up for today or need a top-up.", "I crediti immagine (Universal Key) sono finiti per oggi o vanno ricaricati.") : code === "too_many" ? L("Too many identikits today, try again tomorrow.", "Troppi identikit oggi, riprova domani.") : L("The identikit could not be generated.", "Non sono riuscito a generare l'identikit."));
+      const t = await aiFn("portrait", { description: desc, sketch: drawn ? pad.current.toDataURL("image/jpeg", 0.85) : "" });
+      addFace(t.url, "ai");
+      toast.success(L("Identikit ready", "Identikit pronto"));
+    } catch {
+      toast.error(L("The identikit could not be generated.", "Non sono riuscito a generare l'identikit."));
     } finally { setBusy(""); }
   };
   return (

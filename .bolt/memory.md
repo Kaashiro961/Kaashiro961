@@ -16,17 +16,18 @@
 
 ## Decisions, constraints & rationale
 
-- Emergent platform dependencies fully removed: Clerk auth wrapper, Emergent overlay/visual-edit packages, Emergent object storage (`integrations.emergentagent.com`), and the `emergentintegrations` LLM library; Clerk/Emergent deps removed from package.json.
-- Original backend was FastAPI + MongoDB, which Bolt's preview can't run; replaced entirely with Bolt Database (Supabase). Old Python server/tests are obsolete and candidates for deletion.
-- Supabase schema: tables for profiles (replacing Clerk users), campaigns, members, characters, world entries, maps, timeline events, sessions, homebrew, manuals, solo sessions. Row-level security with a membership helper function; owner/member access rules per table; owner-scoped so users only see their own campaigns.
-- Frontend data layer: axios backend client replaced with a Supabase-backed API mirroring the old endpoint shapes.
-- Frontend env reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (already exposed in the environment).
-- Auth credentials use Supabase email/password; no secrets are stored in the repo.
-- Production build passes after fixes (e.g., removed leftover `AuthPage` wrapper clashing with the imported page).
+- Emergent platform dependencies fully removed (Clerk auth, Emergent overlay/storage/LLM packages); old FastAPI + MongoDB backend replaced entirely with Bolt Database (Supabase). Old Python server/tests are obsolete and candidates for deletion.
+- Supabase schema: profiles, campaigns, members, characters, world entries, maps, timeline events, sessions, homebrew, manuals, solo sessions; row-level security with membership helper, owner/member access rules.
+- Frontend data layer is a Supabase-backed API mirroring old endpoint shapes; env reads `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`. No secrets in repo.
+- AI backend: two deployed Supabase Edge Functions, both using OpenAI directly (Gemini not needed):
+  - **Solo AI master**: receives character, goal, skill modifiers, World Codex, last 12 exchanges (gpt-4o-mini). Outputs `[ROLL: Skill | DC n]` lines for uncertain outcomes; the app converts these to roll buttons and feeds dice results back. Exchanges persisted to the solo session.
+  - **Portrait generator** (identikit): forensic pencil-sketch style via OpenAI images; supports image-edit mode so a user-drawn sketch's proportions are preserved.
+- Functions are called from the frontend (Solo.jsx solo turn streaming; Notebook.jsx identikit) with the Supabase session token; shared headers inlined into each function rather than a shared folder (deployer treats folders as functions). A leftover Clerk file in the chat screen was replaced with real Supabase auth; a dead auth folder deleted.
+- Requires `OPENAI_API_KEY` in the project secrets; until set, AI features return a "not configured" message. Production build passes.
 
 ## Open questions & assumptions
 
-- AI features (solo AI game master, identikit portraits, PDF auto-import) are not yet wired; they need a Supabase Edge Function calling OpenAI or Gemini. Required env vars for the user to add: `OPENAI_API_KEY` and/or `GEMINI_API_KEY`, plus an image-generation key of their choice (the old Emergent image endpoint is gone).
-- File uploads and PDF reading currently return "not available"; need wiring to Supabase Storage (a public bucket was created).
-- Stripe payments endpoints are disconnected; awaiting user decision on restoring them.
+- "AI generator (Pro)" panel (suspect cards, scene handouts) and solo summary tool still call the discontinued old service and error out; need their own functions if restored.
+- File uploads and PDF manual import still unwired; a public Supabase Storage bucket exists awaiting connection.
+- Stripe payments endpoints disconnected; awaiting user decision on restoring them.
 - Awaiting confirmation before deleting the obsolete Python backend/tests.
