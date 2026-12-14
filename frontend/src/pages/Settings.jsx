@@ -1,4 +1,4 @@
-import { UserButton } from "@clerk/react";
+import UserChip from "@/components/UserChip";
 import { useQueryClient as useQC } from "@tanstack/react-query";
 import { Input as NickInput } from "@/components/ui/input";
 import { useState } from "react";
@@ -31,7 +31,7 @@ export default function Settings() {
         <NicknameBox me={me} />
         <p className="pt-2 text-xs text-muted-foreground">{L("Sign-in email (only you see it)", "Email di accesso (la vedi solo tu)")}: {me?.email}</p>
         <p className="text-xs text-muted-foreground">{L("To add a password or connect Google to this account, open the account menu (your avatar) → Manage account.", "Per aggiungere una password o collegare Google a questo account apri il menu dell'account (il tuo avatar) → Gestisci account.")}</p>
-        <UserButton />
+        <UserChip />
       </section>
       <section className="panel mt-4 space-y-3 p-5 text-sm" data-testid="settings-subscription">
         <div className="eyebrow">{L("Subscription", "Abbonamento")}</div>

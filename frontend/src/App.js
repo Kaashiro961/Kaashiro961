@@ -16,10 +16,10 @@ import { Feather } from "lucide-react";
 import { useState } from "react";
 import "@/App.css";
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { Show, SignIn, SignUp, UserButton } from "@clerk/react";
+import { AuthProvider, useAuth } from "@/lib/auth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
+import AuthPage from "@/pages/AuthPage";
 import { Button } from "@/components/ui/button";
 import { BookOpen, ChevronLeft, Compass, Dices, History, Library, MapPin, Network, Search, Sparkles, Users } from "lucide-react";
 import { Toaster } from "@/components/ui/sonner";
@@ -99,7 +99,7 @@ function CampaignLayout() {
               className="flex h-9 w-full min-w-0 max-w-md items-center gap-2 rounded-full border bg-background/60 px-3 text-sm text-muted-foreground transition-colors hover:border-amber-500/50">
               <Search className="h-4 w-4" /><span className="flex-1 text-left">{L("Search everything…", "Cerca ovunque…")}</span><kbd className="hidden font-mono text-[10px] sm:block">Ctrl K</kbd>
             </button>
-            <div className="flex items-center gap-3"><DiceStyle pro={plus} /><LangSwitch /><UserButton /></div>
+            <div className="flex items-center gap-3"><DiceStyle pro={plus} /><LangSwitch /><UserChip /></div>
           </header>
         )}
         <main className={`min-h-0 flex-1 ${slim ? "" : "overflow-y-auto px-4 py-8 sm:px-8"}`}><ErrorBoundary resetKey={loc.pathname}><Outlet context={{ openSearch: () => setSearch(true) }} /></ErrorBoundary>{!slim && <LegalFooter />}</main>
@@ -127,33 +127,16 @@ function PackGate({ children }) {
 
 function Protected({ children }) {
   const qc = useQueryClient();
+  const { user } = useAuth();
   return (
     <>
-      <Show when="signed-in"><CursorSync />{children}</Show>
-      <Show when="signed-out"><SignedOut onMount={() => qc.clear()} /></Show>
+      {user ? <><CursorSync />{children}</> : <SignedOut onMount={() => qc.clear()} />}
     </>
   );
 }
 function SignedOut({ onMount }) {
   useEffect(() => { onMount(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <Navigate to="/sign-in" replace />;
-}
-
-function AuthPage({ children }) {
-  const { L } = useL();
-  return (
-    <div className="flex min-h-full flex-col items-center gap-7 overflow-y-auto px-4 py-10 sm:justify-center sm:py-14" data-testid="auth-page">
-      <div className="text-center">
-        <img src="https://customer-assets-m6fa6gv7.emergentagent.net/job_grimvault-codex--0auhwa69/artifacts/5f7d9dcdf7cd1614_78f473aa-5b1e-408e-8f96-af0e93c880b8.png" alt="Grimvault" className="mx-auto mb-4 w-72 max-w-[85vw] rounded-2xl sm:w-96" data-testid="auth-icon" />
-        <div className="font-display text-5xl sm:text-6xl">Grimvault</div>
-        <div className="eyebrow mt-2 text-amber-500/80">{L("Compatible with 5th Edition (5E)", "Compatibile con la 5ª Edizione (5E)")}</div>
-        <p className="mt-2 text-sm text-muted-foreground">{L("Sign in to open your campaigns or join a friend's.", "Accedi per aprire le tue campagne o unirti a quella di un amico.")}</p>
-      </div>
-      <div className="w-full max-w-md origin-top sm:scale-110 sm:pb-8 [&_.cl-rootBox]:mx-auto [&_.cl-rootBox]:w-full [&_.cl-cardBox]:w-full [&_.cl-cardBox]:max-w-none">{children}</div>
-      <LangSwitch />
-      <LegalFooter compact />
-    </div>
-  );
 }
 
 function Join() {
@@ -181,10 +164,10 @@ function Join() {
 }
 function JoinGate() {
   const { code } = useParams();
+  const { user } = useAuth();
   return (
     <>
-      <Show when="signed-in"><Join /></Show>
-      <Show when="signed-out"><SignedOut onMount={() => localStorage.setItem("gv-invite", code)} /></Show>
+      {user ? <Join /> : <SignedOut onMount={() => localStorage.setItem("gv-invite", code)} />}
     </>
   );
 }
@@ -193,10 +176,10 @@ export default function App() {
   return (
     <LangProvider>
       <BrowserRouter>
-        <ClerkAuthProvider>
+        <AuthProvider>
         <Routes>
-          <Route path="/sign-in/*" element={<AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
-          <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
+          <Route path="/sign-in/*" element={<AuthPage mode="in" />} />
+          <Route path="/sign-up/*" element={<AuthPage mode="up" />} />
           <Route path="/join/:code" element={<JoinGate />} />
           <Route path="/" element={<Protected><Campaigns /></Protected>} />
           <Route path="/licenze" element={<Licenses />} />
@@ -226,7 +209,7 @@ export default function App() {
             <Route path="solo" element={<Solo />} />
           </Route>
         </Routes>
-        </ClerkAuthProvider>
+        </AuthProvider>
       </BrowserRouter>
       <Toaster theme="dark" position="bottom-right" />
     </LangProvider>

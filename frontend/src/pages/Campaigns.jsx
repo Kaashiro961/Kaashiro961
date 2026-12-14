@@ -3,7 +3,7 @@ import { LegalFooter } from "@/components/LegalFooter";
 import { DiceStyle } from "@/components/DiceStyle";
 import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { UserButton } from "@clerk/react";
+import UserChip from "@/components/UserChip";
 import { NicknameBox } from "@/pages/Settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Pencil, Plus, Swords } from "lucide-react";
@@ -39,7 +39,7 @@ export default function Campaigns() {
           <div className="medal"><Swords className="h-5 w-5" /></div>
           <span className="font-display text-xl tracking-wide text-amber-100" data-testid="app-name">Grimvault</span>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3"><Link to="/manuali" className="chip normal-case hover:text-amber-300" data-testid="manuals-link">{L("Manuals", "Manuali")}</Link><Link to="/homebrew-personale" className="chip normal-case hover:text-amber-300" data-testid="my-homebrew-link">{L("Personal homebrew", "Homebrew Personale")}</Link><Link to="/impostazioni" className="chip normal-case hover:text-amber-300" data-testid="settings-link">{L("Settings", "Impostazioni")}</Link><Link to="/plan" className="chip normal-case hover:text-amber-300" data-testid="plan-link">{me?.pro ? "Master" : me?.plus ? "Adventurer" : L("Free plan · upgrade", "Piano gratuito · cambia piano")}</Link><DiceStyle pro={!!me?.pro} /><LangSwitch /><UserButton /></div>
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3"><Link to="/manuali" className="chip normal-case hover:text-amber-300" data-testid="manuals-link">{L("Manuals", "Manuali")}</Link><Link to="/homebrew-personale" className="chip normal-case hover:text-amber-300" data-testid="my-homebrew-link">{L("Personal homebrew", "Homebrew Personale")}</Link><Link to="/impostazioni" className="chip normal-case hover:text-amber-300" data-testid="settings-link">{L("Settings", "Impostazioni")}</Link><Link to="/plan" className="chip normal-case hover:text-amber-300" data-testid="plan-link">{me?.pro ? "Master" : me?.plus ? "Adventurer" : L("Free plan · upgrade", "Piano gratuito · cambia piano")}</Link><DiceStyle pro={!!me?.pro} /><LangSwitch /><UserChip /></div>
       </header>
       {me && !me.nickname && <div className="panel mb-8 max-w-md p-4" data-testid="nickname-first"><NicknameBox me={me} first /></div>}
       <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
