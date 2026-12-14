@@ -52,24 +52,39 @@ export const TYPE_FIELDS = {
 };
 // Section titles of a ready-made article for each kind of entry.
 const TYPE_SECTIONS = {
-  npc: ["Aspetto", "Carattere e modi", "Storia", "Legami", "Come usarlo in gioco"], location: ["Descrizione", "Atmosfera", "Abitanti e creature", "Pericoli", "Tesori e segreti"],
-  settlement: ["Colpo d'occhio", "Quartieri e luoghi", "Chi comanda", "Vita quotidiana", "Voci e problemi"], country: ["Geografia", "Storia", "Governo e leggi", "Cultura", "Rapporti con i vicini"],
-  organization: ["Scopo", "Struttura e gradi", "Metodi", "Alleati e nemici", "Come entrarci"], deity: ["Aspetto e simboli", "Dogmi", "Culto e templi", "Miti", "Rapporti con altre divinità"],
-  religion: ["Credenze", "Riti e feste", "Gerarchia", "Luoghi sacri", "Eresie e conflitti"], species: ["Aspetto", "Società", "Usi e costumi", "Rapporti con gli altri popoli", "Nomi tipici"],
-  item: ["Aspetto", "Poteri", "Storia", "Chi lo cerca"], event: ["Antefatti", "Cosa accadde", "Protagonisti", "Conseguenze"], myth: ["Il racconto", "Varianti", "Cosa c'è di vero"],
-  language: ["Chi la parla", "Suono e scrittura", "Parole e frasi"], plot: ["Aggancio", "Obiettivo", "Ostacoli", "Indizi e piste", "Possibili finali"], note: [],
+  npc: [["Appearance", "Aspetto"], ["Personality and manners", "Carattere e modi"], ["History", "Storia"], ["Bonds", "Legami"], ["How to use them in play", "Come usarlo in gioco"]],
+  location: [["Description", "Descrizione"], ["Atmosphere", "Atmosfera"], ["Inhabitants and creatures", "Abitanti e creature"], ["Dangers", "Pericoli"], ["Treasures and secrets", "Tesori e segreti"]],
+  settlement: [["At a glance", "Colpo d'occhio"], ["Districts and places", "Quartieri e luoghi"], ["Who is in charge", "Chi comanda"], ["Daily life", "Vita quotidiana"], ["Rumours and troubles", "Voci e problemi"]],
+  country: [["Geography", "Geografia"], ["History", "Storia"], ["Government and laws", "Governo e leggi"], ["Culture", "Cultura"], ["Relations with neighbours", "Rapporti con i vicini"]],
+  organization: [["Purpose", "Scopo"], ["Structure and ranks", "Struttura e gradi"], ["Methods", "Metodi"], ["Allies and enemies", "Alleati e nemici"], ["How to join", "Come entrarci"]],
+  deity: [["Appearance and symbols", "Aspetto e simboli"], ["Tenets", "Dogmi"], ["Worship and temples", "Culto e templi"], ["Myths", "Miti"], ["Relations with other deities", "Rapporti con altre divinità"]],
+  religion: [["Beliefs", "Credenze"], ["Rites and festivals", "Riti e feste"], ["Hierarchy", "Gerarchia"], ["Holy places", "Luoghi sacri"], ["Heresies and conflicts", "Eresie e conflitti"]],
+  species: [["Appearance", "Aspetto"], ["Society", "Società"], ["Customs", "Usi e costumi"], ["Relations with other peoples", "Rapporti con gli altri popoli"], ["Typical names", "Nomi tipici"]],
+  item: [["Appearance", "Aspetto"], ["Powers", "Poteri"], ["History", "Storia"], ["Who is after it", "Chi lo cerca"]],
+  event: [["Background", "Antefatti"], ["What happened", "Cosa accadde"], ["Who was involved", "Protagonisti"], ["Consequences", "Conseguenze"]],
+  myth: [["The tale", "Il racconto"], ["Variants", "Varianti"], ["What is true", "Cosa c'è di vero"]],
+  language: [["Who speaks it", "Chi la parla"], ["Sound and script", "Suono e scrittura"], ["Words and phrases", "Parole e frasi"]],
+  plot: [["Hook", "Aggancio"], ["Goal", "Obiettivo"], ["Obstacles", "Ostacoli"], ["Clues and leads", "Indizi e piste"], ["Possible endings", "Possibili finali"]], note: [],
 };
-const template = (type) => (TYPE_SECTIONS[type] || []).map((h) => `<h2>${h}</h2><p><br></p>`).join("");
-const TYPE_HINT = { npc: "Chi è, cosa vuole, come parla.", location: "Cosa si vede, si sente, si rischia.", settlement: "Chi ci vive e chi comanda.", country: "Confini, potere e tensioni.", organization: "Cosa vuole e come agisce.", deity: "Cosa incarna e cosa chiede.", religion: "In cosa crede e come si pratica.", species: "Come sono e dove vivono.", item: "Cosa fa e chi lo vuole.", event: "Cosa accadde e cosa cambiò.", myth: "Cosa si racconta e cosa c'è di vero.", language: "Chi la parla e come suona.", plot: "Cosa c'è in gioco e a che punto siamo.", note: "Appunto libero." };
+const template = (type, i = 1) => (TYPE_SECTIONS[type] || []).map((h) => `<h2>${h[i]}</h2><p><br></p>`).join("");
+const isTemplate = (c) => Object.keys(TYPE_SECTIONS).some((k) => template(k, 0) === c || template(k, 1) === c);
+const TYPE_HINT = {
+  npc: ["Who they are, what they want, how they speak.", "Chi è, cosa vuole, come parla."], location: ["What you see, hear and risk.", "Cosa si vede, si sente, si rischia."], settlement: ["Who lives there and who rules.", "Chi ci vive e chi comanda."],
+  country: ["Borders, power and tensions.", "Confini, potere e tensioni."], organization: ["What it wants and how it acts.", "Cosa vuole e come agisce."], deity: ["What it embodies and what it asks.", "Cosa incarna e cosa chiede."],
+  religion: ["What it believes and how it is practised.", "In cosa crede e come si pratica."], species: ["What they are like and where they live.", "Come sono e dove vivono."], item: ["What it does and who wants it.", "Cosa fa e chi lo vuole."],
+  event: ["What happened and what changed.", "Cosa accadde e cosa cambiò."], myth: ["What is told and what is true.", "Cosa si racconta e cosa c'è di vero."], language: ["Who speaks it and how it sounds.", "Chi la parla e come suona."],
+  plot: ["What is at stake and where we are.", "Cosa c'è in gioco e a che punto siamo."], note: ["Free note.", "Appunto libero."],
+};
 
 export function EntityForm({ initial, others, onSave, busy }) {
-  const { L } = useL();
+  const { L, lang } = useL();
+  const li = lang === "it" ? 1 : 0;
   const [e, setE] = useState(() => ({ name: "", type: "npc", summary: "", content: "", image: "", tags: [], links: [], fields: {}, ...initial }));
   const [tags, setTags] = useState((initial?.tags || []).join(", "));
   const set = (p) => setE((x) => ({ ...x, ...p }));
   // New entries start from the article template of their type; it follows the type until the text is edited.
   const [tpl, setTpl] = useState(0);
-  useEffect(() => { setE((x) => (!x.id && (!x.content || Object.keys(TYPE_SECTIONS).some((k) => template(k) === x.content)) && x.content !== template(x.type) ? { ...x, content: template(x.type) } : x)); setTpl((n) => n + 1); }, [e.type]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setE((x) => (!x.id && (!x.content || isTemplate(x.content)) && x.content !== template(x.type, li) ? { ...x, content: template(x.type, li) } : x)); setTpl((n) => n + 1); }, [e.type, li]); // eslint-disable-line react-hooks/exhaustive-deps
   const setLink = (i, p) => set({ links: e.links.map((l, j) => (j === i ? { ...l, ...p } : l)) });
   const submit = (ev) => {
     ev.preventDefault();
@@ -82,7 +97,7 @@ export function EntityForm({ initial, others, onSave, busy }) {
         <Field label={L("Name", "Nome")}><Input autoFocus maxLength={200} value={e.name} onChange={(ev) => set({ name: ev.target.value })} data-testid="entity-name-input" /></Field>
         <Field label={L("Type", "Tipo")}><select className="sel" value={e.type} onChange={(ev) => set({ type: ev.target.value })} data-testid="entity-type-select">{ENTITY_TYPES.map(([k, en, it]) => <option key={k} value={k}>{L(en, it)}</option>)}</select></Field>
       </div>
-      <p className="-mt-2 text-xs text-muted-foreground" data-testid="entity-type-hint">{TYPE_HINT[e.type]}</p>
+      <p className="-mt-2 text-xs text-muted-foreground" data-testid="entity-type-hint">{L(...(TYPE_HINT[e.type] || ["", ""]))}</p>
       {(TYPE_FIELDS[e.type] || []).length > 0 && <div className="grid gap-3 rounded-xl border border-amber-400/20 bg-background/40 p-3 sm:grid-cols-2" data-testid="entity-type-fields">
         {TYPE_FIELDS[e.type].map(([en, it]) => <Field key={en} label={L(en, it)}><Input maxLength={300} value={e.fields?.[en] || ""} onChange={(ev) => set({ fields: { ...e.fields, [en]: ev.target.value } })} data-testid={`entity-field-${en}`} /></Field>)}
       </div>}
@@ -102,7 +117,7 @@ export function EntityForm({ initial, others, onSave, busy }) {
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="entity-file-box"><UploadButton big accept="image/*,application/pdf" onUploaded={(f, file) => set({ fields: { ...e.fields, file: f.url, file_name: file.name.slice(0, 120) } })} testid="entity-attach">{L("Attach file (PDF or image, up to 100 MB)", "Allega file (PDF o immagine, fino a 100 MB)")}</UploadButton>
         {e.fields?.file && <span className="text-muted-foreground">{e.fields.file_name} <button type="button" className="underline" onClick={() => set({ fields: { ...e.fields, file: "", file_name: "" } })}>{L("remove", "togli")}</button></span>}</div>
-      <div><span className="eyebrow">{L("Article (use the Image button to add pictures in the text)", "Articolo (usa il pulsante Immagine per inserire figure nel testo)")}</span><div className="mt-1"><RichEditor key={tpl} value={e.content} onChange={(content) => set({ content })} /></div><div className="mt-1 flex justify-end"><button type="button" className="text-xs text-muted-foreground underline hover:text-amber-300" onClick={() => { if (!e.content || window.confirm(L("Replace the article with the template?", "Sostituire l'articolo con il modello?"))) { set({ content: template(e.type) }); setTpl((n) => n + 1); } }} data-testid="entity-template">{L("Use the template for this type", "Usa il modello per questo tipo")}</button></div></div>
+      <div><span className="eyebrow">{L("Article (use the Image button to add pictures in the text)", "Articolo (usa il pulsante Immagine per inserire figure nel testo)")}</span><div className="mt-1"><RichEditor key={tpl} value={e.content} onChange={(content) => set({ content })} /></div><div className="mt-1 flex justify-end"><button type="button" className="text-xs text-muted-foreground underline hover:text-amber-300" onClick={() => { if (!e.content || window.confirm(L("Replace the article with the template?", "Sostituire l'articolo con il modello?"))) { set({ content: template(e.type, li) }); setTpl((n) => n + 1); } }} data-testid="entity-template">{L("Use the template for this type", "Usa il modello per questo tipo")}</button></div></div>
       <div className="space-y-2">
         <div className="flex items-center justify-between"><span className="eyebrow">{L("Relationships", "Relazioni")}</span>
           <Button type="button" size="sm" variant="secondary" disabled={!others.length} onClick={() => set({ links: [...e.links, { target_id: others[0].id, label: "" }] })} data-testid="entity-add-link">+ {L("Link", "Collegamento")}</Button></div>

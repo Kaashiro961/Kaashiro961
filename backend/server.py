@@ -1332,6 +1332,7 @@ class SoloIn(BaseModel):
     mods: dict[str, int] = Field(default={}, max_length=40)
     scene: str = Field(default="", max_length=300)
     entity_id: str = Field(default="", max_length=24)
+    lang: Literal["it", "en"] = "it"
 
 
 def solo_out(s: dict, full: bool = False) -> dict:
@@ -1365,7 +1366,7 @@ async def create_solo(cid: str, body: SoloIn, user: User):
     if await db.solo.count_documents({"campaign_id": ctx["cid"], "owner_id": user["user_id"]}) >= 30:
         raise HTTPException(409, "Troppe partite salvate: eliminane una")
     doc = {"campaign_id": ctx["cid"], "owner_id": user["user_id"], "name": body.name.strip(), "role": body.role.strip(), "goal": body.goal.strip(), "sheet": body.sheet.strip(),
-           "mods": {str(k)[:40].lower(): max(-10, min(20, int(v))) for k, v in body.mods.items()}, "scene": body.scene.strip(),
+           "mods": {str(k)[:40].lower(): max(-10, min(20, int(v))) for k, v in body.mods.items()}, "scene": body.scene.strip(), "lang": body.lang,
            "codex": await solo_codex(ctx["camp"], ctx["cid"], body.entity_id), "summary": "", "summarized": 0, "messages": [], "created_at": now_iso()}
     res = await db.solo.insert_one(doc)
     return solo_out({**doc, "_id": res.inserted_id}, full=True)
@@ -1394,7 +1395,8 @@ class SoloTurn(BaseModel):
 
 def solo_system(s: dict) -> str:
     skills = ", ".join(f"{k} {v:+d}" for k, v in (s.get("mods") or {}).items())
-    return (f"{SOLO_PROMPT}\n\nPERSONAGGIO DEL GIOCATORE: {s['name']}" + (f", {s['role']}" if s.get("role") else "") + (f". {s['sheet']}" if s.get("sheet") else "") +
+    tongue = "\n\nLINGUA: scrivi SEMPRE in inglese (English), anche se queste istruzioni e il Codex sono in italiano; traduci i contenuti del Codex mentre narri. Il nome dell'abilità nel tag [ROLL: ...] resta identico a quello nell'elenco delle abilità del personaggio." if s.get("lang") == "en" else "\n\nLINGUA: scrivi in italiano, a meno che il giocatore scriva in un'altra lingua."
+    return (f"{SOLO_PROMPT}{tongue}\n\nPERSONAGGIO DEL GIOCATORE: {s['name']}" + (f", {s['role']}" if s.get("role") else "") + (f". {s['sheet']}" if s.get("sheet") else "") +
             (f". Obiettivo: {s['goal']}" if s.get("goal") else "") + (f"\nAbilità del personaggio: {skills}" if skills else "") + f"\n\n{s.get('codex', '')}" +
             (f"\n\nRIASSUNTO DEGLI EVENTI PRECEDENTI:\n{s['summary']}" if s.get("summary") else ""))
 
@@ -1481,14 +1483,14 @@ async def solo_summary(sid: str, user: User):
     msgs = [m for m in s.get("messages", []) if not m.get("hidden")]
     if len(msgs) < 2:
         raise HTTPException(409, "La partita è appena cominciata")
-    ask = ("Riassumi questa sessione di gioco in solitaria in 5-8 punti brevi (una riga ciascuno, che inizia con '• '): luoghi visitati, PNG incontrati, indizi scoperti, decisioni e questioni aperte. Solo i punti.\n" +
+    ask = (("Scrivi in inglese. " if s.get("lang") == "en" else "") + "Riassumi questa sessione di gioco in solitaria in 5-8 punti brevi (una riga ciascuno, che inizia con '• '): luoghi visitati, PNG incontrati, indizi scoperti, decisioni e questioni aperte. Solo i punti.\n" +
            (f"Eventi precedenti: {s['summary']}\n" if s.get("summary") else "") + "\n".join(f"{'Giocatore' if m['role'] == 'user' else 'Master'}: {m['content'][:700]}" for m in msgs[-40:]))
     try:
         text = str(await solo_chat(f"{sid}-log", "Sei un assistente che scrive il diario di una campagna di ruolo.").send_message(UserMessage(text=ask))).strip()[:4000]
     except Exception as exc:
         logger.error("solo summary failed: %s", exc)
         raise HTTPException(502, "Riassunto non riuscito")
-    name = f"Sessione in solitaria — {s['name']} ({datetime.now(timezone.utc).strftime('%d/%m/%Y')})"[:120]
+    name = f"{'Solo session' if s.get('lang') == 'en' else 'Sessione in solitaria'} — {s['name']} ({datetime.now(timezone.utc).strftime('%d/%m/%Y')})"[:120]
     await db.events.insert_one(Event(name=name, description=text, hidden=True, campaign_id=s["campaign_id"], owner_id=user["user_id"]).to_mongo())
     return {"ok": True, "text": text, "name": name}
 

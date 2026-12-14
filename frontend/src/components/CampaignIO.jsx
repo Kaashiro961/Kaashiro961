@@ -9,8 +9,8 @@ import { api, fileUrl } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 const download = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
-const TYPE = { npc: "PNG", location: "Luogo", settlement: "Insediamento", country: "Nazione", organization: "Organizzazione", deity: "Divinità", religion: "Religione", species: "Popolo", item: "Oggetto", note: "Nota" };
-const ERR = { pdf: "Il file non è un PDF valido.", notext: "Il PDF non contiene testo leggibile (è una scansione).", credits: "I crediti IA dell'app vanno ricaricati.", failed: "Lettura IA non riuscita: riprova." };
+const TYPE = { npc: ["NPC", "PNG"], location: ["Place", "Luogo"], settlement: ["Settlement", "Insediamento"], country: ["Country", "Nazione"], organization: ["Organization", "Organizzazione"], deity: ["Deity", "Divinità"], religion: ["Religion", "Religione"], species: ["People", "Popolo"], item: ["Item", "Oggetto"], note: ["Note", "Nota"] };
+const ERR = { pdf: ["The file is not a valid PDF.", "Il file non è un PDF valido."], notext: ["The PDF has no readable text (it is a scan).", "Il PDF non contiene testo leggibile (è una scansione)."], credits: ["The app's AI credits need a top-up.", "I crediti IA dell'app vanno ricaricati."], failed: ["The AI could not read it: try again.", "Lettura IA non riuscita: riprova."] };
 
 // One clear "Export": a PDF to read, or a full backup to import again.
 export function ExportButton({ cid, name }) {
@@ -65,14 +65,14 @@ export function StoryImport({ cid }) {
       {job?.status === "running" ? <span className="chip chip-on normal-case" data-testid="story-import-progress">{L("The AI is reading the PDF…", "L'IA sta leggendo il PDF…")} {job.total ? `${job.done}/${job.total}` : ""}</span>
         : job?.status === "review" && items.length ? <button className="chip chip-on normal-case" onClick={() => setOpen(true)} data-testid="story-import-review">{items.length} {L("elements found: choose what to keep", "elementi trovati: scegli cosa tenere")}</button>
           : <UploadButton big accept="application/pdf" onUploaded={start} testid="story-import-upload"><FileUp className="mr-1 inline h-3.5 w-3.5" />{L("Import from PDF (AI, 1 credit)", "Importa da PDF (IA, 1 credito)")}</UploadButton>}
-      {job?.error && job.status !== "running" && !items.length && <span className="text-xs text-red-300" data-testid="story-import-error">{ERR[job.error] || ERR.failed}</span>}
+      {job?.error && job.status !== "running" && !items.length && <span className="text-xs text-red-300" data-testid="story-import-error">{L(...(ERR[job.error] || ERR.failed))}</span>}
       <Modal open={open} onClose={() => setOpen(false)} title={L("What the AI found in your PDF", "Cosa ha trovato l'IA nel tuo PDF")} wide testid="story-import-dialog">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm"><span data-testid="story-keep-count">{sel.size}/{items.length} {L("selected", "selezionati")}</span>
           <span className="flex gap-2"><button className="chip normal-case" onClick={() => setKeep(new Set(items.map((_, i) => i)))}>{L("All", "Tutti")}</button><button className="chip normal-case" onClick={() => setKeep(new Set())}>{L("None", "Nessuno")}</button></span></div>
         <ul className="max-h-[55vh] space-y-1 overflow-y-auto pr-1">{items.map((it, i) => (
           <li key={i}><label className="flex cursor-pointer items-start gap-2 rounded-md border bg-background/50 p-2 text-sm"><input type="checkbox" className="mt-1 accent-amber-500" checked={sel.has(i)} onChange={() => toggle(i)} data-testid={`story-item-${i}`} />
             {it.kind === "map" && <img src={fileUrl(it.image)} alt="" className="h-16 w-24 shrink-0 rounded border object-cover" />}
-            <span className="min-w-0"><span className="chip mr-2">{it.kind === "map" ? L("Map / picture", "Mappa / immagine") : it.kind === "event" ? L("Event", "Evento") : TYPE[it.type] || "Nota"}</span><b>{it.name}</b>{it.kind === "event" && it.year ? <span className="ml-2 text-xs text-muted-foreground">{it.year} {it.era}</span> : null}
+            <span className="min-w-0"><span className="chip mr-2">{it.kind === "map" ? L("Map / picture", "Mappa / immagine") : it.kind === "event" ? L("Event", "Evento") : L(...(TYPE[it.type] || TYPE.note))}</span><b>{it.name}</b>{it.kind === "event" && it.year ? <span className="ml-2 text-xs text-muted-foreground">{it.year} {it.era}</span> : null}
               <span className="block break-words text-xs text-muted-foreground">{String(it.summary || it.description || it.content || "").slice(0, 240)}</span></span></label></li>))}</ul>
         <p className="mt-2 text-xs text-muted-foreground">{L("Entries and events are added hidden from the players. The large pictures of the PDF are offered as maps: keep only the real maps (they go in the Maps section, visible to players who can open it).", "Voci ed eventi vengono aggiunti nascosti ai giocatori. Le immagini grandi del PDF sono proposte come mappe: tieni solo le mappe vere (vanno nella sezione Mappe, visibile ai giocatori che possono aprirla).")}</p>
         <div className="mt-3 flex justify-end"><Button onClick={confirm} data-testid="story-keep-save">{L("Add the selected ones", "Aggiungi i selezionati")}</Button></div>

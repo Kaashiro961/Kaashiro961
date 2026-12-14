@@ -16,7 +16,7 @@ const ROLL = /\[ROLL:\s*([^|\]]{1,40})\|\s*(?:DC|CD)\s*(\d{1,2})\s*\]/i;
 const fmt = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
 function Setup({ cid, camp, onStart, onClose }) {
-  const { L, N } = useL();
+  const { L, N, lang } = useL();
   const { data: chars = [] } = useList(cid, "characters");
   const { data: entities = [] } = useList(cid, "entities");
   const skills = rulesOf(camp?.ruleset).skills;
@@ -32,7 +32,7 @@ function Setup({ cid, camp, onStart, onClose }) {
       body = { name: ch.name, role: [ch.species, d.cls ? N(d.cls.n) : ch.cls, `${L("level", "livello")} ${d.lvl}`].filter(Boolean).join(" · "), sheet: `PF ${d.hp}, CA ${d.ac}${ch.background ? `, background ${ch.background}` : ""}`, mods: Object.fromEntries(d.skills.map((s) => [N(s.n), s.bonus])) };
     } else body = { name: f.name.trim(), role: f.role, mods: Object.fromEntries(skills.map((s) => [N([s[1], s[2]]), f.key.includes(s[0]) ? 5 : 1])) };
     setBusy(true);
-    api.post(`/campaigns/${cid}/solo`, { ...body, goal: f.goal, scene: f.scene, entity_id: f.entity_id }).then(onStart, (e) => { setBusy(false); if (e.response?.status !== 402) toast.error(e.response?.data?.detail || L("Could not start", "Avvio non riuscito")); });
+    api.post(`/campaigns/${cid}/solo`, { ...body, lang, goal: f.goal, scene: f.scene, entity_id: f.entity_id }).then(onStart, (e) => { setBusy(false); if (e.response?.status !== 402) toast.error(e.response?.data?.detail || L("Could not start", "Avvio non riuscito")); });
   };
   return (
     <Modal open onClose={onClose} title={L("New solo game", "Nuova partita in solitaria")} testid="solo-setup">
