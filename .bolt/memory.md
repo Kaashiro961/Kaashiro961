@@ -24,6 +24,7 @@
   - **Portrait generator** (identikit): forensic pencil-sketch style via OpenAI images; supports image-edit mode so a user-drawn sketch's proportions are preserved.
 - Functions are called from the frontend (Solo.jsx solo turn streaming; Notebook.jsx identikit) with the Supabase session token; shared headers inlined into each function rather than a shared folder (deployer treats folders as functions). A leftover Clerk file in the chat screen was replaced with real Supabase auth; a dead auth folder deleted.
 - Requires `OPENAI_API_KEY` in the project secrets; until set, AI features return a "not configured" message. Production build passes.
+- Project layout: app lives in a `frontend/` subfolder; a root-level `package.json` wrapper was added whose start/build commands pass through to the frontend so Bolt's dev server (which runs from the project root) can find and launch it. Frontend dev script is `start` (not `dev`), which the wrapper accounts for. Last leftover Emergent config removed from the frontend build setup; dev server compiles cleanly on port 3000.
 
 ## Open questions & assumptions
 
