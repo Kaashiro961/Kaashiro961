@@ -2,33 +2,34 @@
 
 ## Product intent & audience
 
-- TTRPG campaign manager (migrated from an Emergent AI export): users create campaigns with characters, world entries (entities), maps, timeline events, sessions, personal homebrew, manuals, and a solo-play mode with an AI game master. Includes identikit character portraits, PDF auto-import of manuals, and file uploads.
-- Audience: tabletop players/game masters managing campaigns and solo sessions.
+- Gestionale di campagne TTRPG (migrato da un export Emergent AI): l'utente crea campagne con personaggi, voci del mondo (entità), mappe, eventi della timeline, sessioni, homebrew personale, manuali e una modalità gioco in solitario con un game master AI. Include ritratti personaggio via identikit, auto-import PDF di manuali e upload di file.
+- Pubblico: giocatori di giochi da tavolo / master che gestiscono campagne e sessioni in solitario.
 
 ## Brand personality & voice
 
-- (Not yet inferred; no explicit brand guidance given.)
+- (Non ancora inferito; nessuna indicazione di brand esplicita.)
 
 ## Visual design & UX direction
 
-- Frontend originally Create React App, now migrated to Vite. Existing screens retained as-is; no redesign performed yet.
-- Two dedicated auth screens (sign-in, sign-up) with email/password; auth state exposed via a Supabase-backed context in the app shell.
+- Frontend originariamente Create React App, migrato a Vite. Schermate esistenti mantenute così come sono; nessun redesign effettuato.
+- Due schermate di autenticazione dedicate (accesso, registrazione) con email/password; stato auth esposto tramite un contesto Supabase nell'app shell.
 
 ## Decisions, constraints & rationale
 
-- Emergent platform dependencies fully removed (Clerk auth, Emergent overlay/storage/LLM packages); old FastAPI + MongoDB backend replaced entirely with Bolt Database (Supabase). Old Python server/tests are obsolete and candidates for deletion.
-- Supabase schema: profiles, campaigns, members, characters, world entries, maps, timeline events, sessions, homebrew, manuals, solo sessions; row-level security with membership helper, owner/member access rules.
-- Frontend data layer is a Supabase-backed API mirroring old endpoint shapes; env reads `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`. No secrets in repo.
-- AI backend: two deployed Supabase Edge Functions, both using OpenAI directly (Gemini not needed):
-  - **Solo AI master**: receives character, goal, skill modifiers, World Codex, last 12 exchanges (gpt-4o-mini). Outputs `[ROLL: Skill | DC n]` lines for uncertain outcomes; the app converts these to roll buttons and feeds dice results back. Exchanges persisted to the solo session.
-  - **Portrait generator** (identikit): forensic pencil-sketch style via OpenAI images; supports image-edit mode so a user-drawn sketch's proportions are preserved.
-- Functions are called from the frontend (Solo.jsx solo turn streaming; Notebook.jsx identikit) with the Supabase session token; shared headers inlined into each function rather than a shared folder (deployer treats folders as functions). A leftover Clerk file in the chat screen was replaced with real Supabase auth; a dead auth folder deleted.
-- Requires `OPENAI_API_KEY` in the project secrets; until set, AI features return a "not configured" message. Production build passes.
-- Project layout: app lives in a `frontend/` subfolder; a root-level `package.json` wrapper was added whose start/build commands pass through to the frontend so Bolt's dev server (which runs from the project root) can find and launch it. Frontend dev script is `start` (not `dev`), which the wrapper accounts for. Last leftover Emergent config removed from the frontend build setup; dev server compiles cleanly on port 3000.
+- Dipendenze piattaforma Emergent rimosse del tutto (auth Clerk, overlay/storage/LLM Emergent); vecchio backend FastAPI + MongoDB sostituito interamente con Bolt Database (Supabase). Il vecchio server Python/tests è obsoleto, candidati per eliminazione.
+- Schema Supabase: profiles, campaigns, members, characters, world entries, maps, timeline events, sessions, homebrew, manuals, solo sessions; row-level security con helper di membership, regole di accesso owner/member.
+- Data layer frontend è un'API Supabase che rispecchia le forme dei vecchi endpoint; env legge `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`. Nessun segreto nel repo.
+- Backend AI: due Supabase Edge Functions deployate, entrambe usano OpenAI direttamente (Gemini non serve):
+  - **Solo AI master**: riceve personaggio, obiettivo, modificatori di abilità, World Codex, ultime 12 battute (gpt-4o-mini). Emette righe `[ROLL: Skill | DC n]` per esiti incerti; l'app le converte in pulsanti di tiro e riporta i risultati dei dadi. Le battute vengono persistite nella sessione solitaria.
+  - **Generatore di ritratti** (identikit): stile matita forense via OpenAI images; supporta modalità image-edit così che le proporzioni di uno schizzo disegnato dall'utente siano preservate.
+- Le funzioni sono chiamate dal frontend (Solo.jsx per il turno in solitaria in streaming; Notebook.jsx per l'identikit) con il token di sessione Supabase; header condivisi inlined in ogni funzione invece che in una cartella condivisa (il deployer tratta le cartelle come funzioni). Un file Clerk residuo nella chat screen è stato sostituito con auth Supabase reale; una cartella auth morta è stata eliminata.
+- Richiede `OPENAI_API_KEY` nei segreti del progetto; finché non è impostata, le funzioni AI restituiscono un messaggio "non configurato". La build di produzione passa.
+- Layout progetto: l'app vive in una sottocartella `frontend/`; un `package.json` wrapper a livello root passa through i comandi start/build al frontend così il dev server di Bolt (che gira dalla root) lo trova e lo lancia. Lo script dev del frontend si chiama `start` (non `dev`); il wrapper ne tiene conto. Il dev server compila pulito sulla porta 3000.
+- Stabilità preview: una sessione precedente aveva svuotato la cartella dei pacchetti installati, causando "no preview available" (errore "craco not found" nel terminale, residuo di sessione passata). Gli script di avvio ora sono auto-riparanti: se i pacchetti mancano, vengono reinstallati automaticamente prima di avviare l'app, così il problema non si ripresenta anche se l'ambiente viene ripristinato.
 
 ## Open questions & assumptions
 
-- "AI generator (Pro)" panel (suspect cards, scene handouts) and solo summary tool still call the discontinued old service and error out; need their own functions if restored.
-- File uploads and PDF manual import still unwired; a public Supabase Storage bucket exists awaiting connection.
-- Stripe payments endpoints disconnected; awaiting user decision on restoring them.
-- Awaiting confirmation before deleting the obsolete Python backend/tests.
+- Il pannello "AI generator (Pro)" (carte sospetti,场面 handouts — suspect cards, scene handouts) e lo strumento di riassunto in solitaria chiamano ancora il vecchio servizio discontinuato e danno errore; servono funzioni proprie se si vogliono ripristinare.
+- Upload di file e import PDF dei manuali ancora non collegati; esiste un bucket pubblico Supabase Storage in attesa di connessione.
+- Endpoint pagamenti Stripe disconnessi; in attesa di decisione dell'utente sul ripristino.
+- In attesa di conferma prima di eliminare il vecchio backend/test Python.

@@ -2,8 +2,8 @@
   "name": "grimvault",
   "private": true,
   "scripts": {
-    "dev": "npm --prefix frontend run start",
-    "build": "npm --prefix frontend run build",
-    "start": "npm --prefix frontend run start"
+    "dev": "test -d frontend/node_modules/react-scripts || npm --prefix frontend install --legacy-peer-deps; npm --prefix frontend run start",
+    "build": "test -d frontend/node_modules/react-scripts || npm --prefix frontend install --legacy-peer-deps; npm --prefix frontend run build",
+    "start": "test -d frontend/node_modules/react-scripts || npm --prefix frontend install --legacy-peer-deps; npm --prefix frontend run start"
   }
 }
