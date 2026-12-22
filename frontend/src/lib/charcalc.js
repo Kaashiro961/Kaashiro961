@@ -85,24 +85,28 @@ export function derive(ch) {
   hp += ch.extra?.hp_bonus || 0;
   const hpAuto = Math.max(hp, cls ? 1 : 0);
   hp = Number(ch.extra?.hp_manual) > 0 ? Math.floor(Number(ch.extra.hp_manual)) : hpAuto;
-  const worn = (ch.inventory || []).filter((i) => i.equipped).map((i) => ARMOR.find((a) => a.id === (i.as || i.name))).filter(Boolean);
+  const worn = (ch.inventory || []).filter((i) => i.equipped).map((i) => ARMOR.find((a) => a.id === i.name) || ARMOR.find((a) => a.id === i.as)).filter(Boolean);
   const body = worn.find((a) => a.category !== "Shield"), shield = worn.find((a) => a.category === "Shield");
   let ac = 10 + mods.dex;
   if (body) ac = body.ac + (body.cap < 0 ? mods.dex : Math.min(mods.dex, body.cap));
   else if (ch.cls === "barbarian") ac = 10 + mods.dex + mods.con;
   else if (ch.cls === "monk" && !shield) ac = 10 + mods.dex + mods.wis;
   if (shield) ac += 2;
-  const skillSet = new Set([...(ch.skills || []), ...(bg ? bg.skills : [])]);
-  const expert = new Set(ch.extra?.expertise || []);
-  const skills = R.skills.map(([k, en, it, ab]) => { const prof = skillSet.has(k), exp = prof && expert.has(k); return { k, n: [en, it], ab, prof, exp, bonus: mods[ab] + (prof ? pb : 0) + (exp ? pb : 0) }; });
-  const saves = ABILITIES.map(([k]) => ({ k, prof: !!cls?.saves.includes(k), bonus: mods[k] + (cls?.saves.includes(k) ? pb : 0) }));
-  const features = [];
-  if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; if (!k) return; for (let l = 1; l <= c.level; l++) (k.features?.[l] || []).filter((f) => typeof f === "string" && f).forEach((f) => features.push({ level: l, cls: c.id, key: f, text: k.hbText?.[f], name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` }));
-    const sub = k.hbSubs?.[c.main ? ch.subclass : c.subclass];
-    if (sub) Object.entries(sub.features || {}).forEach(([l, names]) => { if (Number(l) <= c.level) names.filter((f) => typeof f === "string" && f).forEach((f) => features.push({ level: Number(l), cls: c.id, key: f, text: sub.text?.[f], name: `${f} (${c.main ? ch.subclass : c.subclass})` })); }); });
+  const features = [], always = [];
+  if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; if (!k) return; for (let l = 1; l <= c.level; l++) (k.features?.[l] || []).filter((f) => typeof f === "string" && f).forEach((f) => features.push({ level: l, cls: c.id, key: f, text: k.hbText?.[f], fx: k.fx?.[f], name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` }));
+    const sn = c.main ? ch.subclass : c.subclass, sub = k.hbSubs?.[sn], label = sub?.n || [sn, sn];
+    if (sub) Object.entries(sub.features || {}).forEach(([l, names]) => { if (Number(l) <= c.level) names.filter((f) => typeof f === "string" && f).forEach((f) => features.push({ level: Number(l), cls: c.id, key: f, text: sub.text?.[f], fx: sub.fx?.[f], name: sub.names?.[f] ? [`${sub.names[f][0]} (${label[0]})`, `${sub.names[f][1]} (${label[1]})`] : `${f} (${sn})` })); });
+    if (sub?.spells) Object.entries(sub.spells).forEach(([l, list]) => { if (c.level >= Number(l)) always.push(...list); }); });
+  const fx = features.map((f) => f.fx).filter(Boolean);
+  const skillSet = new Set([...(ch.skills || []), ...(bg ? bg.skills : []), ...fx.flatMap((e) => [...(e.prof || []), ...(e.exp || [])])]);
+  const expert = new Set([...(ch.extra?.expertise || []), ...fx.flatMap((e) => e.exp || [])]);
+  const alt = (k) => fx.flatMap((e) => e.abil?.[k] || []);
+  const skills = R.skills.map(([k, en, it, ab]) => { const use = [ab, ...alt(k)].reduce((b, a) => (mods[a] > mods[b] ? a : b)), prof = skillSet.has(k), exp = prof && expert.has(k); return { k, n: [en, it], ab: use, prof, exp, bonus: mods[use] + (prof ? pb : 0) + (exp ? pb : 0) }; });
+  const saveProf = new Set([...(cls?.saves || []), ...fx.flatMap((e) => e.saves || [])]);
+  const saves = ABILITIES.map(([k]) => ({ k, prof: saveProf.has(k), bonus: mods[k] + (saveProf.has(k) ? pb : 0) }));
   const sl = spellLimits(ch), lvlOf = (id) => parts.find((p) => p.id === id)?.level || 0;
   return {
-    cls, sp, bg, lvl, pb, parts, scores, mods, hp, hpAuto, ac,
+    cls, sp, bg, lvl, pb, parts, scores, mods, hp, hpAuto, ac, always: [...new Set(always)],
     train: cls ? [{ id: ch.cls, text: cls.train }, ...parts.slice(1).map((c) => ({ id: c.id, text: MC_TRAIN[c.id]?.[0] || "" })).filter((x) => x.text)] : [], feats, skills, saves, features,
     init: mods.dex + (feats.includes("Alert") ? pb : 0),
     speed: (sp?.speed ?? 9) + (lvlOf("monk") && !body && !shield ? monkSpeed(lvlOf("monk")) : 0) + (lvlOf("barbarian") >= 5 && body?.category !== "Heavy" ? 3 : 0) + (lvlOf("ranger") >= 6 && body?.category !== "Heavy" ? 3 : 0),
@@ -118,7 +122,7 @@ export function attacksOf(ch, d) {
     const monkW = monk && (w.category === "Simple Melee" || (w.category === "Martial Melee" && /Light/.test(w.properties)));
     const am = (w.category || "").includes("Ranged") ? d.mods.dex : monkW || /Finesse/.test(w.properties) ? best : d.mods.str;
     const dice = w.damage.split(" ")[0], die = dice.match(/^1d(\d+)$/);
-    return { id: w.id, n: w.n, props: w.properties, hit: am + d.pb, dmg: `${monkW && die && Number(die[1]) < md ? `1d${md}` : dice}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "" };
+    return { id: w.id, n: w.n, props: w.properties, hit: am + d.pb, dmg: `${monkW && die && Number(die[1]) < md ? `1d${md}` : dice}${am ? fmt(am) : ""}`, type: w.damage.split(" ")[1] || "", types: w.alt ? [w.damage.split(" ")[1] || "", ...w.alt] : null };
   });
   if (monk) out.unshift({ id: "Unarmed Strike", n: ["Unarmed Strike", "Colpo Senz'Armi"], props: `Arti marziali d${md} · un colpo extra come azione bonus${monk >= 6 ? " · contundenti o forza" : ""}`, hit: best + d.pb, dmg: `1d${md}${best ? fmt(best) : ""}`, type: "contundenti" });
   if (ch.cls === "psion" && ORGANIC.length && ch.subclass === ORGANIC_SUB[0] && d.parts[0].level >= 3) {

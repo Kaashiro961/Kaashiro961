@@ -48,6 +48,7 @@ export default function CharacterSheet() {
   const comp = useCompendium(cid);
   const [leveling, setLeveling] = useState(false);
   const [resting, setResting] = useState(false);
+  const [dmgType, setDmgType] = useState({});
   const { camp, me, gm } = useCamp(cid);
   const byName = useMemo(() => Object.fromEntries([...comp.equipment, ...comp.magic].map((i) => [i.n[0], i])), [comp]);
   if (isError) return <p className="text-muted-foreground" data-testid="character-missing">{L("Character not found.", "Personaggio non trovato.")}</p>;
@@ -91,7 +92,7 @@ export default function CharacterSheet() {
                 { title: "Attacchi", rows: attacksOf(ch, d).map((a) => [a.n[1] || a.n[0], `${fmt(a.hit)} · ${a.dmg} ${a.type}`]) },
                 ...(d.spell ? [{ title: "Incantesimi", rows: [["CD / attacco", `${d.spell.dc} / ${fmt(d.spell.atk)}`], ...[...(ch.cantrips || []), ...(ch.spells || [])].map((id) => comp.spells.find((x) => x.id === id)).filter(Boolean).sort((a, b) => a.level - b.level).map((x) => [x.n[1] || x.n[0], x.level ? `livello ${x.level}` : "trucchetto"])] }] : []),
                 { title: "Inventario", rows: (ch.inventory || []).map((i) => [String(i.name || ""), i.qty > 1 ? `×${i.qty}` : ""]) },
-                { title: "Privilegi e talenti", text: [...(d.features || []), ...(d.feats || [])].map((x) => (typeof x === "string" ? x : x?.name || x?.n?.[1] || "")).filter(Boolean).join(" · ") },
+                { title: "Privilegi e talenti", text: [...(d.features || []), ...(d.feats || [])].map((x) => (typeof x === "string" ? x : x?.name || x?.n?.[1] || "")).map((x) => (Array.isArray(x) ? x[1] : x)).filter(Boolean).join(" · ") },
                 { title: "Aspetto", text: ch.appearance || "" }, { title: "Storia", text: ch.backstory || "" }, { title: "Note", text: ch.notes || "" },
               ].map((x) => ({ ...x, rows: (x.rows || []).slice(0, 80).map((r) => r.map((c) => String(c ?? "").slice(0, 300))), text: String(x.text || "").slice(0, 12000) })) };
             try { const a = document.createElement("a"); a.href = URL.createObjectURL(await pdfApi.postBlob(`/characters/${ch.id}/sheet.pdf`, body)); a.download = `${ch.name || "scheda"}.pdf`; a.click(); } catch (e) { toast.error(e.response?.status === 402 ? L("PDF export is part of the Adventurer and Pro plans.", "L'esportazione in PDF è dei piani Adventurer e Pro.") : L("Could not create the PDF", "Non riesco a creare il PDF")); }
@@ -148,7 +149,7 @@ export default function CharacterSheet() {
           </Box>
           <Box title={L("Traits and features to use", "Tratti e privilegi da usare")}><Traits ch={ch} d={d} save={canEdit ? save : null} /></Box>
           <Box title={L("Class features", "Privilegi di classe")}>
-            <ul className="space-y-1 text-sm" data-testid="sheet-features">{d.features.map((f, i) => { const desc = featureDesc(f.cls, f.key) || f.text, name = f.name === "Subclass" && ch.subclass ? ch.subclass : f.name; return (
+            <ul className="space-y-1 text-sm" data-testid="sheet-features">{d.features.map((f, i) => { const desc = featureDesc(f.cls, f.key) || (Array.isArray(f.text) ? N(f.text) : f.text), name = f.name === "Subclass" && ch.subclass ? ch.subclass : Array.isArray(f.name) ? N(f.name) : f.name; return (
               <li key={i} data-testid={`feature-${i}`}>{desc ? <details className="group"><summary className="flex cursor-pointer list-none justify-between gap-2 hover:text-amber-200"><span>{name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></summary><p className="mt-1 border-l border-amber-500/40 pl-2 text-xs leading-relaxed text-muted-foreground">{desc}</p></details>
                 : <div className="flex justify-between gap-2"><span>{name}</span><span className="font-mono text-xs text-muted-foreground">{f.level}</span></div>}</li>); })}</ul>
             <p className="mt-2 text-[11px] text-muted-foreground">{L("Click a feature to read what it does.", "Clicca un privilegio per leggere cosa fa.")}</p>
@@ -162,12 +163,13 @@ export default function CharacterSheet() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         {attacks.length > 0 && <div className="lg:col-span-2"><Box title={L("Attacks", "Attacchi")}>
-          <ul className="grid gap-2 sm:grid-cols-2" data-testid="attack-list">{attacks.map(({ id: wid, n: wn, props, hit, dmg, type }) => (
+          <ul className="grid gap-2 sm:grid-cols-2" data-testid="attack-list">{attacks.map(({ id: wid, n: wn, props, hit, dmg, type, types }) => { const ty = dmgType[wid] || type; return (
             <li key={wid} className="flex flex-wrap items-center gap-2 rounded-md border bg-background/50 px-3 py-2 text-sm" data-testid={`attack-${wid}`}>
               <div className="min-w-0 flex-1"><div>{N(wn)}</div><div className="text-xs text-muted-foreground">{props}</div></div>
               <button className="chip chip-on" onClick={() => roll(`${N(wn)} · ${L("attack", "attacco")}`, hit)} data-testid={`attack-hit-${wid}`}>{L("Hit", "Colpire")} {fmt(hit)}</button>
-              <button className="chip normal-case hover:text-amber-300" onClick={() => rollDmg(`${N(wn)} · ${L("damage", "danni")}`, dmg)} data-testid={`attack-dmg-${wid}`}>{dmg} {type}</button>
-            </li>))}</ul>
+              {types && <select className="sel h-7 w-28 text-xs" value={ty} onChange={(e) => setDmgType({ ...dmgType, [wid]: e.target.value })} title={L("Damage type", "Tipo di danno")} data-testid={`attack-type-${wid}`}>{types.map((x) => <option key={x} value={x}>{x}</option>)}</select>}
+              <button className="chip normal-case hover:text-amber-300" onClick={() => rollDmg(`${N(wn)} · ${L("damage", "danni")} (${ty})`, dmg)} data-testid={`attack-dmg-${wid}`}>{dmg} {ty}</button>
+            </li>); })}</ul>
         </Box></div>}
         <Box title={L("Inventory", "Inventario")} right={<Button size="sm" variant="secondary" onClick={() => setAdding(true)} data-testid="inventory-add"><Plus className="mr-1 h-4 w-4" />{L("Add", "Aggiungi")}</Button>}>
           <div className="mb-3 flex items-center gap-2 text-sm"><span className="eyebrow">{L("Gold", "Monete d'oro")}</span><Input type="number" className="h-8 w-28" defaultValue={ch.gold} onBlur={(e) => Number(e.target.value) !== ch.gold && save({ gold: Number(e.target.value) || 0 })} data-testid="gold-input" /></div>
@@ -188,6 +190,7 @@ export default function CharacterSheet() {
             </label>}
             <SpellSlots ch={ch} d={d} save={save} />
             <div className="flex flex-wrap gap-1.5">{[...ch.cantrips, ...ch.spells].map((s) => { const sp = lookup("spells", s); return <button key={s} className="chip normal-case hover:text-amber-300" onClick={() => setDetail(sp)} data-testid={`sheet-spell-${s}`}>{sp ? N(sp.n) : s}{inv && FORBIDDEN[sp?.school] && <span className="text-red-400" title={L("Forbidden school", "Scuola proibita")}>{FORBIDDEN[sp.school] === "world" ? "☠" : "⚠"}</span>}</button>; })}</div>
+            {d.always.length > 0 && <div className="mt-2" data-testid="sheet-always-spells"><div className="eyebrow mb-1 text-amber-400/90">{L("Always prepared (subclass)", "Sempre preparati (sottoclasse)")}</div><div className="flex flex-wrap gap-1.5">{d.always.map((s) => { const sp = lookup("spells", s); return <button key={s} className="chip chip-on normal-case" onClick={() => sp && setDetail(sp)} data-testid={`sheet-always-${s}`}>{sp ? N(sp.n) : s}</button>; })}</div></div>}
           </Box>}
           {inv && <Notebook ch={ch} cid={cid} gm={gm} save={canEdit ? save : null} />}
           <Box title={L("Notes & story", "Note e storia")}>

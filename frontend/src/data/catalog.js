@@ -171,7 +171,10 @@ Belt of Giant Strength|Cintura della Forza dei Giganti|Wondrous|Varies|yes|La tu
 Holy Avenger|Vendicatrice Sacra|Weapon|Legendary|yes|+3; +2d10 radiosi contro immondi e non morti, aura protettiva. Solo paladini.
 `).map(([en, it, category, rarity, att, desc]) => ({ id: en, n: [en, it], category, rarity, attunement: att === "yes", desc }));
 
-// en|it|category|cost|damage|properties|mastery
+// en|it|category|cost|damage|properties|mastery|other damage types (chosen when rolling)
+// Investigator's Handbook items keep their Italian ids (used in saved inventories); EN_NAME / IT_NAME give the shown names.
+const EN_NAME = { Derringer: "Derringer Pistol", "Revolver Apache": "Apache Revolver", "Revolver d'Ordinanza": "Service Revolver", "Sciabola Moderna": "Modern Saber", "Antico Bastone": "Ancient Staff", "Corazza di cuoio da frontiera": "Frontier Leather Armor", "Giubba da Esploratore": "Explorer's Coat", "Giacca rinforzata con rivetti": "Rivet-Reinforced Coat", "Maglia protettiva sotto l'uniforme": "Protective Mail Under-Uniform", Corazza: "Breastplate (Investigator)", "Armatura Militare": "Military Armor", "Kit da Investigatore Standard": "Standard Investigator's Kit", "Lente di Risonanza Arcana": "Arcane Resonance Lens" };
+const IT_NAME = { Derringer: "Pistola Derringer", "Corazza di cuoio da frontiera": "Corazza di Cuoio da Frontiera", "Giacca rinforzata con rivetti": "Giacca Rinforzata con Rivetti", "Maglia protettiva sotto l'uniforme": "Maglia Protettiva Sott'Uniforme" };
 export const WEAPONS = rows(`
 Club|Randello|Simple Melee|1 sp|1d4 contundenti|Light|Slow
 Dagger|Pugnale|Simple Melee|2 gp|1d4 perforanti|Finesse, Light, Thrown|Nick
@@ -210,21 +213,21 @@ Heavy Crossbow|Balestra Pesante|Martial Ranged|50 gp|1d10 perforanti|Ammunition,
 Longbow|Arco Lungo|Martial Ranged|50 gp|1d8 perforanti|Ammunition, Heavy, Two-Handed|Slow
 Musket|Moschetto|Martial Ranged|500 gp|1d12 perforanti|Ammunition, Loading, Two-Handed|Slow
 Pistol|Pistola|Martial Ranged|250 gp|1d10 perforanti|Ammunition, Loading|Vex
-Derringer|Derringer|Martial Ranged|—|1d6 perforanti|Firearm, Light, Loading, Range 9/27 m|Vex
-Revolver Apache|Revolver Apache|Martial Ranged|—|1d8 perforanti|Firearm, Light, Range 12/36 m|Nick
-Revolver d'Ordinanza|Revolver d'Ordinanza|Martial Ranged|—|1d10 perforanti|Firearm, Range 18/54 m|Vex
-Sciabola Moderna|Sciabola Moderna|Martial Melee|—|1d8 taglienti|Finesse|Sap
+Derringer|Derringer|Simple Ranged|15 gp|1d6 perforanti|Firearm, Ammunition, Light, Reload (2), Concealable, Range 6/18 m|Vex
+Revolver Apache|Revolver Apache|Simple Ranged|20 gp|1d4 perforanti|Firearm, Ammunition, Light, Reload (6), Concealable, Combination, Range 6/18 m|Nick|contundenti,taglienti
+Revolver d'Ordinanza|Revolver d'Ordinanza|Martial Ranged|35 gp|1d8 perforanti|Firearm, Ammunition, Reload (6), Loud, Range 12/36 m|Vex
+Sciabola Moderna|Sciabola Moderna|Martial Melee|15 gp|1d8 taglienti|Finesse|Sap
 Antico Bastone|Antico Bastone|Simple Melee|—|1d6 contundenti|Versatile (1d8)|Topple
-`).map(([en, it, category, cost, damage, properties, mastery]) => ({ id: en, n: [en, it], kind: "weapon", category, cost, damage, properties, mastery }));
+`).map(([en, it, category, cost, damage, properties, mastery, alt]) => ({ id: en, n: [EN_NAME[en] || en, IT_NAME[en] || it], kind: "weapon", category, cost, damage, properties, mastery, ...(alt ? { alt: alt.split(",") } : {}) }));
 
 // en|it|category|cost|base AC|dex cap (-1 none)|notes
 export const ARMOR = rows(`
 Padded Armor|Armatura Imbottita|Light Armor|5 gp|11|-1|Svantaggio a Furtività
 Leather Armor|Armatura di Cuoio|Light Armor|10 gp|11|-1|
-Corazza di cuoio da frontiera|Corazza di cuoio da frontiera|Light Armor|—|11|-1|Manuale dell'Investigatore
-Giubba da Esploratore|Giubba da Esploratore|Light Armor|—|11|-1|Manuale dell'Investigatore
-Giacca rinforzata con rivetti|Giacca rinforzata con rivetti|Light Armor|—|12|-1|Manuale dell'Investigatore
-Maglia protettiva sotto l'uniforme|Maglia protettiva sotto l'uniforme|Medium Armor|—|13|2|Manuale dell'Investigatore
+Corazza di cuoio da frontiera|Corazza di cuoio da frontiera|Light Armor|15 gp|12|-1|Manuale dell'Investigatore
+Giubba da Esploratore|Giubba da Esploratore|Light Armor|10 gp|11|-1|Manuale dell'Investigatore
+Giacca rinforzata con rivetti|Giacca rinforzata con rivetti|Light Armor|20 gp|12|-1|Manuale dell'Investigatore
+Maglia protettiva sotto l'uniforme|Maglia protettiva sotto l'uniforme|Medium Armor|40 gp|13|2|Manuale dell'Investigatore
 Corazza|Corazza|Medium Armor|—|14|2|Manuale dell'Investigatore
 Armatura Militare|Armatura Militare|Heavy Armor|—|16|0|Manuale dell'Investigatore
 Studded Leather Armor|Armatura di Cuoio Borchiato|Light Armor|45 gp|12|-1|
@@ -238,11 +241,13 @@ Chain Mail|Cotta di Maglia|Heavy Armor|75 gp|16|0|For 13; svantaggio a Furtivit�
 Splint Armor|Corazza a Strisce|Heavy Armor|200 gp|17|0|For 15; svantaggio a Furtività
 Plate Armor|Armatura a Piastre|Heavy Armor|1500 gp|18|0|For 15; svantaggio a Furtività
 Shield|Scudo|Shield|10 gp|2|-1|+2 alla CA
-`).map(([en, it, category, cost, ac, cap, notes]) => ({ id: en, n: [en, it], kind: "armor", category, cost, ac: Number(ac), cap: Number(cap), notes }));
+`).map(([en, it, category, cost, ac, cap, notes]) => ({ id: en, n: [EN_NAME[en] || en, IT_NAME[en] || it], kind: "armor", category, cost, ac: Number(ac), cap: Number(cap), notes }));
 
 // en|it|category|cost|desc
 const GEAR = rows(`
 Arrows|Frecce|Ammunition|1 gp (20)|Munizioni per archi.
+Kit da Investigatore Standard|Kit da Investigatore Standard|Investigator Kit|10 gp|Taccuino in pelle, lente d'ingrandimento, fiale per campioni e gessetti. Vantaggio a Criminologia e Indagare sulle tracce fisiche.
+Lente di Risonanza Arcana|Lente di Risonanza Arcana|Investigator Kit|25 gp|Rileva le Tracce di Risonanza attive da 24 ore.
 Taccuino|Taccuino|Investigator Kit|—|Per annotare indizi, testimonianze e schizzi della scena.
 Lente d'ingrandimento|Lente d'ingrandimento|Investigator Kit|—|Per esaminare tracce e piccoli dettagli.
 Fiale per campioni|Fiale per campioni|Investigator Kit|—|Per raccogliere e conservare prove e sostanze.
@@ -293,7 +298,7 @@ Priest's Pack|Dotazione da Sacerdote|Pack|33 gp|Zaino, coperta, acqua santa, lam
 Scholar's Pack|Dotazione da Studioso|Pack|40 gp|Zaino, libro, inchiostro e penna, lampada, 10 fiasche d'olio, 10 pergamene, acciarino.
 Burglar's Pack|Dotazione da Scassinatore|Pack|16 gp|Zaino, sfere metalliche, campanella, 10 candele, piede di porco, lanterna, 7 fiasche d'olio, 5 razioni, corda, acciarino, otre.
 Entertainer's Pack|Dotazione da Intrattenitore|Pack|40 gp|Zaino, giaciglio, campanella, lanterna, 3 costumi, specchio, 8 fiasche d'olio, 9 razioni, acciarino, otre.
-`).map(([en, it, category, cost, desc]) => ({ id: en, n: [en, it], kind: "gear", category, cost, desc }));
+`).map(([en, it, category, cost, desc]) => ({ id: en, n: [EN_NAME[en] || en, it], kind: "gear", category, cost, desc }));
 export const EQUIPMENT = [...WEAPONS, ...ARMOR, ...GEAR];
 
 // en|it|category|desc

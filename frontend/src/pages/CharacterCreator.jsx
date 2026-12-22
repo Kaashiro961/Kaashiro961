@@ -52,7 +52,7 @@ function Preview({ ch }) {
         <p><b className="text-slate-300">{L("Skills", "Abilità")}:</b> {d.skills.filter((s) => s.prof).map((s) => N(s.n)).join(", ") || "—"}</p>
         <p><b className="text-slate-300">{L("Feats", "Talenti")}:</b> {d.feats.join(", ") || "—"}</p>
         {d.spell && <p><b className="text-slate-300">{L("Spells", "Incantesimi")}:</b> {ch.cantrips.length}/{d.spell.cantrips} {L("cantrips", "trucchetti")}, {ch.spells.length}/{d.spell.prepared} {L("prepared", "preparati")} · CD {d.spell.dc}</p>}
-        <p><b className="text-slate-300">{L("Features", "Privilegi")}:</b> {d.features.map((f) => f.name).join(", ") || "—"}</p>
+        <p><b className="text-slate-300">{L("Features", "Privilegi")}:</b> {d.features.map((f) => (Array.isArray(f.name) ? N(f.name) : f.name)).join(", ") || "—"}</p>
       </div>
     </aside>
   );
@@ -148,7 +148,7 @@ export default function CharacterCreator() {
         <div className="eyebrow mb-2">{L("Species", "Specie")}</div>
         <div className="mb-3 flex flex-wrap gap-1.5">{R.groups.filter((g) => !coreOff || R.species.some((s) => s.group === g && s.homebrew)).map((g) => <button type="button" key={g} onClick={() => setGroup(g)} data-testid={`species-group-${g}`} className={`chip ${group === g ? "chip-on" : ""}`}>{g}</button>)}</div>
         <div className="grid gap-2 sm:grid-cols-3">{R.species.filter((s) => s.group === group && (!coreOff || s.homebrew)).map((s) => <Pick key={s.id} on={ch.species === s.id} onClick={() => set({ species: s.id, lineage: "" })} data-testid={`species-${s.id}`}>{N(s.n)}{badge(s)}</Pick>)}</div>
-        {sp && <p className="mt-3 text-sm text-muted-foreground" data-testid="species-desc">{sp.note && <span className="mb-1 block text-slate-200">{sp.note}</span>}{sp.desc}</p>}
+        {sp && <p className="mt-3 text-sm text-muted-foreground" data-testid="species-desc">{sp.note && <span className="mb-1 block text-slate-200">{Array.isArray(sp.note) ? N(sp.note) : sp.note}</span>}{sp.desc}</p>}
         {sp?.lin.length > 0 && <Field label={L("Lineage / ancestry", "Lignaggio / ascendenza")} className="mt-3 max-w-xs"><select className="sel" value={ch.lineage} onChange={(e) => set({ lineage: e.target.value })} data-testid="char-lineage-select"><option value="">—</option>{sp.lin.map((l) => <option key={l}>{l}</option>)}</select></Field>}
       </div>
       {inv && <div className="grid gap-4 sm:grid-cols-2">
@@ -163,8 +163,8 @@ export default function CharacterCreator() {
         </Pick>))}</div>
       {cls && <>
         {Object.keys(cls.features || {}).length > 0 && <details className="rounded-md border p-3 text-sm" data-testid="class-features"><summary className="cursor-pointer text-amber-200">{L("Class features, level by level", "Privilegi di classe, livello per livello")}</summary>
-          <ul className="mt-2 space-y-1">{Object.entries(cls.features).map(([l, names]) => <li key={l}><b className="font-mono text-xs text-amber-400">{l}°</b> {names.map((f) => { const t = featureDesc(cls.id, f) || cls.hbText?.[f]; return <span key={f} className="mr-2" title={t || ""}>{f}{t ? <span className="block pl-5 text-xs text-muted-foreground">{t}</span> : ""}</span>; })}</li>)}</ul></details>}
-        {cls.roleDesc && <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-100" data-testid="class-role"><b>{N(cls.role)}.</b> {cls.roleDesc}</p>}
+          <ul className="mt-2 space-y-1">{Object.entries(cls.features).map(([l, names]) => <li key={l}><b className="font-mono text-xs text-amber-400">{l}°</b> {names.map((f) => { const t = featureDesc(cls.id, f) || (Array.isArray(cls.hbText?.[f]) ? N(cls.hbText[f]) : cls.hbText?.[f]); return <span key={f} className="mr-2" title={t || ""}>{f}{t ? <span className="block pl-5 text-xs text-muted-foreground">{t}</span> : ""}</span>; })}</li>)}</ul></details>}
+        {cls.roleDesc && <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-100" data-testid="class-role"><b>{N(cls.role)}.</b> {Array.isArray(cls.roleDesc) ? N(cls.roleDesc) : cls.roleDesc}</p>}
         <div className="space-y-0.5 text-sm text-muted-foreground" data-testid="class-training">{d.train.map((t, i) => <p key={t.id}>{i > 0 && <b className="text-amber-200">+ {N(R.CLASS[t.id].n)}: </b>}{t.text}</p>)}{mcs.n > 0 && <p className="text-xs text-amber-200/80">{L(`Multiclass: +${mcs.n} skill of your choice (below).`, `Multiclasse: +${mcs.n} abilità a scelta (qui sotto).`)}</p>}</div>
         <div className="space-y-2 rounded-md border border-dashed p-3" data-testid="multiclass-box">
           <div className="flex items-center justify-between"><span className="eyebrow">{L("Multiclass", "Multiclasse")} · {N(cls.n)} {d.parts[0].level}{d.parts.slice(1).map((c) => ` / ${N((R.CLASS[c.id] || CLASS_ALL[c.id] || { n: [c.id, c.id] }).n)} ${c.level}`).join("")}</span>
@@ -173,13 +173,13 @@ export default function CharacterCreator() {
             <div key={i} className="grid grid-cols-[1fr_5rem_1fr_auto] items-center gap-2" data-testid={`multiclass-row-${i}`}>
               <select className="sel h-9" value={m.cls} onChange={(e) => upd({ cls: e.target.value, subclass: "" })} data-testid={`multiclass-cls-${i}`}>{R.classes.filter((c) => c.id !== ch.cls).map((c) => <option key={c.id} value={c.id}>{N(c.n)}</option>)}</select>
               <Input type="number" className="h-9" value={m.level} onChange={(e) => upd({ level: e.target.value === "" ? "" : Math.max(0, Math.floor(Number(e.target.value) || 0)) })} data-testid={`multiclass-level-${i}`} />
-              <select className="sel h-9" value={m.subclass || ""} onChange={(e) => upd({ subclass: e.target.value })} data-testid={`multiclass-sub-${i}`}><option value="">{L("Subclass —", "Sottoclasse —")}</option>{(R.CLASS[m.cls]?.subs || []).map((x) => <option key={x}>{x}</option>)}</select>
+              <select className="sel h-9" value={m.subclass || ""} onChange={(e) => upd({ subclass: e.target.value })} data-testid={`multiclass-sub-${i}`}><option value="">{L("Subclass —", "Sottoclasse —")}</option>{(R.CLASS[m.cls]?.subs || []).map((x) => <option key={x} value={x}>{R.CLASS[m.cls].hbSubs?.[x]?.n ? N(R.CLASS[m.cls].hbSubs[x].n) : x}</option>)}</select>
               <button type="button" className="text-muted-foreground hover:text-red-400" onClick={() => setExtra({ multiclass: mc.filter((_, j) => j !== i) })} data-testid={`multiclass-remove-${i}`} aria-label="remove">✕</button>
             </div>); })}
           <MulticlassWarn ids={d.parts.map((p) => p.id)} scores={d.scores} />
           <p className="text-xs text-muted-foreground">{L("The level at the top is the total. Levels given here are taken from the main class (which keeps at least 1). Skills and saving throws come from the main class only.", "Il livello in alto è quello totale. I livelli messi qui vengono tolti alla classe principale (che ne tiene almeno 1). Abilità e tiri salvezza vengono solo dalla classe principale.")}</p>
         </div>
-        {ch.level >= 3 && <Field label={L("Subclass", "Sottoclasse")} className="max-w-sm"><select className="sel" value={ch.subclass} onChange={(e) => set({ subclass: e.target.value })} data-testid="char-subclass-select"><option value="">—</option>{cls.subs.map((s) => <option key={s}>{s}</option>)}</select></Field>}
+        {ch.level >= 3 && <Field label={L("Subclass", "Sottoclasse")} className="max-w-sm"><select className="sel" value={ch.subclass} onChange={(e) => set({ subclass: e.target.value })} data-testid="char-subclass-select"><option value="">—</option>{cls.subs.map((s) => <option key={s} value={s}>{cls.hbSubs?.[s]?.n ? N(cls.hbSubs[s].n) : s}</option>)}</select></Field>}
         <div>
           <div className="eyebrow mb-2">{L("Skill proficiencies", "Competenze nelle abilità")} · <span data-testid="skills-count">{ch.skills.length}/{nSkills}</span></div>
           <div className="flex flex-wrap gap-2">{skillList.map((k) => <Pick key={k} on={ch.skills.includes(k)} disabled={bg?.skills.includes(k)} onClick={() => toggle("skills", k, nSkills)} title={SKILL[k][2]} data-testid={`skill-${k}`}>{N(SKILL[k])}</Pick>)}</div>
@@ -225,7 +225,7 @@ export default function CharacterCreator() {
     <div className="space-y-5" key="3">
       <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{R.backgrounds.map((b) => <Pick key={b.id} on={ch.background === b.id} onClick={() => set({ background: b.id, bg_bonus: { [b.abil[0]]: 2, [b.abil[1]]: 1 }, skills: ch.skills.filter((s) => !b.skills.includes(s)), extra: { ...ch.extra, bg_feat: "" } })} data-testid={`background-${b.id}`}>{N(b.n)}</Pick>)}</div>
       {bg && <div className="space-y-4 rounded-md border bg-background/50 p-4">
-        {bg.note && <p className="text-sm text-slate-200" data-testid="background-note">{bg.note}</p>}
+        {bg.note && <p className="text-sm text-slate-200" data-testid="background-note">{Array.isArray(bg.note) ? N(bg.note) : bg.note}</p>}
         <p className="text-sm text-muted-foreground"><b className="text-slate-200">{L("Skills", "Abilità")}:</b> {bg.skills.map((s) => N(SKILL[s])).join(", ")} · <b className="text-slate-200">{L("Tool", "Strumento")}:</b> {bg.tool}</p>
         <Field label={L("Origin feat (the background suggests one, pick any)", "Talento d'origine (il background ne propone uno, puoi cambiarlo)")} className="max-w-md">
           <select className="sel" value={bgFeat} onChange={(e) => setExtra({ bg_feat: e.target.value === bg.feat ? "" : e.target.value })} data-testid="background-feat">{FEATS.filter((f) => f.category === "Origin" || f.id === bg.feat).map((f) => <option key={f.id} value={f.id}>{N(f.n)}{f.id === bg.feat ? ` (${L("suggested", "proposto")})` : ""}</option>)}</select>

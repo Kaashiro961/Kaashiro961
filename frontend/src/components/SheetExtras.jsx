@@ -41,9 +41,10 @@ const CHOICE = { ASI: "General", "Epic Boon": "Epic Boon", "Fighting Style": "Fi
 export function LevelUp({ ch, open, onClose, onApply, spells = [] }) {
   const { L, N } = useL();
   const [target, setTarget] = useState(ch.cls);
-  const d = derive(ch), cls = CLASS[target] || d.cls, lvl = ch.level + 1, main = target === ch.cls;
+  const d = derive(ch), cls = target === ch.cls ? d.cls : CLASS[target] || d.cls, lvl = ch.level + 1, main = target === ch.cls;
   const clsLvl = (d.parts.find((c) => c.id === target)?.level || 0) + 1;
-  const gained = cls?.features[clsLvl] || [];
+  const sub = cls?.hbSubs?.[main ? ch.subclass : d.parts.find((c) => c.id === target)?.subclass];
+  const gained = [...(cls?.features[clsLvl] || []), ...(sub?.features?.[clsLvl] || []).map((f) => (sub.names?.[f] ? N(sub.names[f]) : f))];
   const choice = gained.find((f) => CHOICE[f]);
   const options = FEATS.filter((f) => f.category === CHOICE[choice]);
   const avg = cls ? cls.hd / 2 + 1 : 0;
@@ -91,7 +92,7 @@ export function LevelUp({ ch, open, onClose, onApply, spells = [] }) {
           </div></section>
         <section><div className="eyebrow mb-2">{L("New features", "Nuovi privilegi")}</div>
           <ul className="space-y-1 text-sm" data-testid="levelup-features">{gained.map((f) => <li key={f} className="rounded-lg border bg-background/50 px-3 py-1.5">{f}</li>)}{!gained.length && <li className="text-muted-foreground">{L("No new class features at this level.", "Nessun nuovo privilegio a questo livello.")}</li>}</ul></section>
-        {needSub && <Field label={L("Choose your subclass", "Scegli la sottoclasse")}><select className="sel" value={subclass} onChange={(e) => setSubclass(e.target.value)} data-testid="levelup-subclass"><option value="">—</option>{cls.subs.map((s) => <option key={s}>{s}</option>)}</select></Field>}
+        {needSub && <Field label={L("Choose your subclass", "Scegli la sottoclasse")}><select className="sel" value={subclass} onChange={(e) => setSubclass(e.target.value)} data-testid="levelup-subclass"><option value="">—</option>{cls.subs.map((s) => <option key={s} value={s}>{cls.hbSubs?.[s]?.n ? N(cls.hbSubs[s].n) : s}</option>)}</select></Field>}
         {choice && <section className="space-y-2">
           <Field label={L("Feat", "Talento")}><select className="sel" value={featId} onChange={(e) => setFeat(e.target.value)} data-testid="levelup-feat">{options.map((f) => <option key={f.id} value={f.id}>{N(f.n)}</option>)}</select></Field>
           <p className="text-xs text-muted-foreground">{options.find((f) => f.id === featId)?.desc}</p>

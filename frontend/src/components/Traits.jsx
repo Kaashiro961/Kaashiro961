@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { featureDesc, resourcesOf } from "@/data/features";
 import { CLASS_TRAITS, SPECIES_TRAITS } from "@/data/traitMeta";
+import { INV_TRAITS } from "@/data/invClasses";
 import { rulesOf } from "@/data/investigator";
 import { roll3d } from "@/lib/dice3d";
 import { useL } from "@/lib/i18n";
@@ -36,12 +37,12 @@ export function traitsOf(ch, d, N = (n) => n[1] || n[0]) {
   const res = Object.fromEntries(resourcesOf(d).map((r) => [r.k, r])), used = ch.extra?.res || {};
   const x = (cls) => ({ lvl: d.lvl, cl: d.parts.find((p) => p.id === cls)?.level || d.lvl, pb: d.pb, mods: d.mods });
   const packed = Array.isArray(sp?.traits) ? sp.traits : null;
-  const metaOf = (t) => { const [kind, a, ...rest] = String(t.key || "").split(":"); return kind === "sp" && packed ? [packed.find((s) => s.t === rest.join(":")), x()] : kind === "cl" ? [CLASS_TRAITS[`${a}:${rest.join(":")}`] || CLASS_TRAITS[`${a}:${clean(rest.join(":"))}`], x(a)] : kind === "sp" ? [SPECIES_TRAITS[a]?.find((s) => s.t === rest.join(":")), x()] : [null, x()]; };
+  const metaOf = (t) => { const [kind, a, ...rest] = String(t.key || "").split(":"); return kind === "sp" && packed ? [packed.find((s) => s.t === rest.join(":")), x()] : kind === "cl" ? [CLASS_TRAITS[`${a}:${rest.join(":")}`] || INV_TRAITS[`${a}:${rest.join(":")}`] || CLASS_TRAITS[`${a}:${clean(rest.join(":"))}`], x(a)] : kind === "sp" ? [SPECIES_TRAITS[a]?.find((s) => s.t === rest.join(":")), x()] : [null, x()]; };
   const tag = sp ? N(sp.n) : "", known = packed || SPECIES_TRAITS[ch.species];
   const gen = [
     ...(known ? known.filter((s) => !s.min || d.lvl >= s.min).map((s) => ({ id: `sp:${ch.species}:${s.t}`, key: `sp:${ch.species}:${s.t}`, source: "species", tag, title: s.t, desc: s.desc, action: "passive", max: 0, used: 0, reset: "none" }))
       : speciesTraits(sp).map((t) => make(`sp:${ch.species}:${t.title}`, "species", tag, t.title, t.desc))),
-    ...d.features.filter((f) => f.key && !SKIP.includes(f.key) && !(clean(f.key) !== f.key && CLASS_TRAITS[`${f.cls}:${clean(f.key)}`]?.res)).map((f) => make(`cl:${f.cls}:${f.key}`, "class", `${N((R.CLASS[f.cls] || { n: [f.cls, f.cls] }).n)} ${f.level}`, String(f.name || f.key), String(featureDesc(f.cls, f.key) || f.text || ""))),
+    ...d.features.filter((f) => f.key && !SKIP.includes(f.key) && !(clean(f.key) !== f.key && CLASS_TRAITS[`${f.cls}:${clean(f.key)}`]?.res)).map((f) => make(`cl:${f.cls}:${f.key}`, "class", `${N((R.CLASS[f.cls] || { n: [f.cls, f.cls] }).n)} ${f.level}`, Array.isArray(f.name) ? N(f.name) : String(f.name || f.key), String(featureDesc(f.cls, f.key) || (Array.isArray(f.text) ? N(f.text) : f.text) || ""))),
   ].filter((t, i, a) => a.findIndex((o) => o.key === t.key) === i);
   const live = new Set(gen.map((t) => t.key)), stored = (Array.isArray(ch.extra?.traits) ? ch.extra.traits : []).filter((t) => t && typeof t === "object" && t.id).map((t) => ({ ...t, key: t.key || t.id, title: String(t.title || "—"), desc: String(t.desc || ""), max: Number(t.max) || 0, used: Number(t.used) || 0 })).filter((t) => t.source === "custom" || t.manual || live.has(t.key)), have = new Set(stored.map((t) => t.key));
   return [...stored, ...gen.filter((t) => !have.has(t.key) && !gone.has(t.key))].map((t) => precise(t, ...metaOf(t), res, used, ch.extra?.trait_opt || {}, String(ch.lineage || "").toLowerCase()));

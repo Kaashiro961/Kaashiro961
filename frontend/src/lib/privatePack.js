@@ -14,7 +14,7 @@ export function applyPack(pack) {
   undo.reverse().forEach((f) => f()); undo = []; current = pack; version += 1;
   if (!pack) return;
   push(SPELLS, pack.spells); push(MONSTERS, pack.monsters); push(MAGIC_ITEMS, pack.magic); push(FEATS, pack.feats);
-  push(SPECIES, pack.species, SPECIE); push(SPECIES_GROUPS, pack.groups); push(BACKGROUNDS, pack.backgrounds, BACKGROUND);
+  push(SPECIES, pack.species, SPECIE); push(SPECIES_GROUPS, pack.groups); push(BACKGROUNDS, pack.backgrounds.filter((b) => !BACKGROUND[b.id]), BACKGROUND);
   Object.entries(pack.subs).forEach(([id, subs]) => CLASS[id] && push(CLASS[id].subs, subs));
   const p = pack.psion;
   push(CLASSES, [p.cls], CLASS); push(PSI_DICE, p.dice); push(DISC_LEVELS, p.discLevels); push(DISCIPLINES, p.disciplines); push(PSI_BASE, p.base); push(PSION_NEW_SPELLS, p.newSpells); push(ORGANIC, p.organic); push(ORGANIC_SUB, [p.organicSub]);
