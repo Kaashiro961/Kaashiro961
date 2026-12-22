@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fileUrl, uid } from "@/lib/api";
-import { castGeometry, tokenVision, visionCells } from "@/lib/cast";
+import { castGeometry, isAlly, litCells, tokenLight, tokenVision, visionCells } from "@/lib/cast";
 import { Weather } from "@/components/vtt/Weather";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -14,7 +14,7 @@ function AreaShape({ a, g, ghost }) {
   return <rect x={0} y={-g / 2} width={L} height={g} {...common} />;
 }
 
-export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active, aim, onAimToken }) {
+export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active, aim, onAimToken, onDropToken }) {
   const svg = useRef(null);
   const [view, setView] = useState({ x: 24, y: 24, k: 1 });
   const [drag, setDrag] = useState(null);
@@ -23,6 +23,9 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
   const seeing = s.fog_enabled && s.vision && s.vision !== "off";
   const fog = useMemo(() => { if (!s.fog_enabled) return []; if (!seeing) return s.fog; const lit = visionCells(s); return s.fog.filter((c) => !lit.has(c)); }, [s, seeing]);
   const fogSet = new Set(fog);
+  const unlit = useMemo(() => { if (!s.fog_enabled || !s.dark?.length) return []; const lit = litCells(s); return s.dark.filter((c) => !lit.has(c) && !fogSet.has(c)); }, [s, fog]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unlitSet = new Set(unlit);
+  const layer = opts.fogLayer === "dark" ? "dark" : "fog";
   const pt = (e) => { const r = svg.current.getBoundingClientRect(); return [(e.clientX - r.left - view.x) / view.k, (e.clientY - r.top - view.y) / view.k]; };
   const cellOf = (x, y) => `${Math.floor(x / g)},${Math.floor(y / g)}`;
   const ping = (e) => { const [x, y] = pt(e); onPing?.(Math.round(x), Math.round(y)); };
@@ -30,7 +33,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
     const b = Math.floor((opts.brush || 1) / 2), cx = Math.floor(x / g), cy = Math.floor(y / g), cells = [];
     for (let j = cy - b; j <= cy + b; j++) for (let i = cx - b; i <= cx + b; i++) if (i >= 0 && j >= 0 && i < s.map.cols && j < s.map.rows) cells.push(`${i},${j}`);
     if (!cells.length) return;
-    update((p) => { const have = new Set(p.fog); if (cells.every((c) => have.has(c) === hide)) return {}; cells.forEach((c) => (hide ? have.add(c) : have.delete(c))); return { fog: [...have] }; });
+    update((p) => { const have = new Set(p[layer] || []); if (cells.every((c) => have.has(c) === hide)) return {}; cells.forEach((c) => (hide ? have.add(c) : have.delete(c))); return { [layer]: [...have] }; });
   };
 
   const down = (e) => {
@@ -41,7 +44,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
     if (e.button === 2 || tool === "pan" || tool === "select" || tool === "erase") { if (tool === "select") setSelected(null); return setDrag({ kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y }); }
     if (tool === "measure") return setDrag({ kind: "measure", x1: x, y1: y, x2: x, y2: y });
     if (tool === "draw") return setDrag({ kind: "draw", pts: [[x, y]] });
-    if (tool === "fog") { const hide = opts.fogMode ? opts.fogMode === "cover" : !new Set(s.fog).has(cellOf(x, y)); paintFog(x, y, hide); return setDrag({ kind: "fog", hide }); }
+    if (tool === "fog") { const hide = opts.fogMode ? opts.fogMode === "cover" : !new Set(s[layer] || []).has(cellOf(x, y)); paintFog(x, y, hide); return setDrag({ kind: "fog", hide }); }
     if (tool === "area") {
       const a = { id: uid(), shape: opts.shape, size: opts.size, color: opts.color, label: opts.label || "", rot: 0, x: Math.round(x / g) * g, y: Math.round(y / g) * g };
       update((p) => ({ areas: [...p.areas, a] })); setSelected({ kind: "area", id: a.id }); onPlaced?.();
@@ -96,12 +99,16 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
   const castColor = geo?.out ? "#ef4444" : opts.color;
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#070a10]" data-testid="vtt-canvas-wrap">
+    <div className="relative h-full w-full overflow-hidden bg-[#070a10]" data-testid="vtt-canvas-wrap"
+      onDragOver={(e) => { if (onDropToken && e.dataTransfer.types.includes("application/x-grimvault-token")) e.preventDefault(); }}
+      onDrop={(e) => { const raw = e.dataTransfer.getData("application/x-grimvault-token"); if (!raw || !onDropToken) return; e.preventDefault(); const [x, y] = pt(e); onDropToken(JSON.parse(raw), clamp(Math.floor(x / g) * g, 0, W - g), clamp(Math.floor(y / g) * g, 0, H - g)); }}>
       <svg ref={svg} className="h-full w-full touch-none select-none" style={{ cursor }} data-testid="vtt-canvas"
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel} onDoubleClick={(e) => !cast && ping(e)}
         onMouseDown={(e) => e.button === 1 && e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
         <defs>
           <pattern id="vtt-fog-gm" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="#05070b" fillOpacity="0.6" /><rect width="3" height="12" fill="#f59e0b" fillOpacity="0.22" /></pattern>
+          <pattern id="vtt-dark-gm" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="10" height="10" fill="#0b1020" fillOpacity="0.45" /><rect width="2" height="10" fill="#818cf8" fillOpacity="0.28" /></pattern>
+          <radialGradient id="vtt-light"><stop offset="0" stopColor="#fbbf24" stopOpacity="0.22" /><stop offset="1" stopColor="#fbbf24" stopOpacity="0" /></radialGradient>
           <pattern id="vtt-grid" width={g} height={g} patternUnits="userSpaceOnUse"><path d={`M${g} 0H0V${g}`} fill="none" stroke={s.map.gridColor} strokeOpacity="0.45" strokeWidth="1" /></pattern>
         </defs>
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
@@ -118,6 +125,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
             <g key={a.id} transform={`translate(${x},${y}) rotate(${a.rot || 0})`} onPointerDown={(e) => grab(e, "area", a)} data-testid={`vtt-area-${a.id}`} style={{ cursor: tool === "select" ? "move" : undefined }} strokeDasharray={isSel("area", a.id) ? "6 4" : undefined}>
               <AreaShape a={a} g={g} />{a.label && <text x={6} y={-8} transform={`rotate(${-(a.rot || 0)})`} fontSize="14" fontWeight="600" fill="#fde68a" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke" pointerEvents="none">{a.label}</text>}</g>); })}
           {gm && seeing && s.tokens.map((t) => { const v = tokenVision(t), size = (t.size || 1) * g, [x, y] = at("token", t); return v > 0 && !t.hidden && <circle key={t.id} cx={x + size / 2} cy={y + size / 2} r={v * g + size / 2} fill="none" stroke="#7dd3fc" strokeOpacity="0.35" strokeDasharray="6 8" pointerEvents="none" data-testid={`vtt-vision-${t.id}`} />; })}
+          {s.tokens.map((t) => { const v = tokenLight(t), size = (t.size || 1) * g, [x, y] = at("token", t); return v > 0 && (gm || !t.hidden) && <circle key={`l-${t.id}`} cx={x + size / 2} cy={y + size / 2} r={v * g + size / 2} fill="url(#vtt-light)" pointerEvents="none" data-testid={`vtt-light-${t.id}`} />; })}
           {aim && (() => { const a = s.tokens.find((t) => t.id === aim.tokenId); if (!a) return null; const sz = (a.size || 1) * g, cx = a.x + sz / 2, cy = a.y + sz / 2; return (
             <g pointerEvents="none" data-testid="aim-range">
               <rect x={cx - sz / 2 - aim.long * g} y={cy - sz / 2 - aim.long * g} width={sz + 2 * aim.long * g} height={sz + 2 * aim.long * g} rx="10" fill="#ef4444" fillOpacity="0.07" stroke="#ef4444" strokeOpacity="0.8" strokeWidth="2" strokeDasharray="10 6" />
@@ -125,7 +133,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
             </g>); })()}
           {s.tokens.map((t) => {
             const [x, y] = at("token", t), size = (t.size || 1) * g, r = size / 2 - 3;
-            if (!gm && (t.hidden || fogSet.has(cellOf(x + 1, y + 1)))) return null;
+            if (!gm && (t.hidden || fogSet.has(cellOf(x + 1, y + 1)) || (!isAlly(t) && unlitSet.has(cellOf(x + 1, y + 1))))) return null;
             return (
               <g key={t.id} transform={`translate(${x},${y})`} opacity={t.hidden ? 0.45 : 1} onPointerDown={(e) => grab(e, "token", t)} data-testid={`vtt-token-${t.id}`} style={{ cursor: aim ? "crosshair" : tool === "select" && !cast ? "grab" : undefined }}>
                 {aim && t.id !== aim.tokenId && aim.ok(t) && <circle cx={size / 2} cy={size / 2} r={size / 2 + 3} fill="none" stroke="#ef4444" strokeWidth="3" data-testid={`aim-ok-${t.id}`}><animate attributeName="stroke-opacity" values="1;0.35;1" dur="1.2s" repeatCount="indefinite" /></circle>}
@@ -143,6 +151,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
                 <text x={size / 2} y={size + 13} textAnchor="middle" fontSize="12" fill="#f8fafc" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke">{t.name.length > 14 ? `${t.name.slice(0, 13)}…` : t.name}</text>
               </g>);
           })}
+          {unlit.length > 0 && <path d={unlit.map((c) => { const [cx, cy] = c.split(",").map(Number); return `M${cx * g} ${cy * g}h${g}v${g}h${-g}z`; }).join("")} fill={gm ? "url(#vtt-dark-gm)" : "#05070b"} fillOpacity={gm ? 1 : 0.66} pointerEvents="none" data-testid="vtt-dark" data-cells={unlit.length} />}
           {fog.length > 0 && <path d={fog.map((c) => { const [cx, cy] = c.split(",").map(Number); return `M${cx * g} ${cy * g}h${g}v${g}h${-g}z`; }).join("")} fill={gm ? "url(#vtt-fog-gm)" : "#05070b"} stroke={gm ? "none" : "#05070b"} strokeWidth={4} strokeLinejoin="round" pointerEvents="none" data-testid="vtt-fog" data-cells={fog.length} />}
           {geo && <g pointerEvents="none" data-testid="vtt-cast-preview" data-out={geo.out ? "1" : "0"}>
             {geo.origin && geo.rangePx > 0 && <circle cx={geo.origin[0]} cy={geo.origin[1]} r={geo.rangePx + g / 2} fill="#38bdf8" fillOpacity="0.05" stroke="#38bdf8" strokeWidth={2 / view.k} strokeDasharray="10 8" data-testid="vtt-cast-range" />}

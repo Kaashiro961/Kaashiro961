@@ -106,19 +106,28 @@ export const castMessage = (who, spell, slotKey, law, L, N) =>
 // Vision radius in squares granted by the species' darkvision, or dim light otherwise.
 export const DIM_VISION = 4;
 export function visionOf(species) { const m = (species?.desc || "").match(/Scurovisione (\d+) m/i); return m ? Math.round(Number(m[1]) / 1.5) : DIM_VISION; }
+export function darkvisionOf(species) { const m = (species?.desc || "").match(/Scurovisione (\d+) m/i); return m ? Math.round(Number(m[1]) / 1.5) : 0; }
 export const tokenVision = (t) => t.vision ?? (t.kind === "character" ? 12 : 0);
+export const tokenLight = (t) => t.light || 0;
+export const tokenDark = (t) => t.darkvision ?? (t.kind === "character" && tokenVision(t) > DIM_VISION ? tokenVision(t) : 0);
+export const isAlly = (t) => (t.side || (t.kind === "character" ? "ally" : "enemy")) === "ally";
+const addCircle = (s, t, v, cells) => {
+  const g = s.map.grid, size = t.size || 1, tx = t.x / g + size / 2, ty = t.y / g + size / 2, r = v + size / 2;
+  for (let cy = Math.max(0, Math.floor(ty - r) - 1); cy < Math.min(s.map.rows, Math.floor(ty + r) + 2); cy++)
+    for (let cx = Math.max(0, Math.floor(tx - r) - 1); cx < Math.min(s.map.cols, Math.floor(tx + r) + 2); cx++)
+      if ((cx + 0.5 - tx) ** 2 + (cy + 0.5 - ty) ** 2 <= r * r) cells.add(`${cx},${cy}`);
+};
+// Darkness cells that can be seen: light sources on any token, darkvision of allied tokens.
+export function litCells(s) {
+  const cells = new Set();
+  s.tokens.forEach((t) => { const v = Math.max(tokenLight(t), isAlly(t) ? tokenDark(t) : 0); if (v > 0 && !t.hidden) addCircle(s, t, v, cells); });
+  return cells;
+}
 export const tokenSpeed = (t) => t.speed ?? 6;
 
 export function visionCells(s) {
-  const g = s.map.grid, cells = new Set();
-  s.tokens.forEach((t) => {
-    const v = tokenVision(t);
-    if (v <= 0 || t.hidden) return;
-    const size = t.size || 1, tx = t.x / g + size / 2, ty = t.y / g + size / 2, r = v + size / 2;
-    for (let cy = Math.max(0, Math.floor(ty - r) - 1); cy < Math.min(s.map.rows, Math.floor(ty + r) + 2); cy++)
-      for (let cx = Math.max(0, Math.floor(tx - r) - 1); cx < Math.min(s.map.cols, Math.floor(tx + r) + 2); cx++)
-        if ((cx + 0.5 - tx) ** 2 + (cy + 0.5 - ty) ** 2 <= r * r) cells.add(`${cx},${cy}`);
-  });
+  const cells = new Set();
+  s.tokens.forEach((t) => { const v = tokenVision(t); if (v > 0 && !t.hidden) addCircle(s, t, v, cells); });
   return cells;
 }
 export const turnKey = (s) => `${s.round}:${s.turn}`;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CloudFog, Eraser, Eye, Hand, MousePointer2, Pencil, Ruler, Shapes, Sparkles, UserPlus, Video, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowLeft, BookUser, ChevronLeft, ChevronRight, CloudFog, Eraser, Eye, Hand, MousePointer2, Pencil, Ruler, Shapes, Sparkles, UserPlus, Video, Volume2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,7 +22,8 @@ import { AreaDamage, CharSheet, MonsterSheet, doubleDice, effectOf, resistFactor
 import { derive, fmt, mod } from "@/lib/charcalc";
 import { CONDITIONS } from "@/data/catalog";
 import { DMG_TYPES, charResist } from "@/components/ResistChips";
-import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches, makeMsg } from "@/components/vtt/VttPanels";
+import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches, makeMsg, spawnToken } from "@/components/vtt/VttPanels";
+import { CodexDrawer } from "@/components/vtt/VttCodex";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
 import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
 import { audioOn, enableAudio, localVolume, playEffect, playTrack, setAmbience, setLocalVolume, stopAll } from "@/lib/ambience";
@@ -40,7 +41,10 @@ export default function TabletopSession() {
   const [s, setS] = useState(null);
   const [saved, setSaved] = useState(true);
   const [tool, setTool] = useState("select");
-  const [opts, setOpts] = useState({ color: "#f59e0b", width: 4, shape: "circle", size: 4, brush: 1, fogMode: "" });
+  const [opts, setOpts] = useState({ color: "#f59e0b", width: 4, shape: "circle", size: 4, brush: 1, fogMode: "", fogLayer: "fog" });
+  const [codexOpen, setCodexOpen] = useState(false);
+  const [sideOpen, setSideOpen] = useState(() => localStorage.getItem("gv-vtt-side") !== "closed");
+  const toggleSide = () => setSideOpen((o) => { localStorage.setItem("gv-vtt-side", o ? "closed" : "open"); return !o; });
   const [gm, setGm] = useState(true);
   const [selected, setSelected] = useState(null);
   const [tab, setTab] = useState("initiative");
@@ -426,7 +430,8 @@ export default function TabletopSession() {
             <Input type="number" min={1} max={40} className="h-8 w-16" value={opts.size} onChange={(e) => setOpts({ ...opts, size: Math.max(1, Number(e.target.value) || 1) })} data-testid="area-size" title={L("Size in squares", "Dimensione in quadretti")} /><Swatches value={opts.color} onChange={(color) => setOpts({ ...opts, color })} /></>}
           {tool === "fog" && <>
             {!s.fog_enabled && <Button size="sm" onClick={() => update({ fog_enabled: true })} data-testid="fog-enable-inline">{L("Turn fog on", "Attiva la nebbia")}</Button>}
-            <select className="sel h-8 w-32" value={opts.fogMode} onChange={(e) => setOpts({ ...opts, fogMode: e.target.value })} data-testid="fog-mode">{[["", L("Auto", "Automatico")], ["cover", L("Cover", "Copri")], ["reveal", L("Reveal", "Scopri")]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <div className="flex overflow-hidden rounded-md border" data-testid="fog-layer">{[["fog", L("Unexplored", "Inesplorato"), "bg-slate-950 text-slate-100"], ["dark", L("Darkness", "Buio"), "bg-indigo-950 text-indigo-100"]].map(([k, l, on]) => <button key={k} onClick={() => setOpts({ ...opts, fogLayer: k })} data-testid={`fog-layer-${k}`} data-on={opts.fogLayer === k} title={k === "fog" ? L("Solid black: hides map, walls and tokens", "Nero pieno: nasconde mappa, muri e segnalini") : L("Dim: players see outlines, creatures hidden unless lit or seen with darkvision", "Penombra: i giocatori vedono i contorni, creature nascoste se non illuminate o viste con scurovisione")} className={`px-2.5 py-1 text-xs transition-colors ${opts.fogLayer === k ? `${on} ring-1 ring-inset ring-amber-400` : "text-muted-foreground hover:bg-accent"}`}>{l}</button>)}</div>
+            <select className="sel h-8 w-32" value={opts.fogMode} onChange={(e) => setOpts({ ...opts, fogMode: e.target.value })} data-testid="fog-mode">{[["", L("Auto", "Automatico")], ["cover", L("Paint", "Dipingi")], ["reveal", L("Erase", "Cancella")]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
             <select className="sel h-8 w-28" value={opts.brush} onChange={(e) => setOpts({ ...opts, brush: Number(e.target.value) })} data-testid="fog-brush" title={L("Brush", "Pennello")}>{[1, 3, 5, 9].map((n) => <option key={n} value={n}>{n}×{n}</option>)}</select></>}
           {master && <Button size="sm" variant={gm ? "secondary" : "default"} onClick={() => setGm(!gm)} data-testid="vtt-view-toggle"><Eye className="mr-1 h-4 w-4" />{gm ? L("DM view", "Vista DM") : L("Player view", "Vista giocatori")}</Button>}
           <Button size="sm" variant={call.on ? "default" : "outline"} onClick={() => (call.on ? call.leave() : camp?.pro === false ? toast.error(L("Webcam and microphone are part of the master's Pro plan.", "Webcam e microfono sono del piano Pro del master."), { action: master ? { label: L("See plans", "Vedi i piani"), onClick: () => window.location.assign("/plan") } : undefined }) : call.join())} data-testid="call-toggle" title={L("Webcam and microphone", "Webcam e microfono")}><Video className="mr-1 h-4 w-4" />{call.on ? L("In call", "In chiamata") : L("Call", "Chiamata")}</Button>
@@ -441,12 +446,15 @@ export default function TabletopSession() {
           <div className="my-1 h-px w-6 bg-border" />
           {camp?.ruleset === "investigator" && <button title={L("Clue board", "Lavagna Indizi")} aria-label="clue board" onClick={() => setBoardOpen(true)} data-testid="tool-board" className="rounded-md p-2 hover:bg-accent"><Waypoints className="h-4 w-4" /></button>}
           <button title={L("Cast a spell", "Lancia un incantesimo")} aria-label="cast spell" onClick={() => setPicking(true)} data-testid="tool-cast" className={`rounded-md p-2 hover:bg-accent ${cast ? "bg-amber-500 text-slate-950" : "text-violet-300"}`}><Sparkles className="h-4 w-4" /></button>
+          {master && <button title={L("Codex Characters & NPCs", "Personaggi & PNG dal Codex")} aria-label="codex npcs" onClick={() => setCodexOpen(!codexOpen)} data-testid="tool-codex" className={`rounded-md p-2 hover:bg-accent ${codexOpen ? "bg-amber-500 text-slate-950" : "text-orange-300"}`}><BookUser className="h-4 w-4" /></button>}
           {master && <button title={L("Add token", "Aggiungi segnalino")} aria-label="add token" onClick={() => setAdding(true)} data-testid="tool-add-token" className="rounded-md p-2 text-amber-400 hover:bg-accent"><UserPlus className="h-4 w-4" /></button>}
         </div>
         <div className="relative min-w-0 flex-1">
           <VttCanvas showHp={(t) => master || sideOf(t) === "ally"} downOf={(t) => { if (!t.hp_max || t.hp > 0) return ""; if (t.kind !== "character") return "dead"; const dz = characters.find((c) => c.id === t.ref)?.extra?.death || {}; return (dz.f || 0) >= 3 ? "dead" : "down"; }} artOf={(t) => (t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref)?.image : "")} charArt={(t) => (t.kind === "character" ? characters.find((c) => c.id === t.ref)?.portrait : "") || ""} s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck} aim={aimPick ? { ...aimPick, ok: aimOk } : null} onAimToken={onAimToken}
             cast={cast} onCastPoint={(pin) => setCast((c) => c && { ...c, pin })}
-            canDrag={player ? (kind, item) => kind === "token" && item.kind === "character" && mine.has(item.ref) : null} onPlaced={() => {}} />
+            canDrag={player ? (kind, item) => kind === "token" && item.kind === "character" && mine.has(item.ref) : null} onPlaced={() => {}} onDropToken={master ? (t, x, y) => spawnToken(s, update, t, [x, y]) : null} />
+          {master && codexOpen && <CodexDrawer cid={cid} onPick={(t) => spawnToken(s, update, t)} onClose={() => setCodexOpen(false)} />}
+          <button onClick={toggleSide} data-testid="vtt-side-toggle" aria-label={sideOpen ? "collapse panel" : "expand panel"} title={sideOpen ? L("Hide the side panel", "Nascondi il pannello laterale") : L("Show the side panel", "Mostra il pannello laterale")} className="absolute right-0 top-1/2 z-30 flex h-14 w-5 -translate-y-1/2 items-center justify-center rounded-l-md border border-r-0 bg-card/95 text-muted-foreground shadow-lg transition-colors hover:bg-amber-500 hover:text-slate-950">{sideOpen ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}</button>
           {aimPick && <div className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-red-500/60 bg-background/95 px-4 py-2 text-sm shadow-xl" data-testid="aim-bar">
             <span><b className="text-red-300">{aimPick.name}</b>: {L("click the target on the map", "clicca il bersaglio sulla mappa")} <span className="text-xs text-muted-foreground">({L("reach", "portata")} {aimPick.norm * 1.5}{aimPick.long > aimPick.norm ? `/${aimPick.long * 1.5}` : ""} m)</span></span>
             <Button size="sm" variant="secondary" className="h-7" onClick={() => endAim(null)} data-testid="aim-none">{L("Roll without target", "Tira senza bersaglio")}</Button>
@@ -463,7 +471,7 @@ export default function TabletopSession() {
           </div>}
           <div className="pointer-events-none absolute left-3 top-3 rounded bg-card/80 px-2 py-1 text-[11px] text-muted-foreground">{L("Middle-click or double-click to ping: everyone sees it", "Clic con la rotellina o doppio clic per segnalare: lo vedono tutti")}</div>
         </div>
-        <aside className="flex w-80 shrink-0 flex-col border-l bg-card/60">
+        <aside className={`flex w-80 shrink-0 flex-col border-l bg-card/60 ${sideOpen ? "" : "hidden"}`} data-testid="vtt-side">
           <div className="flex border-b" data-testid="vtt-tabs">{tabs.map(([k, l]) => <button key={k} onClick={() => setTab(k)} data-testid={`vtt-tab-${k}`} className={`flex-1 px-1 py-2.5 text-xs transition-colors ${tab === k ? "border-b-2 border-amber-500 text-amber-300" : "text-muted-foreground hover:text-foreground"}`}>{l}</button>)}</div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
             {tab === "initiative" && <InitiativePanel s={s} update={update} readOnly={player} playerOf={(tid) => { const t = s.tokens.find((x) => x.id === tid), c = t?.kind === "character" && characters.find((x) => x.id === t.ref); return !c ? "" : c.owner_id === camp.owner_id ? camp.owner_name || "" : camp.members?.find((m) => m.user_id === c.owner_id)?.name || ""; }} />}

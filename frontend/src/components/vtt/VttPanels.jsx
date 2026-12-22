@@ -11,7 +11,8 @@ import { useCompendium } from "@/lib/compendium";
 import { roll3d } from "@/lib/dice3d";
 import { AMBIENCES, EFFECTS } from "@/lib/ambience";
 import { DMG_TYPES, ResistChips } from "@/components/ResistChips";
-import { tokenSpeed, tokenVision, visionOf } from "@/lib/cast";
+import { darkvisionOf, tokenDark, tokenLight, tokenSpeed, tokenVision, visionOf } from "@/lib/cast";
+import { CodexList } from "@/components/vtt/VttCodex";
 import { rulesOf } from "@/data/investigator";
 import { Switch } from "@/components/ui/switch";
 import { useL } from "@/lib/i18n";
@@ -23,6 +24,13 @@ export const Swatches = ({ value, onChange, testid }) => <div className="flex ga
 export const makeMsg = (who, text, roll) => ({ id: uid(), who, text, roll, ts: Date.now() });
 const pushChat = (update, msg) => update((p) => ({ chat: [...p.chat, msg].slice(-200) }));
 
+// New token on the map, at `pos` or in the next free slot of the top-left grid.
+export const spawnToken = (s, update, t, pos) => {
+  const n = s.tokens.length, g = s.map.grid, key = t.ref || t.entity, same = key ? s.tokens.filter((x) => (x.ref || x.entity) === key).length : 0;
+  update((p) => ({ tokens: [...p.tokens, { id: uid(), x: pos?.[0] ?? g * (1 + (n % 8)), owner_name: "", y: pos?.[1] ?? g * (1 + Math.floor(n / 8)), size: 1, color: PALETTE[n % PALETTE.length], image: "", hidden: false, conditions: [], initBonus: 0, vision: 0, speed: 6, ...t, name: same ? `${t.name} ${same + 1}` : t.name }] }));
+  toast.success(t.name);
+};
+
 export function AddTokenDialog({ cid, open, onClose, s, update }) {
   const { L, N } = useL();
   const { data: characters = [] } = useList(cid, "characters");
@@ -30,19 +38,16 @@ export function AddTokenDialog({ cid, open, onClose, s, update }) {
   const [tab, setTab] = useState("characters");
   const [q, setQ] = useState("");
   const [custom, setCustom] = useState({ name: "", color: PALETTE[0], hp: 10, ac: 10 });
-  const add = (t) => {
-    const n = s.tokens.length, g = s.map.grid, same = s.tokens.filter((x) => x.ref === t.ref && t.ref).length;
-    update((p) => ({ tokens: [...p.tokens, { id: uid(), x: g * (1 + (n % 8)), owner_name: "", y: g * (1 + Math.floor(n / 8)), size: 1, color: PALETTE[n % PALETTE.length], image: "", hidden: false, conditions: [], initBonus: 0, vision: 0, speed: 6, ...t, name: same ? `${t.name} ${same + 1}` : t.name }] }));
-    toast.success(t.name);
-  };
+  const add = (t) => spawnToken(s, update, t);
   const t = q.trim().toLowerCase();
   return (
     <Modal open={open} onClose={onClose} title={L("Add token", "Aggiungi segnalino")} testid="token-dialog">
-      <div className="flex gap-2">{[["characters", L("Characters", "Personaggi")], ["monsters", L("Monsters", "Mostri")], ["custom", L("Custom", "Personalizzato")]].map(([k, l]) => <button key={k} onClick={() => setTab(k)} data-testid={`token-tab-${k}`} className={`chip normal-case ${tab === k ? "chip-on" : ""}`}>{l}</button>)}</div>
+      <div className="flex gap-2">{[["characters", L("Characters", "Personaggi")], ["monsters", L("Monsters", "Mostri")], ["codex", L("Codex NPCs", "PNG del Codex")], ["custom", L("Custom", "Personalizzato")]].map(([k, l]) => <button key={k} onClick={() => setTab(k)} data-testid={`token-tab-${k}`} className={`chip normal-case ${tab === k ? "chip-on" : ""}`}>{l}</button>)}</div>
       {tab === "characters" && <div className="space-y-1">
         {!characters.length && <p className="text-sm text-muted-foreground">{L("No characters in this campaign yet.", "Nessun personaggio in questa campagna.")}</p>}
-        {characters.map((c) => { const d = derive(c); return <button key={c.id} data-testid={`token-char-${c.id}`} className="flex w-full justify-between rounded px-2 py-1.5 text-sm hover:bg-accent" onClick={() => add({ name: c.name, kind: "character", ref: c.id, image: c.portrait, hp: c.hp_current ?? d.hp, hp_max: d.hp, ac: d.ac, initBonus: d.init, vision: visionOf(rulesOf(c.extra?.ruleset).SPECIE[c.species]), speed: Math.round((d.speed || 9) / 1.5) })}><span>{c.name}</span><span className="eyebrow">CA {d.ac} · PF {d.hp}</span></button>; })}
+        {characters.map((c) => { const d = derive(c); return <button key={c.id} data-testid={`token-char-${c.id}`} className="flex w-full justify-between rounded px-2 py-1.5 text-sm hover:bg-accent" onClick={() => add({ name: c.name, kind: "character", ref: c.id, image: c.portrait, hp: c.hp_current ?? d.hp, hp_max: d.hp, ac: d.ac, initBonus: d.init, vision: visionOf(rulesOf(c.extra?.ruleset).SPECIE[c.species]), darkvision: darkvisionOf(rulesOf(c.extra?.ruleset).SPECIE[c.species]), speed: Math.round((d.speed || 9) / 1.5) })}><span>{c.name}</span><span className="eyebrow">CA {d.ac} · PF {d.hp}</span></button>; })}
       </div>}
+      {tab === "codex" && <CodexList cid={cid} onPick={add} />}
       {tab === "monsters" && <>
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search monsters…", "Cerca mostri…")} data-testid="token-monster-search" />
         <div className="max-h-72 space-y-1 overflow-y-auto">{monsters.filter((m) => !t || m.n.some((n) => n.toLowerCase().includes(t))).slice(0, 80).map((m) => (
@@ -95,6 +100,8 @@ export function SelectionPanel({ s, update, selected, setSelected }) {
         <div className="grid grid-cols-2 gap-2 text-xs">
           <label className="flex items-center gap-1.5"><span className="eyebrow">{L("Vision m", "Vista m")}</span><Input type="number" min={0} step={1.5} className="h-7" value={tokenVision(item) * 1.5} onChange={(e) => patch({ vision: Math.max(0, Math.round((Number(e.target.value) || 0) / 1.5)) })} data-testid="selection-vision" /></label>
           <label className="flex items-center gap-1.5"><span className="eyebrow">{L("Speed m", "Velocità m")}</span><Input type="number" min={0} step={1.5} className="h-7" value={tokenSpeed(item) * 1.5} onChange={(e) => patch({ speed: Math.max(0, Math.round((Number(e.target.value) || 0) / 1.5)) })} data-testid="selection-speed" /></label>
+          <label className="flex items-center gap-1.5" title={L("Light it sheds (torch 6 m, lantern 9 m): lights up Darkness", "Luce emessa (torcia 6 m, lanterna 9 m): illumina il Buio")}><span className="eyebrow">{L("Light m", "Luce m")}</span><Input type="number" min={0} step={1.5} className="h-7" value={tokenLight(item) * 1.5} onChange={(e) => patch({ light: Math.max(0, Math.round((Number(e.target.value) || 0) / 1.5)) })} data-testid="selection-light" /></label>
+          <label className="flex items-center gap-1.5" title={L("Allies see through Darkness within this radius", "Gli alleati vedono attraverso il Buio entro questo raggio")}><span className="eyebrow">{L("Darkvision m", "Scurovisione m")}</span><Input type="number" min={0} step={1.5} className="h-7" value={tokenDark(item) * 1.5} onChange={(e) => patch({ darkvision: Math.max(0, Math.round((Number(e.target.value) || 0) / 1.5)) })} data-testid="selection-darkvision" /></label>
         </div>
         {Object.entries(item.cond_meta || {}).some(([c, m]) => (m.until || m.ab) && (item.conditions || []).includes(c)) && <ul className="space-y-0.5 text-[11px] text-muted-foreground" data-testid="selection-cond-meta">{Object.entries(item.cond_meta).filter(([c, m]) => (m.until || m.ab) && (item.conditions || []).includes(c)).map(([c, m]) => <li key={c}><b className="text-slate-300">{N(CONDITIONS.find((x) => x.id === c)?.n || [c, c])}</b>{m.ab ? ` · ${L("save", "TS")} ${m.ab.toUpperCase()} ${L("DC", "CD")} ${m.dc} ${L("at end of turn", "a fine turno")}` : ""}{m.until ? ` · ${L("until round", "fino al round")} ${m.until}` : ""}</li>)}</ul>}
         {item.wards?.length > 0 && <ul className="space-y-1" data-testid="selection-wards">{item.wards.map((w) => <li key={w.id} className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/5 px-2 py-1 text-xs">
@@ -243,6 +250,8 @@ export function MapPanel({ s, update, setHandout }) {
           <Button size="sm" variant={s.fog_enabled ? "default" : "outline"} onClick={() => update({ fog_enabled: !s.fog_enabled })} data-testid="fog-toggle">{s.fog_enabled ? L("On", "Attiva") : L("Off", "Spenta")}</Button>
           <Button size="sm" variant="secondary" data-testid="fog-cover-all" onClick={() => update((p) => ({ fog_enabled: true, fog: Array.from({ length: p.map.cols * p.map.rows }, (_, i) => `${i % p.map.cols},${Math.floor(i / p.map.cols)}`) }))}>{L("Cover all", "Copri tutto")}</Button>
           <Button size="sm" variant="secondary" data-testid="fog-reveal-all" onClick={() => update({ fog: [] })}>{L("Reveal all", "Rivela tutto")}</Button>
+          <Button size="sm" variant="secondary" data-testid="dark-cover-all" onClick={() => update((p) => ({ fog_enabled: true, dark: Array.from({ length: p.map.cols * p.map.rows }, (_, i) => `${i % p.map.cols},${Math.floor(i / p.map.cols)}`) }))}>{L("Darken all", "Tutto al buio")}</Button>
+          <Button size="sm" variant="secondary" data-testid="dark-clear-all" onClick={() => update({ dark: [] })}>{L("Clear darkness", "Togli il buio")}</Button>
         </div>
         <label className="block text-xs"><span className="eyebrow">{L("Characters' vision", "Vista dei personaggi")}</span>
           <select className="sel mt-1 h-8" value={s.vision || "off"} onChange={(e) => update({ vision: e.target.value, ...(e.target.value !== "off" ? { fog_enabled: true } : {}) })} data-testid="vision-mode">
@@ -250,7 +259,7 @@ export function MapPanel({ s, update, setHandout }) {
             <option value="live">{L("Live: only what they see now", "Dal vivo: solo ciò che vedono ora")}</option>
             <option value="explored">{L("Explored: what they saw stays open", "Esplorata: ciò che hanno visto resta scoperto")}</option>
           </select></label>
-        <p className="text-xs text-muted-foreground">{L("Paint the fog with the fog tool (or Cover all). Each token clears it within its vision radius, editable on the token.", "Dipingi la nebbia con lo strumento nebbia (o Copri tutto). Ogni segnalino la apre entro il suo raggio di vista, modificabile sul segnalino.")}</p></div>
+        <p className="text-xs text-muted-foreground">{L("Two layers: Unexplored (solid black, hides everything) and Darkness (players see faint outlines, creatures stay hidden unless lit by a token's light or seen by an ally's darkvision). Paint both with the fog tool.", "Due livelli: Inesplorato (nero pieno, nasconde tutto) e Buio (i giocatori vedono i contorni, le creature restano nascoste se non illuminate dalla luce di un segnalino o viste con la scurovisione di un alleato). Dipingili con lo strumento nebbia.")}</p></div>
       <div className="space-y-2"><div className="eyebrow">{L("Map objects", "Oggetti sulla mappa")}</div>
         <div className="flex flex-wrap gap-2">
           <UploadButton testid="prop-upload" onUploaded={async (f) => { const [w, h] = await imageDims(f.url); const pw = map.grid * 3; update((p) => ({ props: [...p.props, { id: uid(), image: f.url, x: map.grid, y: map.grid, w: pw, h: (pw * h) / w }] })); }}>{L("Add image", "Aggiungi immagine")}</UploadButton>

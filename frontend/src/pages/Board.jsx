@@ -35,7 +35,7 @@ export default function Board({ embedded, onShow }) {
 
 // The clues in the order they reached the table, one block per day of play.
 function CaseTimeline({ cards, L }) {
-  const KIND = { clue: ["Clue", "Indizio", "#eab308"], suspect: ["Suspect", "Sospettato", "#ef4444"], place: ["Place", "Luogo", "#22c55e"], image: ["Image", "Immagine", "#94a3b8"], face: ["Identikit", "Identikit", "#94a3b8"], entity: ["Codex", "Codex", "#94a3b8"], note: ["Note", "Nota", "#fde047"] };
+  const KIND = { clue: ["Clue", "Indizio", "#15803d"], suspect: ["Person", "Persona", "#b91c1c"], place: ["Place", "Luogo", "#d97706"], image: ["Image", "Immagine", "#94a3b8"], face: ["Identikit", "Identikit", "#94a3b8"], entity: ["Codex", "Codex", "#94a3b8"], note: ["Note", "Nota", "#fde047"] };
   const shown = cards.filter((c) => c.at && !c.hidden).sort((a, b) => a.at.localeCompare(b.at));
   const days = [...new Set(shown.map((c) => new Date(c.at).toLocaleDateString()))];
   return (

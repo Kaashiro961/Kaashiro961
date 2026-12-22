@@ -36,7 +36,7 @@ export default function EntityPage() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="eyebrow text-amber-500/80">{typeName[e.type] || e.type}</div>
-          <h1 className="text-4xl text-amber-50" data-testid="entity-title">{e.name}</h1>
+          <h1 className="text-4xl text-amber-50" data-testid="entity-title">{e.name}{e.type === "npc" && e.fields?.Deceased && <span className="chip ml-3 align-middle text-slate-300" data-testid="entity-deceased-badge">{L("Deceased", "Morto")}</span>}</h1>
           {e.summary && <p className="mt-2 max-w-2xl text-muted-foreground">{e.summary}</p>}
           <div className="mt-3 flex flex-wrap gap-1">{e.tags.map((t) => <span key={t} className="chip">{t}</span>)}</div>
         </div>

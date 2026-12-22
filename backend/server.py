@@ -157,6 +157,7 @@ class Session(Scoped):
     areas: list[dict[str, Any]] = []
     drawings: list[dict[str, Any]] = []
     fog: list[str] = []
+    dark: list[str] = []
     fog_enabled: bool = False
     weather: Literal["none", "rain", "storm", "snow", "fog", "embers", "sand"] = "none"
     weather_level: int = Field(default=2, ge=1, le=3)
@@ -629,16 +630,42 @@ def vision_cells(doc: dict) -> set[str]:
     g, cols, rows = m.get("grid") or 50, m.get("cols", 30), m.get("rows", 20)
     cells: set[str] = set()
     for t in doc.get("tokens") or []:
-        v = t.get("vision")
-        v = (12 if t.get("kind") == "character" else 0) if v is None else v
-        if v <= 0 or t.get("hidden"):
-            continue
-        size = t.get("size") or 1
-        tx, ty, r = t.get("x", 0) / g + size / 2, t.get("y", 0) / g + size / 2, v + size / 2
-        for cy in range(max(0, int(ty - r) - 1), min(rows, int(ty + r) + 2)):
-            for cx in range(max(0, int(tx - r) - 1), min(cols, int(tx + r) + 2)):
-                if (cx + 0.5 - tx) ** 2 + (cy + 0.5 - ty) ** 2 <= r * r:
-                    cells.add(f"{cx},{cy}")
+        v = token_vision(t)
+        if v > 0 and not t.get("hidden"):
+            add_circle(cells, t, v, g, cols, rows)
+    return cells
+
+
+def token_vision(t: dict) -> float:
+    v = t.get("vision")
+    return (12 if t.get("kind") == "character" else 0) if v is None else v
+
+
+def is_ally(t: dict) -> bool:
+    return (t.get("side") or ("ally" if t.get("kind") == "character" else "enemy")) == "ally"
+
+
+def add_circle(cells: set[str], t: dict, v: float, g: float, cols: int, rows: int) -> None:
+    size = t.get("size") or 1
+    tx, ty, r = t.get("x", 0) / g + size / 2, t.get("y", 0) / g + size / 2, v + size / 2
+    for cy in range(max(0, int(ty - r) - 1), min(rows, int(ty + r) + 2)):
+        for cx in range(max(0, int(tx - r) - 1), min(cols, int(tx + r) + 2)):
+            if (cx + 0.5 - tx) ** 2 + (cy + 0.5 - ty) ** 2 <= r * r:
+                cells.add(f"{cx},{cy}")
+
+
+def lit_cells(doc: dict) -> set[str]:
+    """Darkness cells that can be seen: light sources on any token, darkvision of allied tokens."""
+    m = doc.get("map") or {}
+    g, cols, rows = m.get("grid") or 50, m.get("cols", 30), m.get("rows", 20)
+    cells: set[str] = set()
+    for t in doc.get("tokens") or []:
+        dv = t.get("darkvision")
+        if dv is None:
+            dv = token_vision(t) if t.get("kind") == "character" and token_vision(t) > 4 else 0
+        v = max(t.get("light") or 0, dv if is_ally(t) else 0)
+        if v > 0 and not t.get("hidden"):
+            add_circle(cells, t, v, g, cols, rows)
     return cells
 
 
@@ -668,7 +695,9 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
             if fog and o.get("vision", "off") != "off":
                 fog -= vision_cells(o)
             o["fog"] = sorted(fog)
-            o["tokens"] = [t for t in o["tokens"] if not t.get("hidden") and f"{int((t.get('x', 0) + 1) // g)},{int((t.get('y', 0) + 1) // g)}" not in fog]
+            unlit = (set(o.get("dark") or []) - lit_cells(o)) if o["fog_enabled"] else set()
+            cell = lambda t: f"{int((t.get('x', 0) + 1) // g)},{int((t.get('y', 0) + 1) // g)}"  # noqa: E731
+            o["tokens"] = [t for t in o["tokens"] if not t.get("hidden") and cell(t) not in fog and (is_ally(t) or cell(t) not in unlit)]
             o["handouts"] = [h for h in o["handouts"] if h.get("id") == o["shown_handout"]]
             o["notes"], o["inbox"] = "", {}
     return outs
