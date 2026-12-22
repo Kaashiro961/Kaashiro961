@@ -347,7 +347,7 @@ export default function TabletopSession() {
     if (!master) api.post(`/sessions/${sid}/ward`, { id: wd.id, token_id: got.token.id, spell: wd.spell, by, types: [], conc: true, mark: true }).catch(() => toast.error(L("Mark not moved", "Marchio non spostato")));
     update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", `${s.tokens.find((t) => t.id === by)?.name || ""}: ${w.spell} → ${got.token.name}`)].slice(-200), ...(master ? { tokens: addWard(p.tokens, got.token.id, wd) } : {}) }));
   };
-  const acOf = (t) => { if (t.kind === "character") { const c = characters.find((x) => x.id === t.ref); return c ? derive(c).ac : null; } const m = comp.monsters.find((x) => x.key === t.ref), n = m ? parseInt(m.ac, 10) : NaN; return Number.isFinite(n) ? n : null; };
+  const acOf = (t) => { if (t.kind === "character") { const c = characters.find((x) => x.id === t.ref); return c ? derive(c).ac : null; } const m = t.kind === "monster" && comp.monsters.find((x) => x.key === t.ref), n = parseInt(m ? m.ac : t.ac, 10); return Number.isFinite(n) ? n : null; };
   const pickTarget = (o) => new Promise((resolve) => setAimPick((prev) => { prev?.resolve(undefined); return { ...o, resolve }; }));
   const endAim = (v) => { aimPick?.resolve(v); setAimPick(null); };
   const aimOk = (t) => { const a = s.tokens.find((x) => x.id === aimPick.tokenId); return !!a && edgeCells(a, t, g) <= aimPick.long - 0.5; };

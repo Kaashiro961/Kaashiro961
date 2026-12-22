@@ -30,7 +30,7 @@ export function ClueBoard({ nb, put, canEdit, shared, faces = [], entities = [],
   // Colour by category: people red, places amber, clues green; a deceased person (card or Codex entry) turns grey.
   const look = (c) => {
     const ent = c.ref ? entities.find((x) => x.id === c.ref) : null, cat = c.kind === "entity" ? ENTITY_KIND[ent?.type || c.etype] || "entity" : c.kind;
-    const person = cat === "suspect" || cat === "face", codexDead = person && !!ent?.fields?.Deceased, dead = person && (!!c.dead || codexDead);
+    const person = cat === "suspect" || cat === "face", codexDead = person && (!!ent?.fields?.Deceased || !!c.codex_dead), dead = person && (!!c.dead || codexDead);
     const k = dead ? DEAD : KINDS[cat] || KINDS.clue;
     return { label: L(KINDS[cat]?.[0] || "Clue", KINDS[cat]?.[1] || "Indizio"), color: k[2], paper: k[3], person, dead, codexDead };
   };

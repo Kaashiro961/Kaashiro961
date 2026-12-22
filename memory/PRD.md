@@ -267,3 +267,12 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Backlog: rimappatura id mirata nell'import (oggi regex su tutto il JSON), limite dimensione backup lato client più severo, cache presenza per più worker.
 - (Dic 2026, 5) PDF esportato: immagine di copertina in prima pagina e sezione Mappe (una per pagina, con segnaposto). Import da PDF: le immagini grandi (≥700×500) vengono estratte e proposte come mappe (`kind: "map"`) nella revisione; nessun riconoscimento IA del contenuto. Auto-verificato via API, non dall'agente di test.
 - APERTO: crash in produzione nella sezione Personaggi ("Cannot read properties of undefined"): richiesti i log CLIENT_ERROR al deployer.
+
+
+## 2026-12-22 — VTT: nebbia a due livelli, PNG dal Codex, pannello richiudibile; Bacheca: colori automatici e Morto
+- Nebbia: `session.fog` = Inesplorato (nero pieno), `session.dark` = Buio (penombra 66%, si vedono i contorni). Nel Buio i segnalini non alleati restano nascosti ai giocatori salvo luce (`token.light`) o scurovisione di un alleato (`token.darkvision`). Filtro lato server in `present()` (`lit_cells`), specchio client `litCells` in `lib/cast.js`. Selettore livello nella barra dello strumento nebbia; "Tutto al buio / Togli il buio" nella scheda Mappa.
+- PNG dal Codex: `components/vtt/VttCodex.jsx` (cassetto `tool-codex` con trascina-e-rilascia sulla mappa + scheda nel dialogo Aggiungi segnalino). Voci NPC del Codex hanno campi PF/CA e casella "Morto".
+- Pannello destro del tavolo richiudibile (`vtt-side-toggle`, ricordato in localStorage).
+- Bacheca: Persone rosso #b91c1c, Luoghi ambra #d97706, Indizi verde #15803d; voci Codex colorate per tipo; interruttore Morto (grigio #4b5563, immagine desaturata, badge), sincronizzato dal Codex (`codex_dead` aggiunto in GET board).
+- Test agent (iteration_1 nuovo formato): corretti salvataggio flag `dead`/`etype` nella bacheca, stato Morto dal Codex visibile anche ai giocatori, CA dei segnalini PNG/personalizzati usata negli attacchi.
+- Aperti dal report (non corretti): PUT bacheca del giocatore restituisce carte nascoste; mappa/disegni inviati ai giocatori anche sotto nebbia; iniziativa mostra nemici nascosti; poll del giocatore può perdere aggiornamenti dopo movimento; salvataggi master sovrapposti; toggle visibilità scena salva copia vecchia; vari punti Stripe/CORS/indici.
