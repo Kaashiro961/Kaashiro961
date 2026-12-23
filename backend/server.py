@@ -523,6 +523,11 @@ class BoardIn(BaseModel):
     cards: list[dict[str, Any]] = Field(default=[], max_length=300)
     pos: dict[str, dict[str, float]] = {}
     links: list[dict[str, str]] = Field(default=[], max_length=600)
+    title: str | None = Field(default=None, max_length=80)
+    size: Literal["compact", "standard", "large", "xl"] | None = None
+
+
+BOARD_META = ("title", "status", "case_id", "size", "opened_at", "note", "closed_at")
 
 
 @api.get("/campaigns/{cid}/board")
@@ -541,7 +546,7 @@ async def get_board(cid: str, user: User):
 
 def player_board(board: dict) -> dict:
     gone = {f"c:{c['id']}" for c in board["cards"] if c.get("hidden")}
-    return {"cards": [{k: v for k, v in c.items() if k != "secret"} for c in board["cards"] if not c.get("hidden")], "pos": {k: v for k, v in board.get("pos", {}).items() if k not in gone}, "links": [x for x in board.get("links", []) if x["a"] not in gone and x["b"] not in gone]}
+    return {**{k: board[k] for k in BOARD_META if k in board}, "cards": [{k: v for k, v in c.items() if k != "secret"} for c in board["cards"] if not c.get("hidden")], "pos": {k: v for k, v in board.get("pos", {}).items() if k not in gone}, "links": [x for x in board.get("links", []) if x["a"] not in gone and x["b"] not in gone]}
 
 
 @api.put("/campaigns/{cid}/board")
@@ -559,7 +564,8 @@ async def put_board(cid: str, body: BoardIn, user: User):
               **({"ref": c["ref"][:40]} if isinstance(c.get("ref"), str) else {}),
               **({"dead": True} if c.get("dead") is True else {}),
               **({"etype": c["etype"][:20]} if isinstance(c.get("etype"), str) else {})} for c in body.cards]
-    board = {"cards": cards, "pos": dict(list(body.pos.items())[:400]), "links": [{"id": x.get("id", "")[:24], "a": x.get("a", "")[:40], "b": x.get("b", "")[:40], "label": x.get("label", "")[:40]} for x in body.links]}
+    board = {"cards": cards, "pos": dict(list(body.pos.items())[:400]), "links": [{"id": x.get("id", "")[:24], "a": x.get("a", "")[:40], "b": x.get("b", "")[:40], "label": x.get("label", "")[:40]} for x in body.links],
+             **{k: old[k] for k in BOARD_META if k in old}, **({"title": body.title.strip()} if body.title is not None else {}), **({"size": body.size} if body.size else {})}
     for c in cards:  # case timeline: when each clue became visible to the table
         if c.get("hidden"):
             c.pop("at", None)
@@ -574,6 +580,64 @@ async def put_board(cid: str, body: BoardIn, user: User):
         board["pos"] = {**{k: v for k, v in old.get("pos", {}).items() if k in gone}, **board["pos"]}
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"board": board}})
     return board if master else player_board(board)
+
+
+class CaseAction(BaseModel):
+    action: Literal["close", "new", "open", "reopen"]
+    id: str = Field(default="", max_length=24)
+    title: str = Field(default="", max_length=80)
+    note: str = Field(default="", max_length=300)
+
+
+def blank_board(title: str) -> dict:
+    return {"cards": [], "pos": {}, "links": [], "title": title, "status": "open", "case_id": uuid.uuid4().hex[:12], "opened_at": now_iso()}
+
+
+def case_summary(b: dict, master: bool) -> dict:
+    shown = [c for c in b.get("cards", []) if master or not c.get("hidden")]
+    return {"id": b.get("case_id", ""), "title": b.get("title") or "", "status": b.get("status", "open"), "note": b.get("note", ""), "opened_at": b.get("opened_at", ""), "closed_at": b.get("closed_at", ""), "count": len(shown)}
+
+
+@api.get("/campaigns/{cid}/cases")
+async def list_cases(cid: str, user: User):
+    """Case history: the board on the table plus every case saved before it."""
+    ctx = await access(cid, user)
+    if not await owner_inv(ctx["camp"]):
+        raise HTTPException(402, "plan_board")
+    master = ctx["camp"].get("owner_id") == user["user_id"]
+    cur = ctx["camp"].get("board") or {}
+    return {"active": {**case_summary(cur, master), "current": True}, "cases": [case_summary(b, master) for b in ctx["camp"].get("cases") or []]}
+
+
+@api.post("/campaigns/{cid}/cases")
+async def case_action(cid: str, body: CaseAction, user: User):
+    """Close the current case, start a new board, switch to a saved case or reopen a closed one. Shared by the whole table."""
+    ctx = await access(cid, user)
+    if not await owner_inv(ctx["camp"]):
+        raise HTTPException(402, "plan_board")
+    cur = dict(ctx["camp"].get("board") or {"cards": [], "pos": {}, "links": []})
+    cur.setdefault("case_id", uuid.uuid4().hex[:12])
+    cur.setdefault("opened_at", now_iso())
+    cases = list(ctx["camp"].get("cases") or [])
+    n = len(cases) + 2
+    if body.action == "reopen":
+        cur.update(status="open")
+        cur.pop("closed_at", None)
+        nxt = cur
+    elif body.action == "open":
+        nxt = next((b for b in cases if b.get("case_id") == body.id), None)
+        if not nxt:
+            raise HTTPException(404, "Not found")
+        cases = [b for b in cases if b.get("case_id") != body.id] + ([cur] if cur.get("cards") or cur.get("title") else [])
+    else:
+        if body.action == "close":
+            cur.update(status="closed", closed_at=now_iso(), note=body.note.strip())
+        if len(cases) >= 60:
+            raise HTTPException(400, "too_many_cases")
+        cases.append(cur)
+        nxt = blank_board(body.title.strip() or f"Caso {n}")
+    await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"board": nxt, "cases": cases}})
+    return {"ok": True}
 
 
 @api.delete("/campaigns/{cid}/members/{member_id}")
