@@ -301,3 +301,5 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 
 
 
+
+## 2026-12-23 — Manuale dell'Investigatore sostituito con Grimvault-Codex-Expanded-EN-IT.pdf (backend/private/handbook.pdf, 28 pagine). Google Ads: tag AW-18652306872, eventi PURCHASE (Plan.jsx, pagamento confermato) e SIGNUP (Onboarding).
