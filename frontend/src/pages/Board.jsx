@@ -28,7 +28,7 @@ export default function Board({ embedded, onShow }) {
     const iv = setInterval(pull, 4000);
     return () => { stop = true; clearInterval(iv); };
   }, [cid]);
-  const put = ({ board: next }) => { hold.current = Date.now() + 3000; setBoard(next); api.put(`/campaigns/${cid}/board`, next).catch(() => toast.error(L("Could not save the board", "Bacheca non salvata"))); };
+  const put = ({ board: next }) => { hold.current = Date.now() + 3000; setBoard(next); api.put(`/campaigns/${cid}/board`, next).catch((e) => { if (e.response?.status === 409) { hold.current = 0; toast.error(L("The board was switched to another case: reloaded.", "La bacheca è passata a un altro caso: ricaricata.")); api.get(`/campaigns/${cid}/board`).then(setBoard, () => {}); } else toast.error(L("Could not save the board", "Bacheca non salvata")); }); };
   const act = (body, done) => api.post(`/campaigns/${cid}/cases`, body).then(() => { hold.current = 0; api.get(`/campaigns/${cid}/board`).then(setBoard); refresh(); toast.success(done); }, () => toast.error(L("Could not update the case", "Caso non aggiornato")));
   return (
     <div data-testid="shared-board-page">

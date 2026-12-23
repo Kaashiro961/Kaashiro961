@@ -295,4 +295,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - `session.pins` [{id,x,y,title,desc,check,secret}]; strumento `tool-pin` (Master) → `PinEditor`; marcatori lente luminosi `PinMarker` (sotto i segnalini).
 - Giocatori: ricevono solo id/x/y dei pin non segreti fuori dalla nebbia (e in vista se modalità live). `POST /api/sessions/{sid}/pins/{pid}/inspect` e `/board` verificano lato server che un proprio personaggio sia entro 2 quadretti; `/board` aggiunge una carta Indizio verde `pin<pid>` (una sola volta, richiede il Manuale dell'Investigatore).
 
+## 2026-12-23 — Casi multipli e dimensioni della Bacheca
+- `camp.board` = caso attivo con meta (`title`, `status` open/closed, `case_id`, `size`, `opened_at`, `note`, `closed_at`); `camp.cases` = casi salvati (max 60). `GET/POST /api/campaigns/{cid}/cases` (azioni close/new/open/reopen), aperte a tutto il tavolo per richiesta dell'utente. PUT board rifiuta (409) salvataggi di un caso non più in bacheca. Casi inclusi in export/import backup.
+- UI: `CaseHeader` (titolo modificabile, Chiudi caso con esito, Nuova bacheca, Riapri caso) e `CaseHistory` in Board.jsx; in ClueBoard dimensioni Compatta/Standard/Grande/Extra-grande, Schermo intero (Esc), zoom +/- e Centra tutto.
+
+
 

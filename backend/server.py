@@ -525,6 +525,7 @@ class BoardIn(BaseModel):
     links: list[dict[str, str]] = Field(default=[], max_length=600)
     title: str | None = Field(default=None, max_length=80)
     size: Literal["compact", "standard", "large", "xl"] | None = None
+    case_id: str | None = Field(default=None, max_length=24)
 
 
 BOARD_META = ("title", "status", "case_id", "size", "opened_at", "note", "closed_at")
@@ -556,6 +557,8 @@ async def put_board(cid: str, body: BoardIn, user: User):
         raise HTTPException(402, "plan_board")
     master = ctx["camp"].get("owner_id") == user["user_id"]
     old = (ctx["camp"].get("board") or {})
+    if body.case_id and old.get("case_id") and body.case_id != old["case_id"]:
+        raise HTTPException(409, "case_changed")  # the board was switched to another case meanwhile
     old_cards = {c["id"]: c for c in old.get("cards", [])}
     keep = lambda c: {k: (c if master else old_cards.get(str(c.get("id")), {})).get(k) for k in ("hidden", "secret") if (c if master else old_cards.get(str(c.get("id")), {})).get(k)}  # noqa: E731
     cards = [{"id": str(c.get("id", ""))[:24], "kind": c.get("kind") if c.get("kind") in ("clue", "suspect", "place", "image", "face", "entity", "note") else "clue", "text": str(c.get("text", ""))[:80],
@@ -1764,7 +1767,7 @@ async def export_data(cid: str, user: dict) -> dict:
     return {"grimvault_backup": 2, "exported_at": now_iso(),
             "campaign": {"id": cid, "name": camp.get("name"), "description": camp.get("description", ""), "setting": camp.get("setting", ""), "image": camp.get("image", ""), "ruleset": camp.get("ruleset", ""),
                          "player_sections": camp.get("player_sections", ["characters", "tabletop"]), "books_off": camp.get("books_off", [])},
-            **data, "identikits": faces, "board": camp.get("board") or {"cards": [], "pos": {}, "links": []}}
+            **data, "identikits": faces, "board": camp.get("board") or {"cards": [], "pos": {}, "links": []}, "cases": camp.get("cases") or []}
 
 
 class BackupIn(BaseModel):
@@ -1810,10 +1813,11 @@ async def import_campaign(body: BackupIn, user: User):
             await db[name].insert_many(out)
         made[name] = len(out)
     board = swap(b.get("board")) if isinstance(b.get("board"), dict) else None
+    cases = [x for x in swap(b.get("cases")) if isinstance(x, dict)][:60] if isinstance(b.get("cases"), list) else []
     doc = {"_id": camp_id, "name": f"{str(src.get('name') or 'Campagna')[:180]} (importata)", "description": str(src.get("description") or "")[:5000], "setting": str(src.get("setting") or "")[:200],
            "image": str(src.get("image") or "")[:500] if str(src.get("image") or "").startswith("/api/files/") else "", "created_at": now_iso(), "owner_id": user["user_id"], "owner_email": user["email"], "owner_name": user["name"],
            "members": [], "ruleset": ruleset, "player_sections": [s for s in src.get("player_sections") or ["characters", "tabletop"] if s in SECTIONS], "books_off": [str(x) for x in swap(src.get("books_off") or [])][:60],
-           "invite_code": secrets.token_urlsafe(16), **({"board": board} if board else {})}
+           "invite_code": secrets.token_urlsafe(16), **({"board": board} if board else {}), **({"cases": cases} if cases else {})}
     await db.campaigns.insert_one(doc)
     return {"id": str(camp_id), "name": doc["name"], "made": made}
 

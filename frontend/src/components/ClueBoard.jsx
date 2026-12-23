@@ -30,7 +30,7 @@ export function ClueBoard({ nb, put, canEdit, shared, faces = [], entities = [],
   const box = useRef(null), moved = useRef(false);
   const [W, H] = SIZES[board.size] || SIZES.standard;
   const [z, setZ] = useState(1), [full, setFull] = useState(false);
-  useEffect(() => { if (!full) return undefined; const k = (e) => { if (e.key === "Escape") setFull(false); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [full]);
+  useEffect(() => { if (!full) return undefined; const k = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); setFull(false); } }; window.addEventListener("keydown", k, true); return () => window.removeEventListener("keydown", k, true); }, [full]);
   const zoom = (f) => setZ((v) => Math.min(2, Math.max(0.25, Math.round(v * f * 100) / 100)));
   // Colour by category: people red, places amber, clues green; a deceased person (card or Codex entry) turns grey.
   const look = (c) => {
