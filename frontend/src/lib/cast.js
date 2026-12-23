@@ -137,12 +137,14 @@ export function litCells(s) {
 }
 // 5E sight for the viewing tokens: lit areas within sight range, darkness only where a light source reaches
 // (bright or dim) or within darkvision (seen in grey). Everything respects walls and closed doors.
+// 5E: in light you see as far as line of sight allows (capped at 36 m for speed); darkness needs light or darkvision.
+export const LIT_SIGHT = 24;
 export function sightOf(s, viewers) {
   const walls = blocking(s), dark = new Set(s.dark || []), light = new Map(), seen = new Set(), dv = new Set(), dim = new Set();
   s.tokens.forEach((t) => { const b = t.light || 0, all = tokenLight(t); if (!t.hidden && all > 0) scan(s, t, all, walls, (c, d) => { if (d <= b || light.get(c) !== "bright") light.set(c, d <= b ? "bright" : "dim"); }); });
   viewers.forEach((t) => {
     if (t.hidden) return;
-    const sight = tokenVision(t), dvR = tokenDark(t);
+    const sight = Math.max(tokenVision(t), LIT_SIGHT), dvR = tokenDark(t);
     scan(s, t, Math.max(sight, dvR), walls, (c, d) => {
       if (!dark.has(c)) { if (d <= sight) { seen.add(c); dv.delete(c); } return; }
       const l = light.get(c);

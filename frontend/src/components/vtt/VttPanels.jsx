@@ -257,7 +257,7 @@ export function MapPanel({ s, update, setHandout }) {
           <Button size="sm" variant="secondary" data-testid="dark-clear-all" onClick={() => update({ dark: [] })}>{L("Clear darkness", "Togli il buio")}</Button>
         </div>
         <label className="block text-xs"><span className="eyebrow">{L("Characters' vision", "Vista dei personaggi")}</span>
-          <select className="sel mt-1 h-8" value={s.vision || "off"} onChange={(e) => update({ vision: e.target.value, ...(e.target.value !== "off" ? { fog_enabled: true } : {}) })} data-testid="vision-mode">
+          <select className="sel mt-1 h-8" value={s.vision || "off"} onChange={(e) => update((p) => ({ vision: e.target.value, ...(e.target.value !== "off" ? { fog_enabled: true, ...(!p.fog.length ? { fog: Array.from({ length: p.map.cols * p.map.rows }, (_, i) => `${i % p.map.cols},${Math.floor(i / p.map.cols)}`) } : {}) } : {}) }))} data-testid="vision-mode">
             <option value="off">{L("Off: only the fog I paint", "Spenta: solo la nebbia che dipingo io")}</option>
             <option value="live">{L("Live: only what they see now", "Dal vivo: solo ciò che vedono ora")}</option>
             <option value="explored">{L("Explored: line of sight + memory (5E)", "Esplorata: linea di vista + memoria (5E)")}</option>

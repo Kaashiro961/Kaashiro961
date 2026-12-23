@@ -712,7 +712,7 @@ def sight_of(doc: dict, viewers: list[dict]) -> set[str]:
     for t in viewers:
         if t.get("hidden"):
             continue
-        sight, dv = token_vision(t), token_dark(t)
+        sight, dv = max(token_vision(t), 24), token_dark(t)
 
         def see(c: str, d: float, sight=sight, dv=dv) -> None:
             if (c not in dark and d <= sight) or (c in dark and ((light.get(c) and d <= sight) or d <= dv)):
@@ -748,6 +748,11 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
             cell = lambda t: f"{int((t.get('x', 0) + 1) // g)},{int((t.get('y', 0) + 1) // g)}"  # noqa: E731
             if o["fog_enabled"] and o.get("vision", "off") != "off":
                 allies = [t for t in o["tokens"] if is_ally(t)]
+                if o.get("vision") == "explored" and fog:  # the party's memory grows even when the GM's browser is closed
+                    party = sight_of(o, allies)
+                    if fog & party:
+                        await db.sessions.update_one({"_id": oid(o["id"])}, {"$pull": {"fog": {"$in": sorted(fog & party)}}})
+                        fog -= party
                 own = [t for t in allies if t.get("kind") == "character" and t.get("ref") in mine]
                 seen = sight_of(o, own or allies)
                 fog -= seen

@@ -276,3 +276,12 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Bacheca: Persone rosso #b91c1c, Luoghi ambra #d97706, Indizi verde #15803d; voci Codex colorate per tipo; interruttore Morto (grigio #4b5563, immagine desaturata, badge), sincronizzato dal Codex (`codex_dead` aggiunto in GET board).
 - Test agent (iteration_1 nuovo formato): corretti salvataggio flag `dead`/`etype` nella bacheca, stato Morto dal Codex visibile anche ai giocatori, CA dei segnalini PNG/personalizzati usata negli attacchi.
 - Aperti dal report (non corretti): PUT bacheca del giocatore restituisce carte nascoste; mappa/disegni inviati ai giocatori anche sotto nebbia; iniziativa mostra nemici nascosti; poll del giocatore può perdere aggiornamenti dopo movimento; salvataggi master sovrapposti; toggle visibilità scena salva copia vecchia; vari punti Stripe/CORS/indici.
+
+
+## 2026-12-22 — Torce/lanterne, Manuale dell'Investigatore espanso, nebbia 5E a 3 stati con muri
+- Token: luce intensa (`light`) + fioca (`dim`) in quadretti, preset Torcia 4+4, Lanterna 6+6, Spenta; scurovisione preset 0/12/24.
+- Investigatore (da Grimvault-Codex-Expanded-EN-IT.pdf): `data/invClasses.js` con privilegio di 1° livello per le 12 classi (usi/riposi, effetti automatici) e 24 sottoclassi (carte tratto per livello, incantesimi sempre preparati `d.always`, effetti fx). Ruoli bilingui.
+- Equipaggiamento industriale aggiornato (Apache con tipo di danno a scelta), armature con CA propria, Kit Standard e Lente di Risonanza. Id italiani, nomi EN via EN_NAME.
+- Classico 5E: 15 background pubblici, Mezzelfo/Mezzorco, Tiefling / Stirpe Infernale.
+- Nebbia 3 stati (vision=explored): Inesplorato, Memoria, Vista diretta; `sightOf` / `sight_of` con muri e porte (`session.walls`), zone Buio/Illuminato, luce intensa/fioca, scurovisione in grigio; strumento Muri & porte, Azzera esplorazione, Vista Master con bordo. Memoria condivisa, salvata anche dal server.
+- Aperti: muri inviati ai giocatori, porte invisibili ai giocatori, movimento attraverso muri, iniziativa con nemici nascosti, ecc.
