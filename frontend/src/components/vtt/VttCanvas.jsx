@@ -154,6 +154,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
               <rect x={cx - sz / 2 - aim.long * g} y={cy - sz / 2 - aim.long * g} width={sz + 2 * aim.long * g} height={sz + 2 * aim.long * g} rx="10" fill="#ef4444" fillOpacity="0.07" stroke="#ef4444" strokeOpacity="0.8" strokeWidth="2" strokeDasharray="10 6" />
               {aim.norm < aim.long && <rect x={cx - sz / 2 - aim.norm * g} y={cy - sz / 2 - aim.norm * g} width={sz + 2 * aim.norm * g} height={sz + 2 * aim.norm * g} rx="10" fill="none" stroke="#fca5a5" strokeOpacity="0.7" strokeWidth="1.5" />}
             </g>); })()}
+          {(s.pins || []).filter((p) => gm || !p.secret).map((p) => <PinMarker key={p.id} p={p} g={g} gm={gm} onOpen={(q) => onPin?.(q)} />)}
           {s.tokens.map((t) => {
             const [x, y] = at("token", t), size = (t.size || 1) * g, r = size / 2 - 3;
             if (!gm && (t.hidden || fogSet.has(cellOf(x + 1, y + 1)) || (!isAlly(t) && (sight ? !sight.seen.has(cellOf(x + 1, y + 1)) : unlitSet.has(cellOf(x + 1, y + 1)))))) return null;
@@ -174,7 +175,6 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
                 <text x={size / 2} y={size + 13} textAnchor="middle" fontSize="12" fill="#f8fafc" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke">{t.name.length > 14 ? `${t.name.slice(0, 13)}…` : t.name}</text>
               </g>);
           })}
-          {(s.pins || []).map((p) => <PinMarker key={p.id} p={p} g={g} gm={gm} onOpen={(q) => onPin?.(q)} />)}
           {unlit.length > 0 && <path d={cellsPath(unlit, g)} fill={gm ? "url(#vtt-dark-gm)" : "#05070b"} fillOpacity={gm ? 1 : 0.66} pointerEvents="none" data-testid="vtt-dark" data-cells={unlit.length} />}
           {sight && gm && s.dark?.length > 0 && <path d={cellsPath(s.dark, g)} fill="url(#vtt-dark-gm)" pointerEvents="none" data-testid="vtt-dark" data-cells={s.dark.length} />}
           {sight && !gm && sight.dv.size > 0 && <path d={cellsPath(sight.dv, g)} fill="#7c7c7c" style={{ mixBlendMode: "saturation" }} pointerEvents="none" data-testid="vtt-darkvision" data-cells={sight.dv.size} />}

@@ -768,6 +768,7 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
             with_inbox(o)
             g = o["map"].get("grid") or 50
             fog = set(o["fog"]) if o["fog_enabled"] else set()
+            blind = lambda c: False  # noqa: E731
             cell = lambda t: f"{int((t.get('x', 0) + 1) // g)},{int((t.get('y', 0) + 1) // g)}"  # noqa: E731
             if o["fog_enabled"] and o.get("vision", "off") != "off":
                 allies = [t for t in o["tokens"] if is_ally(t)]
@@ -778,6 +779,8 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
                         fog -= party
                 own = [t for t in allies if t.get("kind") == "character" and t.get("ref") in mine]
                 seen = sight_of(o, own or allies)
+                live = o.get("vision") == "live"
+                blind = (lambda c: live and c not in seen)  # noqa: E731
                 fog -= seen
                 o["fog"] = sorted(fog)
                 o["tokens"] = [t for t in o["tokens"] if not t.get("hidden") and cell(t) not in fog and (is_ally(t) or cell(t) in seen)]
@@ -786,7 +789,7 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
                 unlit = (set(o.get("dark") or []) - lit_cells(o)) if o["fog_enabled"] else set()
                 o["tokens"] = [t for t in o["tokens"] if not t.get("hidden") and cell(t) not in fog and (is_ally(t) or cell(t) not in unlit)]
             # clue pins: only revealed, non-secret ones, and without their text (read via /inspect when close enough)
-            o["pins"] = [{"id": p["id"], "x": p.get("x", 0), "y": p.get("y", 0)} for p in o.get("pins") or [] if p.get("id") and not p.get("secret") and cell(p) not in fog]
+            o["pins"] = [{"id": p["id"], "x": p.get("x", 0), "y": p.get("y", 0)} for p in o.get("pins") or [] if p.get("id") and not p.get("secret") and cell(p) not in fog and not blind(cell(p))]
             o["handouts"] = [h for h in o["handouts"] if h.get("id") == o["shown_handout"]]
             o["notes"], o["inbox"] = "", {}
     return outs

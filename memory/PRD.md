@@ -291,3 +291,8 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Scheletro di caricamento mentre si verifica la sessione (`AuthSkeleton`). Ritorno automatico alla pagina protetta richiesta (`gv-return`) e agli inviti (`gv-invite`) dopo l'accesso.
 - Benvenuto al primo accesso (`components/Onboarding.jsx`, saltabile): nome utente, avatar, preferenza Master/Giocatore/Entrambi → `PUT /api/me/profile` (nickname incluso, salvataggio unico). Modificabili in Impostazioni (`ProfileExtras`). `/me` restituisce avatar, play_pref, onboarded (vero anche per chi ha già un nickname).
 
+## 2026-12-23 — Pin indizio sulla mappa VTT
+- `session.pins` [{id,x,y,title,desc,check,secret}]; strumento `tool-pin` (Master) → `PinEditor`; marcatori lente luminosi `PinMarker` (sotto i segnalini).
+- Giocatori: ricevono solo id/x/y dei pin non segreti fuori dalla nebbia (e in vista se modalità live). `POST /api/sessions/{sid}/pins/{pid}/inspect` e `/board` verificano lato server che un proprio personaggio sia entro 2 quadretti; `/board` aggiunge una carta Indizio verde `pin<pid>` (una sola volta, richiede il Manuale dell'Investigatore).
+
+
