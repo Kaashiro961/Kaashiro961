@@ -1,3 +1,13 @@
 
 .no-icons .gv-icon { display: none !important; }
 .no-icons .gv-icon-box { aspect-ratio: auto; min-height: 5.5rem; }
+
+
+/* Sign-in / sign-up: candle-lit vault behind the Clerk card */
+.auth-bg {
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 18%, rgba(244, 198, 89, 0.12), transparent 70%),
+    radial-gradient(ellipse 80% 60% at 50% 110%, rgba(120, 72, 24, 0.18), transparent 70%),
+    #0a141e;
+}
+.auth-bg .cl-cardBox { box-shadow: 0 0 0 1px rgba(244, 198, 89, 0.22), 0 30px 80px -20px rgba(0, 0, 0, 0.7); }

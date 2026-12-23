@@ -16,7 +16,9 @@ import { Feather } from "lucide-react";
 import { useState } from "react";
 import "@/App.css";
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { Show, SignIn, SignUp, UserButton } from "@clerk/react";
+import { Show, SignIn, SignUp, UserButton, useAuth } from "@clerk/react";
+import { Onboarding } from "@/components/Onboarding";
+import { AuthSkeleton } from "@/components/auth/AuthSkeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
@@ -127,10 +129,13 @@ function PackGate({ children }) {
 
 function Protected({ children }) {
   const qc = useQueryClient();
+  const loc = useLocation();
+  const { isLoaded } = useAuth();
+  if (!isLoaded) return <AuthSkeleton />;
   return (
     <>
-      <Show when="signed-in"><CursorSync />{children}</Show>
-      <Show when="signed-out"><SignedOut onMount={() => qc.clear()} /></Show>
+      <Show when="signed-in"><CursorSync /><Onboarding />{children}</Show>
+      <Show when="signed-out"><SignedOut onMount={() => { qc.clear(); if (loc.pathname !== "/") localStorage.setItem("gv-return", loc.pathname + loc.search); }} /></Show>
     </>
   );
 }
@@ -139,17 +144,23 @@ function SignedOut({ onMount }) {
   return <Navigate to="/sign-in" replace />;
 }
 
-function AuthPage({ children }) {
+function AuthPage({ children, mode }) {
   const { L } = useL();
+  const pending = !!localStorage.getItem("gv-invite");
   return (
-    <div className="flex min-h-full flex-col items-center gap-7 overflow-y-auto px-4 py-10 sm:justify-center sm:py-14" data-testid="auth-page">
+    <div className="auth-bg flex min-h-full flex-col items-center gap-6 overflow-y-auto px-4 py-10 sm:py-12" data-testid="auth-page">
       <div className="text-center">
-        <img src="https://customer-assets-m6fa6gv7.emergentagent.net/job_grimvault-codex--0auhwa69/artifacts/5f7d9dcdf7cd1614_78f473aa-5b1e-408e-8f96-af0e93c880b8.png" alt="Grimvault" className="mx-auto mb-4 w-72 max-w-[85vw] rounded-2xl sm:w-96" data-testid="auth-icon" />
+        <img src="https://customer-assets-m6fa6gv7.emergentagent.net/job_grimvault-codex--0auhwa69/artifacts/5f7d9dcdf7cd1614_78f473aa-5b1e-408e-8f96-af0e93c880b8.png" alt="Grimvault" className="mx-auto mb-4 w-56 max-w-[70vw] rounded-2xl shadow-[0_0_60px_rgba(244,198,89,0.15)] sm:w-72" data-testid="auth-icon" />
         <div className="font-display text-5xl sm:text-6xl">Grimvault</div>
         <div className="eyebrow mt-2 text-amber-500/80">{L("Compatible with 5th Edition (5E)", "Compatibile con la 5ª Edizione (5E)")}</div>
-        <p className="mt-2 text-sm text-muted-foreground">{L("Sign in to open your campaigns or join a friend's.", "Accedi per aprire le tue campagne o unirti a quella di un amico.")}</p>
+        <p className="mt-2 text-sm text-muted-foreground" data-testid="auth-sub">{pending ? L("Sign in or create an account: you'll go straight into the campaign you were invited to.", "Accedi o crea un account: entrerai subito nella campagna a cui sei stato invitato.") : L("Sign in to open your campaigns or join a friend's.", "Accedi per aprire le tue campagne o unirti a quella di un amico.")}</p>
       </div>
-      <div className="w-full max-w-md origin-top sm:scale-110 sm:pb-8 [&_.cl-rootBox]:mx-auto [&_.cl-rootBox]:w-full [&_.cl-cardBox]:w-full [&_.cl-cardBox]:max-w-none">{children}</div>
+      <div className="flex rounded-full border border-amber-500/30 bg-[#0f1e2d]/80 p-1 backdrop-blur" data-testid="auth-tabs">
+        {[["in", "/sign-in", L("Log in", "Accedi")], ["up", "/sign-up", L("Sign up", "Registrati")]].map(([k, to, l]) => (
+          <Link key={k} to={to} replace data-testid={`auth-tab-${k}`} className={`rounded-full px-6 py-2 text-sm font-semibold transition-colors ${mode === k ? "bg-amber-400 text-slate-950" : "text-muted-foreground hover:text-amber-200"}`}>{l}</Link>
+        ))}
+      </div>
+      <div className="flex w-full justify-center">{children}</div>
       <LangSwitch />
       <LegalFooter compact />
     </div>
@@ -183,7 +194,7 @@ function JoinGate() {
   const { code } = useParams();
   return (
     <>
-      <Show when="signed-in"><Join /></Show>
+      <Show when="signed-in"><Onboarding /><Join /></Show>
       <Show when="signed-out"><SignedOut onMount={() => localStorage.setItem("gv-invite", code)} /></Show>
     </>
   );
@@ -195,8 +206,8 @@ export default function App() {
       <BrowserRouter>
         <ClerkAuthProvider>
         <Routes>
-          <Route path="/sign-in/*" element={<AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
-          <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
+          <Route path="/sign-in/*" element={<AuthPage mode="in"><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
+          <Route path="/sign-up/*" element={<AuthPage mode="up"><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
           <Route path="/join/:code" element={<JoinGate />} />
           <Route path="/" element={<Protected><Campaigns /></Protected>} />
           <Route path="/licenze" element={<Licenses />} />

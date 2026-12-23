@@ -229,7 +229,7 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
     tier = tier_of(doc)
     pack = bool(doc.get("has_investigator_pack"))
     pack_at = doc.get("investigator_pack_purchased_at") or 0
-    return {"tier": tier, "plus": tier != "free", "inv_pack": pack, "pack_offer_days": max(0, 30 - int((time.time() - pack_at) // 86400)) if pack and pack_at else 0, "inv": tier != "free" or pack, "user_id": uid, "email": doc.get("email", ""), "name": doc.get("nickname") or doc.get("name", ""), "nickname": doc.get("nickname", ""), "pro": tier == "pro", "pro_forever": forever,
+    return {"tier": tier, "plus": tier != "free", "inv_pack": pack, "pack_offer_days": max(0, 30 - int((time.time() - pack_at) // 86400)) if pack and pack_at else 0, "inv": tier != "free" or pack, "user_id": uid, "email": doc.get("email", ""), "name": doc.get("nickname") or doc.get("name", ""), "nickname": doc.get("nickname", ""), "avatar": doc.get("avatar", ""), "play_pref": doc.get("play_pref", ""), "onboarded": bool(doc.get("onboarded") or doc.get("nickname")), "pro": tier == "pro", "pro_forever": forever,
             "pro_until": until, "pro_cancelled": bool(doc.get("pro_cancelled")),
             "has_subscription": bool(doc.get("stripe_subscription_id")),
             "trial": not forever and doc.get("pro_plan") == "trial" and until > time.time(), "trial_used": bool(doc.get("trial_started"))}
@@ -350,6 +350,18 @@ async def set_nickname(body: NicknameIn, user: User):
     await db.campaigns.update_many({"owner_id": uid}, {"$set": {"owner_name": nick}})
     await db.campaigns.update_many({"members.user_id": uid}, {"$set": {"members.$.name": nick}})
     return {**user, "name": nick, "nickname": nick}
+
+
+class ProfileIn(BaseModel):
+    avatar: str = Field(default="", max_length=300, pattern=r"^(/api/files/[A-Za-z0-9]+\?k=[A-Za-z0-9_-]+)?$")
+    play_pref: Literal["", "gm", "player", "both"] = ""
+
+
+@api.put("/me/profile")
+async def set_profile(body: ProfileIn, user: User):
+    """First-login welcome step (also when skipped): avatar and whether they mostly master or play."""
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"avatar": body.avatar, "play_pref": body.play_pref, "onboarded": True}})
+    return {**user, "avatar": body.avatar, "play_pref": body.play_pref, "onboarded": True}
 
 
 @api.get("/campaigns")

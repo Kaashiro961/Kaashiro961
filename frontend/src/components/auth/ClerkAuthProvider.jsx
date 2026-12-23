@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ClerkProvider } from "@clerk/react";
 import { dark } from "@clerk/ui/themes";
+import { itIT } from "@clerk/localizations";
+import { useL } from "@/lib/i18n";
+import { AuthSkeleton } from "@/components/auth/AuthSkeleton";
 
 const D20 = `${window.location.origin}/icon.svg`;
 const appearance = {
@@ -10,7 +13,7 @@ const appearance = {
   layout: { logoImageUrl: D20, logoPlacement: "inside" },
   options: { logoImageUrl: D20, logoPlacement: "inside" },
   elements: { logoBox: { height: "76px", justifyContent: "center" }, logoImage: { height: "76px", width: "76px" } },
-  variables: { colorPrimary: "#f4c659", colorPrimaryForeground: "#0c1b29", colorBackground: "#16283a", colorForeground: "#eaf1f6", colorInput: "#0f1e2d", colorInputForeground: "#eaf1f6", colorBorder: "#37516a", fontFamily: "Outfit, system-ui, sans-serif", borderRadius: "0.9rem" },
+  variables: { colorPrimary: "#f4c659", colorPrimaryForeground: "#0c1b29", colorBackground: "#132333", colorForeground: "#f3ead8", colorInput: "#0d1a27", colorInputForeground: "#f3ead8", colorBorder: "#5c4a2a", fontFamily: "Outfit, system-ui, sans-serif", borderRadius: "0.9rem" },
 };
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -19,6 +22,7 @@ const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 // Must render inside <BrowserRouter> (see step 3) so Clerk navigates without reloading.
 export default function ClerkAuthProvider({ children }) {
   const navigate = useNavigate();
+  const { lang } = useL();
   const [config, setConfig] = useState(null);
   const [unavailable, setUnavailable] = useState(false);
 
@@ -40,12 +44,13 @@ export default function ClerkAuthProvider({ children }) {
   }, []);
 
   if (unavailable) return <p style={{ padding: 24 }}>Sign-in is unavailable right now. Refresh the page to try again.</p>;
-  if (!config) return null;
+  if (!config) return <AuthSkeleton />;
   return (
     <ClerkProvider
       publishableKey={config.publishable_key}
       proxyUrl={config.proxy_url || undefined}
       appearance={appearance}
+      localization={lang === "it" ? itIT : undefined}
       routerPush={(to) => navigate(to)}
       routerReplace={(to) => navigate(to, { replace: true })}
       signInUrl="/sign-in"

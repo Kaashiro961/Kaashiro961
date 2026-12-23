@@ -32,6 +32,8 @@ export default function Campaigns() {
 
   const pending = localStorage.getItem("gv-invite");
   if (pending) return <Navigate to={`/join/${pending}`} replace />;
+  const back = localStorage.getItem("gv-return");
+  if (back) { localStorage.removeItem("gv-return"); if (back.startsWith("/") && !back.startsWith("//")) return <Navigate to={back} replace />; }
   return (
     <div className="mx-auto min-h-full max-w-6xl px-4 py-10 sm:px-8">
       <header className="mb-14 flex items-center justify-between">
@@ -41,7 +43,7 @@ export default function Campaigns() {
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3"><Link to="/manuali" className="chip normal-case hover:text-amber-300" data-testid="manuals-link">{L("Manuals", "Manuali")}</Link><Link to="/homebrew-personale" className="chip normal-case hover:text-amber-300" data-testid="my-homebrew-link">{L("Personal homebrew", "Homebrew Personale")}</Link><Link to="/impostazioni" className="chip normal-case hover:text-amber-300" data-testid="settings-link">{L("Settings", "Impostazioni")}</Link><Link to="/plan" className="chip normal-case hover:text-amber-300" data-testid="plan-link">{me?.pro ? "Master" : me?.plus ? "Adventurer" : L("Free plan · upgrade", "Piano gratuito · cambia piano")}</Link><DiceStyle pro={!!me?.pro} /><LangSwitch /><UserButton /></div>
       </header>
-      {me && !me.nickname && <div className="panel mb-8 max-w-md p-4" data-testid="nickname-first"><NicknameBox me={me} first /></div>}
+      {me && !me.nickname && !me.onboarded && <div className="panel mb-8 max-w-md p-4" data-testid="nickname-first"><NicknameBox me={me} first /></div>}
       <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="eyebrow mb-2 text-amber-500/80">{L("Compatible with 5th Edition (5E)", "Compatibile con la 5ª Edizione (5E)")}</div>
