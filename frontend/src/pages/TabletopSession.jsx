@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BookUser, BrickWall, ChevronLeft, ChevronRight, CloudFog, Eraser, Eye, Hand, MousePointer2, Pencil, RotateCcw, Ruler, Shapes, Sparkles, UserPlus, Video, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowLeft, BookUser, BrickWall, ChevronLeft, ChevronRight, CloudFog, Eraser, Eye, Hand, MousePointer2, Pencil, RotateCcw, Ruler, Search, Shapes, Sparkles, UserPlus, Video, Volume2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,7 @@ import { CONDITIONS } from "@/data/catalog";
 import { DMG_TYPES, charResist } from "@/components/ResistChips";
 import { AddTokenDialog, AudioPanel, ChatPanel, DicePanel, InitiativePanel, MapPanel, SelectionPanel, Swatches, makeMsg, spawnToken } from "@/components/vtt/VttPanels";
 import { CodexDrawer } from "@/components/vtt/VttCodex";
+import { PinEditor, PinInspect } from "@/components/vtt/VttPins";
 import { DEFAULT_MAP } from "@/pages/Tabletop";
 import { api, fileUrl, uid, useCamp, useDoc, useList } from "@/lib/api";
 import { audioOn, enableAudio, localVolume, playEffect, playTrack, setAmbience, setLocalVolume, stopAll } from "@/lib/ambience";
@@ -43,6 +44,11 @@ export default function TabletopSession() {
   const [tool, setTool] = useState("select");
   const [opts, setOpts] = useState({ color: "#f59e0b", width: 4, shape: "circle", size: 4, brush: 1, fogMode: "", fogLayer: "fog", wallKind: "wall" });
   const [codexOpen, setCodexOpen] = useState(false);
+  const [pinEdit, setPinEdit] = useState(null), [pinView, setPinView] = useState(null);
+  const openPin = (p) => {
+    if (master) return setPinEdit((s.pins || []).find((q) => q.id === p.id) || p);
+    return api.post(`/sessions/${sid}/pins/${p.id}/inspect`).then(setPinView, (e) => toast.error(e.response?.status === 403 ? L("Move your character within 3 m (2 squares) to inspect this clue.", "Avvicina il tuo personaggio entro 3 m (2 quadretti) per esaminare l'indizio.") : L("This clue is not available.", "Indizio non disponibile.")));
+  };
   const [sideOpen, setSideOpen] = useState(() => localStorage.getItem("gv-vtt-side") !== "closed");
   const toggleSide = () => setSideOpen((o) => { localStorage.setItem("gv-vtt-side", o ? "closed" : "open"); return !o; });
   const [gm, setGm] = useState(true);
@@ -232,7 +238,7 @@ export default function TabletopSession() {
   if (!s || !camp) return null;
   const shown = player ? s.handouts[0] && s.handouts[0].id !== dismissed && s.handouts[0] : handout;
   const closeHandout = () => { if (player) setDismissed(s.handouts[0]?.id || ""); else { setHandout(null); update({ shown_handout: "" }); } };
-  const tools = [["select", MousePointer2, L("Select & move", "Seleziona e sposta")], ["pan", Hand, L("Pan", "Sposta la vista")], ["measure", Ruler, L("Measure", "Misura")], ["draw", Pencil, L("Draw", "Disegna")], ["erase", Eraser, L("Erase drawing", "Cancella disegno")], ["area", Shapes, L("Spell area", "Area incantesimo")], ["fog", CloudFog, L("Lighting & fog", "Luce e nebbia")], ["wall", BrickWall, L("Walls & doors", "Muri e porte")]].filter(([k]) => master || ["select", "pan", "measure"].includes(k)).filter(([k]) => !["fog", "wall"].includes(k) || camp?.tier !== "free");
+  const tools = [["select", MousePointer2, L("Select & move", "Seleziona e sposta")], ["pan", Hand, L("Pan", "Sposta la vista")], ["measure", Ruler, L("Measure", "Misura")], ["draw", Pencil, L("Draw", "Disegna")], ["erase", Eraser, L("Erase drawing", "Cancella disegno")], ["area", Shapes, L("Spell area", "Area incantesimo")], ["fog", CloudFog, L("Lighting & fog", "Luce e nebbia")], ["wall", BrickWall, L("Walls & doors", "Muri e porte")], ["pin", Search, L("Place clue pin", "Piazza pin indizio")]].filter(([k]) => master || ["select", "pan", "measure"].includes(k)).filter(([k]) => !["fog", "wall"].includes(k) || camp?.tier !== "free");
   const tabs = [["initiative", L("Initiative", "Iniziativa")], ["dice", L("Dice", "Dadi")], ["chat", "Chat"], ["sheet", L("Sheet", "Scheda")], ["audio", "Audio"], ["map", L("Map", "Mappa")], ["manuals", L("Manuals", "Manuali")]].filter(([k]) => master || !["audio", "map"].includes(k));
   const selTok = selected?.kind === "token" ? s.tokens.find((t) => t.id === selected.id) : null;
   const g = s.map.grid, fighting = s.initiative.length > 0, active = fighting ? activeToken(s) : "", turns = s.turn_mode && fighting;
@@ -454,7 +460,7 @@ export default function TabletopSession() {
         <div className="relative min-w-0 flex-1">
           <VttCanvas showHp={(t) => master || sideOf(t) === "ally"} downOf={(t) => { if (!t.hp_max || t.hp > 0) return ""; if (t.kind !== "character") return "dead"; const dz = characters.find((c) => c.id === t.ref)?.extra?.death || {}; return (dz.f || 0) >= 3 ? "dead" : "down"; }} artOf={(t) => (t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref)?.image : "")} charArt={(t) => (t.kind === "character" ? characters.find((c) => c.id === t.ref)?.portrait : "") || ""} s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck} aim={aimPick ? { ...aimPick, ok: aimOk } : null} onAimToken={onAimToken}
             cast={cast} onCastPoint={(pin) => setCast((c) => c && { ...c, pin })}
-            canDrag={player ? (kind, item) => kind === "token" && item.kind === "character" && mine.has(item.ref) : null} onPlaced={() => {}} onDropToken={master ? (t, x, y) => spawnToken(s, update, t, [x, y]) : null} mine={mine} />
+            canDrag={player ? (kind, item) => kind === "token" && item.kind === "character" && mine.has(item.ref) : null} onPlaced={() => {}} onDropToken={master ? (t, x, y) => spawnToken(s, update, t, [x, y]) : null} mine={mine} onPinPlace={master ? (x, y) => setPinEdit({ x, y }) : null} onPin={openPin} />
           {master && codexOpen && <CodexDrawer cid={cid} onPick={(t) => spawnToken(s, update, t)} onClose={() => setCodexOpen(false)} />}
           <button onClick={toggleSide} data-testid="vtt-side-toggle" aria-label={sideOpen ? "collapse panel" : "expand panel"} title={sideOpen ? L("Hide the side panel", "Nascondi il pannello laterale") : L("Show the side panel", "Mostra il pannello laterale")} className="absolute right-0 top-1/2 z-30 flex h-14 w-5 -translate-y-1/2 items-center justify-center rounded-l-md border border-r-0 bg-card/95 text-muted-foreground shadow-lg transition-colors hover:bg-amber-500 hover:text-slate-950">{sideOpen ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}</button>
           {aimPick && <div className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-red-500/60 bg-background/95 px-4 py-2 text-sm shadow-xl" data-testid="aim-bar">
@@ -488,6 +494,8 @@ export default function TabletopSession() {
           </div>
         </aside>
       </div>
+      {pinEdit && <PinEditor pin={pinEdit} onClose={() => setPinEdit(null)} onDelete={() => { update((p) => ({ pins: (p.pins || []).filter((q) => q.id !== pinEdit.id) })); setPinEdit(null); }} onSave={(pin) => { update((p) => ({ pins: (p.pins || []).some((q) => q.id === pin.id) ? p.pins.map((q) => (q.id === pin.id ? pin : q)) : [...(p.pins || []), pin] })); setPinEdit(null); }} />}
+      {pinView && <PinInspect sid={sid} clue={pinView} board={camp?.ruleset === "investigator"} onClose={() => setPinView(null)} />}
       <Modal open={boardOpen} onClose={() => setBoardOpen(false)} title={L("Clue board", "Lavagna Indizi")} wide testid="vtt-board">
         {boardOpen && <Board embedded onShow={master ? (c) => { const h = { id: uid(), name: c.text, image: c.img }; update((p) => ({ handouts: [...p.handouts, h], shown_handout: h.id })); setHandout(h); setBoardOpen(false); } : null} />}
       </Modal>

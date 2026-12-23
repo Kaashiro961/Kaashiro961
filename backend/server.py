@@ -159,6 +159,7 @@ class Session(Scoped):
     fog: list[str] = []
     dark: list[str] = []
     walls: list[dict] = []
+    pins: list[dict] = []
     fog_enabled: bool = False
     weather: Literal["none", "rain", "storm", "snow", "fog", "embers", "sand"] = "none"
     weather_level: int = Field(default=2, ge=1, le=3)
@@ -784,6 +785,8 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
                 o["fog"] = sorted(fog)
                 unlit = (set(o.get("dark") or []) - lit_cells(o)) if o["fog_enabled"] else set()
                 o["tokens"] = [t for t in o["tokens"] if not t.get("hidden") and cell(t) not in fog and (is_ally(t) or cell(t) not in unlit)]
+            # clue pins: only revealed, non-secret ones, and without their text (read via /inspect when close enough)
+            o["pins"] = [{"id": p["id"], "x": p.get("x", 0), "y": p.get("y", 0)} for p in o.get("pins") or [] if p.get("id") and not p.get("secret") and cell(p) not in fog]
             o["handouts"] = [h for h in o["handouts"] if h.get("id") == o["shown_handout"]]
             o["notes"], o["inbox"] = "", {}
     return outs
@@ -967,6 +970,56 @@ async def move_token(sid: str, body: MoveIn, user: User):
         entry.update(key=key, used=used)
     await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.moves.{body.token_id}": entry}})
     return {"x": x, "y": y}
+
+
+PIN_REACH = 2  # squares (3 m / 10 ft) between a character token and a clue pin
+
+
+async def reachable_pin(sid: str, pid: str, user: dict) -> tuple[dict, dict, dict]:
+    """The pin a user may read: GM always; players only for revealed, non-secret pins next to one of their characters."""
+    doc, ctx = await load("sessions", sid, user)
+    pin = next((p for p in doc.get("pins") or [] if p.get("id") == pid), None)
+    if not pin:
+        raise HTTPException(404, "Not found")
+    if ctx["role"] != "master":
+        view = (await present("sessions", [Session.from_mongo(doc).out()], ctx))[0]
+        if not any(p["id"] == pid for p in view["pins"]):
+            raise HTTPException(404, "Not found")
+        g = (doc.get("map") or {}).get("grid") or 50
+        mine = {str(c["_id"]) async for c in db.characters.find({"campaign_id": ctx["cid"], "owner_id": ctx["uid"], **LIVE}, {"_id": 1})}
+        px, py = int((pin.get("x", 0) + 1) // g), int((pin.get("y", 0) + 1) // g)
+
+        def near(t: dict) -> bool:
+            tx, ty, n = int((t.get("x", 0) + 1) // g), int((t.get("y", 0) + 1) // g), (t.get("size") or 1) - 1
+            return max(px - (tx + n), tx - px, 0) <= PIN_REACH and max(py - (ty + n), ty - py, 0) <= PIN_REACH
+        if not any(t.get("kind") == "character" and t.get("ref") in mine and near(t) for t in view["tokens"]):
+            raise HTTPException(403, "pin_too_far")
+    return doc, ctx, pin
+
+
+@api.post("/sessions/{sid}/pins/{pid}/inspect")
+async def inspect_pin(sid: str, pid: str, user: User):
+    _, _, pin = await reachable_pin(sid, pid, user)
+    return {"id": pin["id"], "title": pin.get("title", ""), "desc": pin.get("desc", ""), "check": pin.get("check", "")}
+
+
+@api.post("/sessions/{sid}/pins/{pid}/board")
+async def pin_to_board(sid: str, pid: str, user: User):
+    """Pins the inspected clue on the campaign's clue board as a green Clue card (once per pin)."""
+    _, ctx, pin = await reachable_pin(sid, pid, user)
+    if not await owner_inv(ctx["camp"]):
+        raise HTTPException(402, "plan_board")
+    card_id = f"pin{pid}"[:24]
+    note = " · ".join(x for x in (str(pin.get("desc", "")).strip(), str(pin.get("check", "")).strip()) if x)
+    card = {"id": card_id, "kind": "clue", "text": (str(pin.get("title", "")).strip() or "Indizio")[:80], **({"note": note[:700]} if note else {}), "at": now_iso()}
+    camp = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]}, {"board": 1})
+    board = camp.get("board") or {"cards": [], "pos": {}, "links": []}
+    if any(c.get("id") == card_id for c in board.get("cards", [])):
+        return {"ok": True, "already": True}
+    if not camp.get("board"):
+        await db.campaigns.update_one({"_id": camp["_id"], "$or": [{"board": {"$exists": False}}, {"board": None}]}, {"$set": {"board": board}})
+    await db.campaigns.update_one({"_id": camp["_id"], "board.cards.id": {"$ne": card_id}}, {"$push": {"board.cards": card}})
+    return {"ok": True, "already": False}
 
 
 def active_token(doc: dict) -> str:

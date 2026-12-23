@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { fileUrl, uid } from "@/lib/api";
 import { castGeometry, isAlly, litCells, sightOf, tokenLight, tokenVision, viewersOf } from "@/lib/cast";
 import { Weather } from "@/components/vtt/Weather";
+import { PinMarker } from "@/components/vtt/VttPins";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // Square cells as one SVG path, merging horizontal runs.
@@ -23,7 +24,7 @@ function AreaShape({ a, g, ghost }) {
   return <rect x={0} y={-g / 2} width={L} height={g} {...common} />;
 }
 
-export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active, aim, onAimToken, onDropToken, mine }) {
+export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active, aim, onAimToken, onDropToken, mine, onPinPlace, onPin }) {
   const svg = useRef(null);
   const [view, setView] = useState({ x: 24, y: 24, k: 1 });
   const [drag, setDrag] = useState(null);
@@ -59,6 +60,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
     if (tool === "measure") return setDrag({ kind: "measure", x1: x, y1: y, x2: x, y2: y });
     if (tool === "draw") return setDrag({ kind: "draw", pts: [[x, y]] });
     if (tool === "fog") { const hide = opts.fogLayer === "lit" ? false : opts.fogMode ? opts.fogMode === "cover" : !new Set(s[layer] || []).has(cellOf(x, y)); paintFog(x, y, hide); return setDrag({ kind: "fog", hide }); }
+    if (tool === "pin") { onPinPlace?.(Math.floor(x / g) * g, Math.floor(y / g) * g); return undefined; }
     if (tool === "wall") {
       if (opts.wallKind === "erase") { const w = (s.walls || []).filter((q) => segDist(x, y, q) < g / 3).sort((a, b) => segDist(x, y, a) - segDist(x, y, b))[0]; if (w) update((p) => ({ walls: (p.walls || []).filter((q) => q.id !== w.id) })); return undefined; }
       return setDrag({ kind: "wall", x1: snapG(x), y1: snapG(y), x2: snapG(x), y2: snapG(y) });
@@ -129,6 +131,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
           <pattern id="vtt-fog-gm" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="#05070b" fillOpacity="0.6" /><rect width="3" height="12" fill="#f59e0b" fillOpacity="0.22" /></pattern>
           <pattern id="vtt-dark-gm" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="10" height="10" fill="#0b1020" fillOpacity="0.45" /><rect width="2" height="10" fill="#818cf8" fillOpacity="0.28" /></pattern>
           <radialGradient id="vtt-light"><stop offset="0" stopColor="#fbbf24" stopOpacity="0.22" /><stop offset="1" stopColor="#fbbf24" stopOpacity="0" /></radialGradient>
+          <filter id="vtt-pin-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" /></filter>
           <pattern id="vtt-grid" width={g} height={g} patternUnits="userSpaceOnUse"><path d={`M${g} 0H0V${g}`} fill="none" stroke={s.map.gridColor} strokeOpacity="0.45" strokeWidth="1" /></pattern>
         </defs>
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
@@ -171,6 +174,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
                 <text x={size / 2} y={size + 13} textAnchor="middle" fontSize="12" fill="#f8fafc" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke">{t.name.length > 14 ? `${t.name.slice(0, 13)}…` : t.name}</text>
               </g>);
           })}
+          {(s.pins || []).map((p) => <PinMarker key={p.id} p={p} g={g} gm={gm} onOpen={(q) => onPin?.(q)} />)}
           {unlit.length > 0 && <path d={cellsPath(unlit, g)} fill={gm ? "url(#vtt-dark-gm)" : "#05070b"} fillOpacity={gm ? 1 : 0.66} pointerEvents="none" data-testid="vtt-dark" data-cells={unlit.length} />}
           {sight && gm && s.dark?.length > 0 && <path d={cellsPath(s.dark, g)} fill="url(#vtt-dark-gm)" pointerEvents="none" data-testid="vtt-dark" data-cells={s.dark.length} />}
           {sight && !gm && sight.dv.size > 0 && <path d={cellsPath(sight.dv, g)} fill="#7c7c7c" style={{ mixBlendMode: "saturation" }} pointerEvents="none" data-testid="vtt-darkvision" data-cells={sight.dv.size} />}
