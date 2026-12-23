@@ -2782,7 +2782,7 @@ async def payment_status(session_id: str):
                 await mark_paid(session_id, s.subscription)
                 await db.users.update_one({"user_id": record["user_id"]}, {"$set": {"stripe_customer_id": s.customer}})
                 record = await db.payment_transactions.find_one({"session_id": session_id})
-    return {"session_id": record["session_id"], "status": record["status"], "payment_status": record["payment_status"]}
+    return {"session_id": record["session_id"], "status": record["status"], "payment_status": record["payment_status"], "amount": record.get("amount", 0), "currency": record.get("currency", "eur")}
 
 
 class PortalIn(BaseModel):

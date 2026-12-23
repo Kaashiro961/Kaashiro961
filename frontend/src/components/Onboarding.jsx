@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { UploadButton } from "@/components/common";
 import { api, fileUrl } from "@/lib/api";
 import { useL } from "@/lib/i18n";
+import { reportConversion } from "@/lib/googleAds";
 
 const PREFS = [["gm", Crown, "Game Master", "Master"], ["player", Swords, "Player", "Giocatore"], ["both", Dices, "Both", "Entrambi"]];
 
@@ -44,6 +45,7 @@ export function Onboarding() {
     setBusy(true);
     try {
       await api.put("/me/profile", skip ? {} : { nickname: name.trim(), avatar: pic, play_pref: pref });
+      reportConversion("SIGNUP");
       qc.invalidateQueries();
     } catch (e) {
       toast.error(e.response?.status === 409 ? L("This name is taken", "Questo nome è già in uso") : L("3 to 24 letters, numbers, spaces, . _ -", "Da 3 a 24 lettere, numeri, spazi, . _ -"));

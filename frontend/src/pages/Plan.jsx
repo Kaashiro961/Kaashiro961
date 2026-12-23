@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 import { Modal } from "@/components/common";
+import { reportConversion } from "@/lib/googleAds";
 
 const FREE = [["1 campaign and up to 4 players per campaign", "1 campagna e fino a 4 giocatori per campagna"], ["Up to 3 character sheets", "Fino a 3 schede personaggio"], ["1 personal PDF manual (max 15 MB)", "1 manuale PDF personale (max 15 MB)"], ["2 trial AI generations (one-off)", "2 generazioni IA di prova (una tantum)"], ["Basic tabletop and SRD 5.2.1 compendium", "Accesso base al Tabletop e compendio SRD 5.2.1"]];
 const ADV = [["Up to 3 campaigns and unlimited character sheets", "Fino a 3 campagne e schede personaggio illimitate"], ["Up to 5 players per campaign", "Fino a 5 giocatori per campagna"], ["Up to 5 personal PDF manuals (max 25 MB per file, 100 MB in total)", "Fino a 5 manuali PDF personali (max 25 MB per file, 100 MB totali)"], ["10 AI generations a month (identikits, suspects, handouts)", "10 generazioni IA al mese (Identikit, Sospettati, Handout)"], ["Full customisation of the 3D dice", "Personalizzazione completa dei dadi 3D"], ["Investigative campaigns and the Investigator's Handbook to read in the app", "Campagne investigative e Manuale dell'Investigatore consultabile nell'app"], ["Character sheets as PDF and Fog of War", "Esportazione schede in PDF e Nebbia di Guerra"], ["Benefits apply to your account only (not shared with the other players)", "I vantaggi valgono solo per il tuo account (non condivisi con gli altri giocatori)"]];
@@ -29,7 +30,10 @@ export default function Plan() {
     const tick = async () => {
       const r = await api.get(`/payments/status/${sessionId}`).catch(() => null);
       if (stop) return;
-      if (r?.payment_status === "paid") { setPaying("paid"); qc.invalidateQueries({ queryKey: ["me"] }); return; }
+      if (r?.payment_status === "paid") {
+        const key = `ads_conv_${sessionId}`;
+        if (!sessionStorage.getItem(key)) { reportConversion("PURCHASE", { value: Number(r.amount) || 0, currency: (r.currency || "eur").toUpperCase(), transaction_id: sessionId }); sessionStorage.setItem(key, "1"); }
+        setPaying("paid"); qc.invalidateQueries({ queryKey: ["me"] }); return; }
       if (r?.status === "expired" || ++n > 15) { setPaying("failed"); return; }
       setTimeout(tick, 2000);
     };
