@@ -2778,10 +2778,16 @@ async def payment_status(session_id: str):
     if record.get("payment_status") != "paid":
         with suppress(stripe.error.StripeError):
             s = await asyncio.to_thread(stripe.checkout.Session.retrieve, session_id)
-            if s.payment_status == "paid" or s.status == "complete":
+            if s.payment_status == "paid":
                 await mark_paid(session_id, s.subscription)
                 await db.users.update_one({"user_id": record["user_id"]}, {"$set": {"stripe_customer_id": s.customer}})
+                await db.payment_transactions.update_one({"session_id": session_id}, {"$set": {"amount": (s.amount_total or 0) / 100, "currency": s.currency, "amount_charged": True}})
                 record = await db.payment_transactions.find_one({"session_id": session_id})
+    elif not record.get("amount_charged"):
+        with suppress(stripe.error.StripeError):
+            s = await asyncio.to_thread(stripe.checkout.Session.retrieve, session_id)
+            await db.payment_transactions.update_one({"session_id": session_id}, {"$set": {"amount": (s.amount_total or 0) / 100, "currency": s.currency, "amount_charged": True}})
+            record = await db.payment_transactions.find_one({"session_id": session_id})
     return {"session_id": record["session_id"], "status": record["status"], "payment_status": record["payment_status"], "amount": record.get("amount", 0), "currency": record.get("currency", "eur")}
 
 

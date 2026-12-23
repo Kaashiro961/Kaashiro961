@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useUser } from "@clerk/react";
 import { Crown, Dices, Swords } from "lucide-react";
@@ -38,14 +38,16 @@ export function Onboarding() {
   const { user } = useUser();
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
   const [nick, setNick] = useState(null), [avatar, setAvatar] = useState(null), [pref, setPref] = useState(""), [busy, setBusy] = useState(false);
+  const sent = useRef(false);
   if (!me || me.onboarded) return null;
   const name = nick ?? (user?.firstName || user?.username || "");
   const pic = avatar ?? "";
   const finish = async (skip) => {
+    if (busy) return;
     setBusy(true);
     try {
       await api.put("/me/profile", skip ? {} : { nickname: name.trim(), avatar: pic, play_pref: pref });
-      reportConversion("SIGNUP");
+      if (!sent.current) { sent.current = true; reportConversion("SIGNUP"); }
       qc.invalidateQueries();
     } catch (e) {
       toast.error(e.response?.status === 409 ? L("This name is taken", "Questo nome è già in uso") : L("3 to 24 letters, numbers, spaces, . _ -", "Da 3 a 24 lettere, numeri, spazi, . _ -"));
