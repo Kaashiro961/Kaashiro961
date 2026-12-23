@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { useIcons } from "@/lib/icons";
 import { api } from "@/lib/api";
 import { useL } from "@/lib/i18n";
+import { ProfileExtras } from "@/components/Onboarding";
 
 export default function Settings() {
   const { L } = useL();
@@ -29,6 +30,7 @@ export default function Settings() {
       <section className="panel mt-6 space-y-1 p-5 text-sm" data-testid="settings-account">
         <div className="eyebrow mb-2">{L("Account", "Account")}</div>
         <NicknameBox me={me} />
+        {me && <ProfileExtras me={me} />}
         <p className="pt-2 text-xs text-muted-foreground">{L("Sign-in email (only you see it)", "Email di accesso (la vedi solo tu)")}: {me?.email}</p>
         <p className="text-xs text-muted-foreground">{L("To add a password or connect Google to this account, open the account menu (your avatar) → Manage account.", "Per aggiungere una password o collegare Google a questo account apri il menu dell'account (il tuo avatar) → Gestisci account.")}</p>
         <UserButton />

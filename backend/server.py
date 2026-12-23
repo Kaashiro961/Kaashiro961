@@ -340,7 +340,12 @@ class NicknameIn(BaseModel):
 @api.put("/me/nickname")
 async def set_nickname(body: NicknameIn, user: User):
     """The public name of the account: shown to the table instead of the email."""
-    nick = " ".join(body.nickname.split())
+    nick = await save_nickname(user, body.nickname)
+    return {**user, "name": nick, "nickname": nick}
+
+
+async def save_nickname(user: dict, raw: str) -> str:
+    nick = " ".join(raw.split())
     if len(nick) < 3:
         raise HTTPException(422, "Nickname troppo corto")
     if await db.users.find_one({"nick_key": nick.lower(), "env": ENV, "user_id": {"$ne": user["user_id"]}}):
@@ -349,19 +354,24 @@ async def set_nickname(body: NicknameIn, user: User):
     await db.users.update_one({"user_id": uid}, {"$set": {"nickname": nick, "nick_key": nick.lower()}})
     await db.campaigns.update_many({"owner_id": uid}, {"$set": {"owner_name": nick}})
     await db.campaigns.update_many({"members.user_id": uid}, {"$set": {"members.$.name": nick}})
-    return {**user, "name": nick, "nickname": nick}
+    return nick
 
 
 class ProfileIn(BaseModel):
+    nickname: str = Field(default="", max_length=24, pattern=r"^([A-Za-z0-9À-ÿ_\-\. ]{3,24})?$")
     avatar: str = Field(default="", max_length=300, pattern=r"^(/api/files/[A-Za-z0-9]+\?k=[A-Za-z0-9_-]+)?$")
     play_pref: Literal["", "gm", "player", "both"] = ""
 
 
 @api.put("/me/profile")
 async def set_profile(body: ProfileIn, user: User):
-    """First-login welcome step (also when skipped): avatar and whether they mostly master or play."""
+    """Welcome step (also when skipped) and Settings: optional nickname, avatar and whether they mostly master or play."""
+    out = {**user}
+    if body.nickname.strip():
+        nick = await save_nickname(user, body.nickname)
+        out.update(name=nick, nickname=nick)
     await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"avatar": body.avatar, "play_pref": body.play_pref, "onboarded": True}})
-    return {**user, "avatar": body.avatar, "play_pref": body.play_pref, "onboarded": True}
+    return {**out, "avatar": body.avatar, "play_pref": body.play_pref, "onboarded": True}
 
 
 @api.get("/campaigns")

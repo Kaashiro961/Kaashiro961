@@ -285,3 +285,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Classico 5E: 15 background pubblici, Mezzelfo/Mezzorco, Tiefling / Stirpe Infernale.
 - Nebbia 3 stati (vision=explored): Inesplorato, Memoria, Vista diretta; `sightOf` / `sight_of` con muri e porte (`session.walls`), zone Buio/Illuminato, luce intensa/fioca, scurovisione in grigio; strumento Muri & porte, Azzera esplorazione, Vista Master con bordo. Memoria condivisa, salvata anche dal server.
 - Aperti: muri inviati ai giocatori, porte invisibili ai giocatori, movimento attraverso muri, iniziativa con nemici nascosti, ecc.
+
+## 2026-12-23 — Accesso e benvenuto
+- Pagina di accesso con schede Accedi / Registrati, sfondo a lume di candela, card Clerk tradotta in italiano (`@clerk/localizations` itIT) quando la lingua è IT. Email+password, Google, mostra/nascondi password e "Password dimenticata?" (codice via email) sono di Clerk.
+- Scheletro di caricamento mentre si verifica la sessione (`AuthSkeleton`). Ritorno automatico alla pagina protetta richiesta (`gv-return`) e agli inviti (`gv-invite`) dopo l'accesso.
+- Benvenuto al primo accesso (`components/Onboarding.jsx`, saltabile): nome utente, avatar, preferenza Master/Giocatore/Entrambi → `PUT /api/me/profile` (nickname incluso, salvataggio unico). Modificabili in Impostazioni (`ProfileExtras`). `/me` restituisce avatar, play_pref, onboarded (vero anche per chi ha già un nickname).
+

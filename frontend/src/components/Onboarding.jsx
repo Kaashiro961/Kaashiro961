@@ -12,6 +12,24 @@ import { useL } from "@/lib/i18n";
 
 const PREFS = [["gm", Crown, "Game Master", "Master"], ["player", Swords, "Player", "Giocatore"], ["both", Dices, "Both", "Entrambi"]];
 
+// Avatar + GM/player preference editor, reused in Settings.
+export function ProfileExtras({ me }) {
+  const { L } = useL();
+  const qc = useQueryClient();
+  const save = (patch) => api.put("/me/profile", { avatar: me.avatar || "", play_pref: me.play_pref || "", ...patch }).then(() => { qc.invalidateQueries({ queryKey: ["me"] }); toast.success(L("Profile saved", "Profilo salvato")); }, () => toast.error(L("Could not save", "Salvataggio non riuscito")));
+  return (
+    <div className="space-y-3 pt-3" data-testid="profile-extras">
+      <div className="flex items-center gap-3">
+        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border-2 border-amber-500/50 bg-slate-900">{me.avatar ? <img src={fileUrl(me.avatar)} alt="" className="h-full w-full object-cover" data-testid="settings-avatar" /> : <span className="flex h-full items-center justify-center font-display text-xl text-amber-200">{(me.name || "?").slice(0, 1).toUpperCase()}</span>}</div>
+        <UploadButton onUploaded={(f) => save({ avatar: f.url })} testid="settings-avatar-upload">{L("Change avatar", "Cambia avatar")}</UploadButton>
+        {me.avatar && <Button size="sm" variant="ghost" onClick={() => save({ avatar: "" })} data-testid="settings-avatar-remove">{L("Remove", "Rimuovi")}</Button>}
+      </div>
+      <div className="grid max-w-sm grid-cols-3 gap-2">{PREFS.map(([k, Icon, en, it]) => (
+        <button key={k} onClick={() => save({ play_pref: k })} data-testid={`settings-pref-${k}`} className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-2 text-xs transition-colors ${me.play_pref === k ? "border-amber-400 bg-amber-500/15 text-amber-200" : "text-muted-foreground hover:border-amber-500/40"}`}><Icon className="h-4 w-4" />{L(en, it)}</button>))}</div>
+    </div>
+  );
+}
+
 // First login only: nickname, optional avatar and GM/player preference. Skipping also counts as done.
 export function Onboarding() {
   const { L } = useL();
@@ -25,8 +43,7 @@ export function Onboarding() {
   const finish = async (skip) => {
     setBusy(true);
     try {
-      if (!skip && name.trim().length >= 3) await api.put("/me/nickname", { nickname: name.trim() });
-      await api.put("/me/profile", skip ? {} : { avatar: pic, play_pref: pref });
+      await api.put("/me/profile", skip ? {} : { nickname: name.trim(), avatar: pic, play_pref: pref });
       qc.invalidateQueries();
     } catch (e) {
       toast.error(e.response?.status === 409 ? L("This name is taken", "Questo nome è già in uso") : L("3 to 24 letters, numbers, spaces, . _ -", "Da 3 a 24 lettere, numeri, spazi, . _ -"));

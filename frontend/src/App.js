@@ -192,10 +192,11 @@ function Join() {
 }
 function JoinGate() {
   const { code } = useParams();
+  const qc = useQueryClient();
   return (
     <>
       <Show when="signed-in"><Onboarding /><Join /></Show>
-      <Show when="signed-out"><SignedOut onMount={() => localStorage.setItem("gv-invite", code)} /></Show>
+      <Show when="signed-out"><SignedOut onMount={() => { qc.clear(); localStorage.setItem("gv-invite", code); }} /></Show>
     </>
   );
 }
