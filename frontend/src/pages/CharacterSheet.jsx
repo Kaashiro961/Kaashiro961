@@ -50,7 +50,7 @@ export default function CharacterSheet() {
   const [resting, setResting] = useState(false);
   const [dmgType, setDmgType] = useState({});
   const { camp, me, gm } = useCamp(cid);
-  const byName = useMemo(() => Object.fromEntries([...comp.equipment, ...comp.magic].map((i) => [i.n[0], i])), [comp]);
+  const byName = useMemo(() => Object.fromEntries([...comp.equipment, ...comp.magic].flatMap((i) => [[i.n[0], i], ...(i.id && i.id !== i.n[0] ? [[i.id, i]] : [])])), [comp]);
   if (isError) return <p className="text-muted-foreground" data-testid="character-missing">{L("Character not found.", "Personaggio non trovato.")}</p>;
   if (!ch) return null;
   const d = derive(ch);

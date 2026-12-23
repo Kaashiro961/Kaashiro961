@@ -108,21 +108,51 @@ export const DIM_VISION = 4;
 export function visionOf(species) { const m = (species?.desc || "").match(/Scurovisione (\d+) m/i); return m ? Math.round(Number(m[1]) / 1.5) : DIM_VISION; }
 export function darkvisionOf(species) { const m = (species?.desc || "").match(/Scurovisione (\d+) m/i); return m ? Math.round(Number(m[1]) / 1.5) : 0; }
 export const tokenVision = (t) => t.vision ?? (t.kind === "character" ? 12 : 0);
-export const tokenLight = (t) => t.light || 0;
+export const tokenLight = (t) => (t.light || 0) + (t.dim || 0);
 export const tokenDark = (t) => t.darkvision ?? (t.kind === "character" && tokenVision(t) > DIM_VISION ? tokenVision(t) : 0);
 export const isAlly = (t) => (t.side || (t.kind === "character" ? "ally" : "enemy")) === "ally";
-const addCircle = (s, t, v, cells) => {
+// Walls and closed doors are segments on grid lines; an open door lets sight through.
+export const blocking = (s) => (s.walls || []).filter((w) => !(w.door && w.open));
+const hits = (ax, ay, bx, by, w) => {
+  const ex = bx - ax, ey = by - ay, fx = w.x2 - w.x1, fy = w.y2 - w.y1, d = ex * fy - ey * fx;
+  if (!d) return false;
+  const t = ((w.x1 - ax) * fy - (w.y1 - ay) * fx) / d, u = ((w.x1 - ax) * ey - (w.y1 - ay) * ex) / d;
+  return t > 1e-6 && t < 1 - 1e-6 && u >= -1e-6 && u <= 1 + 1e-6;
+};
+// Calls fn(cell, distance in squares) for every cell within v squares of t that it has line of sight to.
+const scan = (s, t, v, walls, fn) => {
   const g = s.map.grid, size = t.size || 1, tx = t.x / g + size / 2, ty = t.y / g + size / 2, r = v + size / 2;
   for (let cy = Math.max(0, Math.floor(ty - r) - 1); cy < Math.min(s.map.rows, Math.floor(ty + r) + 2); cy++)
-    for (let cx = Math.max(0, Math.floor(tx - r) - 1); cx < Math.min(s.map.cols, Math.floor(tx + r) + 2); cx++)
-      if ((cx + 0.5 - tx) ** 2 + (cy + 0.5 - ty) ** 2 <= r * r) cells.add(`${cx},${cy}`);
+    for (let cx = Math.max(0, Math.floor(tx - r) - 1); cx < Math.min(s.map.cols, Math.floor(tx + r) + 2); cx++) {
+      const d2 = (cx + 0.5 - tx) ** 2 + (cy + 0.5 - ty) ** 2;
+      if (d2 <= r * r && !walls.some((w) => hits(tx * g, ty * g, (cx + 0.5) * g, (cy + 0.5) * g, w))) fn(`${cx},${cy}`, Math.sqrt(d2) - size / 2);
+    }
 };
+const addCircle = (s, t, v, cells) => scan(s, t, v, blocking(s), (c) => cells.add(c));
 // Darkness cells that can be seen: light sources on any token, darkvision of allied tokens.
 export function litCells(s) {
   const cells = new Set();
   s.tokens.forEach((t) => { const v = Math.max(tokenLight(t), isAlly(t) ? tokenDark(t) : 0); if (v > 0 && !t.hidden) addCircle(s, t, v, cells); });
   return cells;
 }
+// 5E sight for the viewing tokens: lit areas within sight range, darkness only where a light source reaches
+// (bright or dim) or within darkvision (seen in grey). Everything respects walls and closed doors.
+export function sightOf(s, viewers) {
+  const walls = blocking(s), dark = new Set(s.dark || []), light = new Map(), seen = new Set(), dv = new Set(), dim = new Set();
+  s.tokens.forEach((t) => { const b = t.light || 0, all = tokenLight(t); if (!t.hidden && all > 0) scan(s, t, all, walls, (c, d) => { if (d <= b || light.get(c) !== "bright") light.set(c, d <= b ? "bright" : "dim"); }); });
+  viewers.forEach((t) => {
+    if (t.hidden) return;
+    const sight = tokenVision(t), dvR = tokenDark(t);
+    scan(s, t, Math.max(sight, dvR), walls, (c, d) => {
+      if (!dark.has(c)) { if (d <= sight) { seen.add(c); dv.delete(c); } return; }
+      const l = light.get(c);
+      if (l && d <= sight) { seen.add(c); dv.delete(c); if (l === "dim") dim.add(c); else dim.delete(c); } else if (d <= dvR && !seen.has(c)) { seen.add(c); dv.add(c); }
+    });
+  });
+  return { seen, dv, dim };
+}
+// Party members whose eyes a viewer uses: their own characters' tokens, or every ally if they have none.
+export const viewersOf = (s, mine) => { const allies = s.tokens.filter(isAlly), own = mine ? allies.filter((t) => t.kind === "character" && mine.has(t.ref)) : []; return own.length ? own : allies; };
 export const tokenSpeed = (t) => t.speed ?? 6;
 
 export function visionCells(s) {

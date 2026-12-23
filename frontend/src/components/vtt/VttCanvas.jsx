@@ -1,10 +1,19 @@
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fileUrl, uid } from "@/lib/api";
-import { castGeometry, isAlly, litCells, tokenLight, tokenVision, visionCells } from "@/lib/cast";
+import { castGeometry, isAlly, litCells, sightOf, tokenLight, tokenVision, viewersOf } from "@/lib/cast";
 import { Weather } from "@/components/vtt/Weather";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// Square cells as one SVG path, merging horizontal runs.
+const cellsPath = (cells, g) => {
+  const rows = {};
+  cells.forEach((c) => { const [x, y] = c.split(",").map(Number); (rows[y] = rows[y] || []).push(x); });
+  return Object.entries(rows).map(([y, xs]) => { xs.sort((a, b) => a - b); let d = "", st = xs[0], pv = xs[0]; for (let i = 1; i <= xs.length; i++) { if (xs[i] === pv + 1) { pv = xs[i]; continue; } d += `M${st * g} ${y * g}h${(pv - st + 1) * g}v${g}h${-(pv - st + 1) * g}z`; st = pv = xs[i]; } return d; }).join("");
+};
+// Outline of a set of cells (what the players see now, drawn for the GM).
+const edgesPath = (set, g) => { let d = ""; set.forEach((c) => { const [x, y] = c.split(",").map(Number); if (!set.has(`${x},${y - 1}`)) d += `M${x * g} ${y * g}h${g}`; if (!set.has(`${x},${y + 1}`)) d += `M${x * g} ${(y + 1) * g}h${g}`; if (!set.has(`${x - 1},${y}`)) d += `M${x * g} ${y * g}v${g}`; if (!set.has(`${x + 1},${y}`)) d += `M${(x + 1) * g} ${y * g}v${g}`; }); return d; };
+const segDist = (px, py, w) => { const dx = w.x2 - w.x1, dy = w.y2 - w.y1, l = dx * dx + dy * dy, t = l ? clamp(((px - w.x1) * dx + (py - w.y1) * dy) / l, 0, 1) : 0; return Math.hypot(px - w.x1 - t * dx, py - w.y1 - t * dy); };
 
 function AreaShape({ a, g, ghost }) {
   const L = a.size * g, common = { fill: a.color, fillOpacity: ghost ? 0.2 : 0.28, stroke: a.color, strokeWidth: 2, strokeDasharray: ghost ? "8 5" : undefined };
@@ -14,18 +23,23 @@ function AreaShape({ a, g, ghost }) {
   return <rect x={0} y={-g / 2} width={L} height={g} {...common} />;
 }
 
-export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active, aim, onAimToken, onDropToken }) {
+export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opts, gm, selected, setSelected, canDrag, onPlaced, pings = [], onPing, cast, onCastPoint, moveCheck, active, aim, onAimToken, onDropToken, mine }) {
   const svg = useRef(null);
   const [view, setView] = useState({ x: 24, y: 24, k: 1 });
   const [drag, setDrag] = useState(null);
   const [cur, setCur] = useState(null);
   const g = s.map.grid, W = s.map.cols * g, H = s.map.rows * g;
   const seeing = s.fog_enabled && s.vision && s.vision !== "off";
-  const fog = useMemo(() => { if (!s.fog_enabled) return []; if (!seeing) return s.fog; const lit = visionCells(s); return s.fog.filter((c) => !lit.has(c)); }, [s, seeing]);
+  const viewers = useMemo(() => viewersOf(s, gm ? null : mine), [s, gm, mine]);
+  const sight = useMemo(() => (seeing ? sightOf(s, viewers) : null), [s, seeing, viewers]);
+  const fog = useMemo(() => { if (!s.fog_enabled) return []; if (!sight) return s.fog; return s.fog.filter((c) => !sight.seen.has(c)); }, [s, sight]);
   const fogSet = new Set(fog);
-  const unlit = useMemo(() => { if (!s.fog_enabled || !s.dark?.length) return []; const lit = litCells(s); return s.dark.filter((c) => !lit.has(c) && !fogSet.has(c)); }, [s, fog]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Explored but out of sight: map stays visible, dimmed; creatures there are hidden.
+  const memory = useMemo(() => { if (!sight || gm) return []; const out = []; for (let y = 0; y < s.map.rows; y++) for (let x = 0; x < s.map.cols; x++) { const c = `${x},${y}`; if (!sight.seen.has(c) && !fogSet.has(c)) out.push(c); } return out; }, [sight, gm, fog, s.map.rows, s.map.cols]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unlit = useMemo(() => { if (sight || !s.fog_enabled || !s.dark?.length) return []; const lit = litCells(s); return s.dark.filter((c) => !lit.has(c) && !fogSet.has(c)); }, [s, fog, sight]); // eslint-disable-line react-hooks/exhaustive-deps
   const unlitSet = new Set(unlit);
-  const layer = opts.fogLayer === "dark" ? "dark" : "fog";
+  const layer = opts.fogLayer === "fog" ? "fog" : "dark";
+  const snapG = (v) => Math.round(v / g) * g;
   const pt = (e) => { const r = svg.current.getBoundingClientRect(); return [(e.clientX - r.left - view.x) / view.k, (e.clientY - r.top - view.y) / view.k]; };
   const cellOf = (x, y) => `${Math.floor(x / g)},${Math.floor(y / g)}`;
   const ping = (e) => { const [x, y] = pt(e); onPing?.(Math.round(x), Math.round(y)); };
@@ -44,7 +58,11 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
     if (e.button === 2 || tool === "pan" || tool === "select" || tool === "erase") { if (tool === "select") setSelected(null); return setDrag({ kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y }); }
     if (tool === "measure") return setDrag({ kind: "measure", x1: x, y1: y, x2: x, y2: y });
     if (tool === "draw") return setDrag({ kind: "draw", pts: [[x, y]] });
-    if (tool === "fog") { const hide = opts.fogMode ? opts.fogMode === "cover" : !new Set(s[layer] || []).has(cellOf(x, y)); paintFog(x, y, hide); return setDrag({ kind: "fog", hide }); }
+    if (tool === "fog") { const hide = opts.fogLayer === "lit" ? false : opts.fogMode ? opts.fogMode === "cover" : !new Set(s[layer] || []).has(cellOf(x, y)); paintFog(x, y, hide); return setDrag({ kind: "fog", hide }); }
+    if (tool === "wall") {
+      if (opts.wallKind === "erase") { const w = (s.walls || []).filter((q) => segDist(x, y, q) < g / 3).sort((a, b) => segDist(x, y, a) - segDist(x, y, b))[0]; if (w) update((p) => ({ walls: (p.walls || []).filter((q) => q.id !== w.id) })); return undefined; }
+      return setDrag({ kind: "wall", x1: snapG(x), y1: snapG(y), x2: snapG(x), y2: snapG(y) });
+    }
     if (tool === "area") {
       const a = { id: uid(), shape: opts.shape, size: opts.size, color: opts.color, label: opts.label || "", rot: 0, x: Math.round(x / g) * g, y: Math.round(y / g) * g };
       update((p) => ({ areas: [...p.areas, a] })); setSelected({ kind: "area", id: a.id }); onPlaced?.();
@@ -68,6 +86,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
     else if (drag.kind === "measure") setDrag({ ...drag, x2: x, y2: y });
     else if (drag.kind === "draw") setDrag({ ...drag, pts: [...drag.pts, [Math.round(x), Math.round(y)]] });
     else if (drag.kind === "fog") paintFog(x, y, drag.hide);
+    else if (drag.kind === "wall") setDrag({ ...drag, x2: clamp(snapG(x), 0, W), y2: clamp(snapG(y), 0, H) });
     else setDrag({ ...drag, x: x - drag.ox, y: y - drag.oy });
   };
   const up = () => {
@@ -75,6 +94,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
     const d = drag;
     setDrag(null);
     if (d.kind === "draw" && d.pts.length > 1) update((p) => ({ drawings: [...p.drawings, { id: uid(), color: opts.color, width: opts.width, points: d.pts.map((q) => q.join(",")).join(" ") }] }));
+    if (d.kind === "wall" && (d.x1 !== d.x2 || d.y1 !== d.y2)) update((p) => ({ walls: [...(p.walls || []), { id: uid(), x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2, door: opts.wallKind === "door", open: false }] }));
     const snap = (v, step) => Math.round(v / step) * step;
     if (d.kind === "token") {
       const t = s.tokens.find((x) => x.id === d.id), size = (t?.size || 1) * g;
@@ -133,7 +153,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
             </g>); })()}
           {s.tokens.map((t) => {
             const [x, y] = at("token", t), size = (t.size || 1) * g, r = size / 2 - 3;
-            if (!gm && (t.hidden || fogSet.has(cellOf(x + 1, y + 1)) || (!isAlly(t) && unlitSet.has(cellOf(x + 1, y + 1))))) return null;
+            if (!gm && (t.hidden || fogSet.has(cellOf(x + 1, y + 1)) || (!isAlly(t) && (sight ? !sight.seen.has(cellOf(x + 1, y + 1)) : unlitSet.has(cellOf(x + 1, y + 1)))))) return null;
             return (
               <g key={t.id} transform={`translate(${x},${y})`} opacity={t.hidden ? 0.45 : 1} onPointerDown={(e) => grab(e, "token", t)} data-testid={`vtt-token-${t.id}`} style={{ cursor: aim ? "crosshair" : tool === "select" && !cast ? "grab" : undefined }}>
                 {aim && t.id !== aim.tokenId && aim.ok(t) && <circle cx={size / 2} cy={size / 2} r={size / 2 + 3} fill="none" stroke="#ef4444" strokeWidth="3" data-testid={`aim-ok-${t.id}`}><animate attributeName="stroke-opacity" values="1;0.35;1" dur="1.2s" repeatCount="indefinite" /></circle>}
@@ -151,8 +171,21 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
                 <text x={size / 2} y={size + 13} textAnchor="middle" fontSize="12" fill="#f8fafc" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke">{t.name.length > 14 ? `${t.name.slice(0, 13)}…` : t.name}</text>
               </g>);
           })}
-          {unlit.length > 0 && <path d={unlit.map((c) => { const [cx, cy] = c.split(",").map(Number); return `M${cx * g} ${cy * g}h${g}v${g}h${-g}z`; }).join("")} fill={gm ? "url(#vtt-dark-gm)" : "#05070b"} fillOpacity={gm ? 1 : 0.66} pointerEvents="none" data-testid="vtt-dark" data-cells={unlit.length} />}
-          {fog.length > 0 && <path d={fog.map((c) => { const [cx, cy] = c.split(",").map(Number); return `M${cx * g} ${cy * g}h${g}v${g}h${-g}z`; }).join("")} fill={gm ? "url(#vtt-fog-gm)" : "#05070b"} stroke={gm ? "none" : "#05070b"} strokeWidth={4} strokeLinejoin="round" pointerEvents="none" data-testid="vtt-fog" data-cells={fog.length} />}
+          {unlit.length > 0 && <path d={cellsPath(unlit, g)} fill={gm ? "url(#vtt-dark-gm)" : "#05070b"} fillOpacity={gm ? 1 : 0.66} pointerEvents="none" data-testid="vtt-dark" data-cells={unlit.length} />}
+          {sight && gm && s.dark?.length > 0 && <path d={cellsPath(s.dark, g)} fill="url(#vtt-dark-gm)" pointerEvents="none" data-testid="vtt-dark" data-cells={s.dark.length} />}
+          {sight && !gm && sight.dv.size > 0 && <path d={cellsPath(sight.dv, g)} fill="#7c7c7c" style={{ mixBlendMode: "saturation" }} pointerEvents="none" data-testid="vtt-darkvision" data-cells={sight.dv.size} />}
+          {sight && !gm && (sight.dv.size > 0 || sight.dim.size > 0) && <path d={cellsPath([...sight.dv, ...sight.dim], g)} fill="#05070b" fillOpacity="0.28" pointerEvents="none" data-testid="vtt-dim" />}
+          {memory.length > 0 && <path d={cellsPath(memory, g)} fill={s.vision === "live" ? "#09090b" : "rgb(10,12,18)"} fillOpacity={s.vision === "live" ? 1 : 0.65} pointerEvents="none" data-testid="vtt-memory" data-cells={memory.length} />}
+          {fog.length > 0 && <path d={cellsPath(fog, g)} fill={gm ? "url(#vtt-fog-gm)" : "#09090b"} stroke={gm ? "none" : "#09090b"} strokeWidth={4} strokeLinejoin="round" pointerEvents="none" data-testid="vtt-fog" data-cells={fog.length} />}
+          {sight && gm && sight.seen.size > 0 && <path d={edgesPath(sight.seen, g)} fill="none" stroke="#7dd3fc" strokeOpacity="0.7" strokeWidth={2 / view.k} strokeDasharray="6 5" pointerEvents="none" data-testid="vtt-party-sight" data-cells={sight.seen.size} />}
+          {gm && (s.walls || []).map((w) => { const open = w.door && w.open, mx = (w.x1 + w.x2) / 2, my = (w.y1 + w.y2) / 2, eraser = tool === "wall" && opts.wallKind === "erase"; return (
+            <g key={w.id} data-testid={`vtt-wall-${w.id}`} data-door={w.door ? (open ? "open" : "closed") : "no"}>
+              <line x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke={w.door ? (open ? "#4ade80" : "#c2410c") : "#f59e0b"} strokeWidth={w.door ? 6 : 4} strokeDasharray={open ? "7 6" : undefined} strokeLinecap="round" pointerEvents="none" />
+              {eraser && <line x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke="#ef4444" strokeOpacity="0.35" strokeWidth="10" pointerEvents="none" />}
+              {w.door && <rect x={mx - 8} y={my - 8} width="16" height="16" rx="3" fill={open ? "#14532d" : "#7c2d12"} stroke="#fde68a" strokeWidth="1.5" style={{ cursor: "pointer" }} data-testid={`vtt-door-${w.id}`}
+                onPointerDown={(e) => { if (eraser) return; e.stopPropagation(); update((p) => ({ walls: (p.walls || []).map((q) => (q.id === w.id ? { ...q, open: !q.open } : q)) })); }}><title>{open ? "Chiudi porta / Close door" : "Apri porta / Open door"}</title></rect>}
+            </g>); })}
+          {drag?.kind === "wall" && <line x1={drag.x1} y1={drag.y1} x2={drag.x2} y2={drag.y2} stroke={opts.wallKind === "door" ? "#c2410c" : "#f59e0b"} strokeWidth={5} strokeDasharray="8 5" strokeLinecap="round" pointerEvents="none" data-testid="vtt-wall-preview" />}
           {geo && <g pointerEvents="none" data-testid="vtt-cast-preview" data-out={geo.out ? "1" : "0"}>
             {geo.origin && geo.rangePx > 0 && <circle cx={geo.origin[0]} cy={geo.origin[1]} r={geo.rangePx + g / 2} fill="#38bdf8" fillOpacity="0.05" stroke="#38bdf8" strokeWidth={2 / view.k} strokeDasharray="10 8" data-testid="vtt-cast-range" />}
             {geo.area && <g transform={`translate(${geo.area.x},${geo.area.y}) rotate(${geo.area.rot || 0})`} data-testid="vtt-cast-area"><AreaShape a={{ ...geo.area, color: castColor }} g={g} ghost={!cast.pin} /></g>}

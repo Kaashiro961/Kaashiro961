@@ -158,6 +158,7 @@ class Session(Scoped):
     drawings: list[dict[str, Any]] = []
     fog: list[str] = []
     dark: list[str] = []
+    walls: list[dict] = []
     fog_enabled: bool = False
     weather: Literal["none", "rain", "storm", "snow", "fog", "embers", "sand"] = "none"
     weather_level: int = Field(default=2, ge=1, le=3)
@@ -512,8 +513,12 @@ async def get_board(cid: str, user: User):
     board = {**board, "cards": [{**c, "codex_dead": True} if c.get("ref") in dead else c for c in board["cards"]]}
     if ctx["camp"].get("owner_id") == user["user_id"]:
         return board
+    return player_board(board)
+
+
+def player_board(board: dict) -> dict:
     gone = {f"c:{c['id']}" for c in board["cards"] if c.get("hidden")}
-    return {"cards": [{k: v for k, v in c.items() if k != "secret"} for c in board["cards"] if not c.get("hidden")], "pos": board.get("pos", {}), "links": [x for x in board.get("links", []) if x["a"] not in gone and x["b"] not in gone]}
+    return {"cards": [{k: v for k, v in c.items() if k != "secret"} for c in board["cards"] if not c.get("hidden")], "pos": {k: v for k, v in board.get("pos", {}).items() if k not in gone}, "links": [x for x in board.get("links", []) if x["a"] not in gone and x["b"] not in gone]}
 
 
 @api.put("/campaigns/{cid}/board")
@@ -545,7 +550,7 @@ async def put_board(cid: str, body: BoardIn, user: User):
         board["links"] += [x for x in old.get("links", []) if x["a"] in gone or x["b"] in gone]
         board["pos"] = {**{k: v for k, v in old.get("pos", {}).items() if k in gone}, **board["pos"]}
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"board": board}})
-    return board
+    return board if master else player_board(board)
 
 
 @api.delete("/campaigns/{cid}/members/{member_id}")
@@ -629,15 +634,19 @@ def recent_pings(doc: dict) -> list[dict]:
     return [p for p in ((doc.get("inbox") or {}).get("pings") or {}).values() if p.get("ts", 0) > limit]
 
 
-def vision_cells(doc: dict) -> set[str]:
-    """Cells lit by the vision radius of tokens (no walls)."""
+def _grid(doc: dict) -> tuple[float, int, int]:
     m = doc.get("map") or {}
-    g, cols, rows = m.get("grid") or 50, m.get("cols", 30), m.get("rows", 20)
+    return m.get("grid") or 50, m.get("cols", 30), m.get("rows", 20)
+
+
+def vision_cells(doc: dict) -> set[str]:
+    """Cells within the vision radius of tokens, blocked by walls."""
     cells: set[str] = set()
+    walls = blocking_walls(doc)
     for t in doc.get("tokens") or []:
         v = token_vision(t)
         if v > 0 and not t.get("hidden"):
-            add_circle(cells, t, v, g, cols, rows)
+            scan(doc, t, v, walls, lambda c, d: cells.add(c))
     return cells
 
 
@@ -646,32 +655,70 @@ def token_vision(t: dict) -> float:
     return (12 if t.get("kind") == "character" else 0) if v is None else v
 
 
+def token_dark(t: dict) -> float:
+    dv = t.get("darkvision")
+    return (token_vision(t) if t.get("kind") == "character" and token_vision(t) > 4 else 0) if dv is None else dv
+
+
 def is_ally(t: dict) -> bool:
     return (t.get("side") or ("ally" if t.get("kind") == "character" else "enemy")) == "ally"
 
 
-def add_circle(cells: set[str], t: dict, v: float, g: float, cols: int, rows: int) -> None:
+def blocking_walls(doc: dict) -> list[dict]:
+    return [w for w in doc.get("walls") or [] if not (w.get("door") and w.get("open"))]
+
+
+def _hits(ax: float, ay: float, bx: float, by: float, w: dict) -> bool:
+    ex, ey = bx - ax, by - ay
+    fx, fy = w.get("x2", 0) - w.get("x1", 0), w.get("y2", 0) - w.get("y1", 0)
+    d = ex * fy - ey * fx
+    if not d:
+        return False
+    t = ((w.get("x1", 0) - ax) * fy - (w.get("y1", 0) - ay) * fx) / d
+    u = ((w.get("x1", 0) - ax) * ey - (w.get("y1", 0) - ay) * ex) / d
+    return 1e-6 < t < 1 - 1e-6 and -1e-6 <= u <= 1 + 1e-6
+
+
+def scan(doc: dict, t: dict, v: float, walls: list[dict], fn) -> None:
+    """fn(cell, distance in squares) for every cell within v squares of t in line of sight."""
+    g, cols, rows = _grid(doc)
     size = t.get("size") or 1
     tx, ty, r = t.get("x", 0) / g + size / 2, t.get("y", 0) / g + size / 2, v + size / 2
     for cy in range(max(0, int(ty - r) - 1), min(rows, int(ty + r) + 2)):
         for cx in range(max(0, int(tx - r) - 1), min(cols, int(tx + r) + 2)):
-            if (cx + 0.5 - tx) ** 2 + (cy + 0.5 - ty) ** 2 <= r * r:
-                cells.add(f"{cx},{cy}")
+            d2 = (cx + 0.5 - tx) ** 2 + (cy + 0.5 - ty) ** 2
+            if d2 <= r * r and not any(_hits(tx * g, ty * g, (cx + 0.5) * g, (cy + 0.5) * g, w) for w in walls):
+                fn(f"{cx},{cy}", d2 ** 0.5 - size / 2)
 
 
 def lit_cells(doc: dict) -> set[str]:
     """Darkness cells that can be seen: light sources on any token, darkvision of allied tokens."""
-    m = doc.get("map") or {}
-    g, cols, rows = m.get("grid") or 50, m.get("cols", 30), m.get("rows", 20)
     cells: set[str] = set()
+    walls = blocking_walls(doc)
     for t in doc.get("tokens") or []:
-        dv = t.get("darkvision")
-        if dv is None:
-            dv = token_vision(t) if t.get("kind") == "character" and token_vision(t) > 4 else 0
-        v = max(t.get("light") or 0, dv if is_ally(t) else 0)
+        v = max((t.get("light") or 0) + (t.get("dim") or 0), token_dark(t) if is_ally(t) else 0)
         if v > 0 and not t.get("hidden"):
-            add_circle(cells, t, v, g, cols, rows)
+            scan(doc, t, v, walls, lambda c, d: cells.add(c))
     return cells
+
+
+def sight_of(doc: dict, viewers: list[dict]) -> set[str]:
+    """Cells the viewing tokens see now (5E: lit areas, light sources in darkness, darkvision), mirrors sightOf in cast.js."""
+    walls, dark, light, seen = blocking_walls(doc), set(doc.get("dark") or []), {}, set()
+    for t in doc.get("tokens") or []:
+        b, total = t.get("light") or 0, (t.get("light") or 0) + (t.get("dim") or 0)
+        if total > 0 and not t.get("hidden"):
+            scan(doc, t, total, walls, lambda c, d: light.__setitem__(c, True))
+    for t in viewers:
+        if t.get("hidden"):
+            continue
+        sight, dv = token_vision(t), token_dark(t)
+
+        def see(c: str, d: float, sight=sight, dv=dv) -> None:
+            if (c not in dark and d <= sight) or (c in dark and ((light.get(c) and d <= sight) or d <= dv)):
+                seen.add(c)
+        scan(doc, t, max(sight, dv), walls, see)
+    return seen
 
 
 async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
@@ -681,6 +728,7 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
     if name == "homebrew" and not await owner_is_pro(ctx["camp"]):  # PDF manuals are shared with the table only on Pro
         outs = [o for o in outs if o.get("kind") != "manual" and not (o.get("data") or {}).get("manual")]
     hid = await hidden_entity_ids(ctx) if name in ("entities", "maps", "events") else set()
+    mine = {str(c["_id"]) async for c in db.characters.find({"campaign_id": ctx["cid"], "owner_id": ctx["uid"]}, {"_id": 1})} if name == "sessions" else set()
     gone = (lambda eid: True) if hid is None else (lambda eid: eid in hid)
     for o in outs:
         if name == "characters" and o.get("owner_id") != ctx["uid"]:
@@ -697,12 +745,18 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
             with_inbox(o)
             g = o["map"].get("grid") or 50
             fog = set(o["fog"]) if o["fog_enabled"] else set()
-            if fog and o.get("vision", "off") != "off":
-                fog -= vision_cells(o)
-            o["fog"] = sorted(fog)
-            unlit = (set(o.get("dark") or []) - lit_cells(o)) if o["fog_enabled"] else set()
             cell = lambda t: f"{int((t.get('x', 0) + 1) // g)},{int((t.get('y', 0) + 1) // g)}"  # noqa: E731
-            o["tokens"] = [t for t in o["tokens"] if not t.get("hidden") and cell(t) not in fog and (is_ally(t) or cell(t) not in unlit)]
+            if o["fog_enabled"] and o.get("vision", "off") != "off":
+                allies = [t for t in o["tokens"] if is_ally(t)]
+                own = [t for t in allies if t.get("kind") == "character" and t.get("ref") in mine]
+                seen = sight_of(o, own or allies)
+                fog -= seen
+                o["fog"] = sorted(fog)
+                o["tokens"] = [t for t in o["tokens"] if not t.get("hidden") and cell(t) not in fog and (is_ally(t) or cell(t) in seen)]
+            else:
+                o["fog"] = sorted(fog)
+                unlit = (set(o.get("dark") or []) - lit_cells(o)) if o["fog_enabled"] else set()
+                o["tokens"] = [t for t in o["tokens"] if not t.get("hidden") and cell(t) not in fog and (is_ally(t) or cell(t) not in unlit)]
             o["handouts"] = [h for h in o["handouts"] if h.get("id") == o["shown_handout"]]
             o["notes"], o["inbox"] = "", {}
     return outs

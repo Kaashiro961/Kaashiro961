@@ -14,7 +14,7 @@ export function parseEquip(str) {
   return str.split(",").map((raw) => {
     const m = raw.trim().match(/^(\d+)\s+(.*)$/);
     const name = m ? m[2] : raw.trim();
-    const armor = ARMOR.find((a) => a.id === name);
+    const armor = ARMOR.find((a) => a.id === name || a.n[0] === name);
     return { id: uid(), name, qty: m ? Number(m[1]) : 1, equipped: !!armor, ref: EQUIPMENT.some((e) => e.id === name) ? name : "" };
   });
 }
@@ -85,7 +85,7 @@ export function derive(ch) {
   hp += ch.extra?.hp_bonus || 0;
   const hpAuto = Math.max(hp, cls ? 1 : 0);
   hp = Number(ch.extra?.hp_manual) > 0 ? Math.floor(Number(ch.extra.hp_manual)) : hpAuto;
-  const worn = (ch.inventory || []).filter((i) => i.equipped).map((i) => ARMOR.find((a) => a.id === i.name) || ARMOR.find((a) => a.id === i.as)).filter(Boolean);
+  const worn = (ch.inventory || []).filter((i) => i.equipped).map((i) => ARMOR.find((a) => a.id === i.name || a.n[0] === i.name) || ARMOR.find((a) => a.id === i.as)).filter(Boolean);
   const body = worn.find((a) => a.category !== "Shield"), shield = worn.find((a) => a.category === "Shield");
   let ac = 10 + mods.dex;
   if (body) ac = body.ac + (body.cap < 0 ? mods.dex : Math.min(mods.dex, body.cap));
@@ -118,7 +118,7 @@ export function derive(ch) {
 // Weapon attacks from the inventory, plus subclass weapons from the private pack.
 export function attacksOf(ch, d) {
   const monk = d.parts.find((p) => p.id === "monk")?.level || 0, md = martialDie(monk), best = Math.max(d.mods.str, d.mods.dex);
-  const out = (ch.inventory || []).map((i) => WEAPONS.find((w) => w.id === i.name)).filter((w, i, a) => w && a.indexOf(w) === i).map((w) => {
+  const out = (ch.inventory || []).map((i) => WEAPONS.find((w) => w.id === i.name || w.n[0] === i.name)).filter((w, i, a) => w && a.indexOf(w) === i).map((w) => {
     const monkW = monk && (w.category === "Simple Melee" || (w.category === "Martial Melee" && /Light/.test(w.properties)));
     const am = (w.category || "").includes("Ranged") ? d.mods.dex : monkW || /Finesse/.test(w.properties) ? best : d.mods.str;
     const dice = w.damage.split(" ")[0], die = dice.match(/^1d(\d+)$/);
