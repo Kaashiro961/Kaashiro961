@@ -347,7 +347,7 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 
 ## 2026-12-28 — Piani, prova 14 giorni, piano Giocatore, soprannomi per campagna, strumenti IA personaggio, scheda (iteration_16, test INCOMPLETO)
 - Tier "player" (0,99 €/mese, 10 €/anno; pro_plan player_*), LOW=(free,player); inv_master per creare campagne investigative; condivisione Master rimossa (ai_account = chiamante, PDF/dadi/puntatore dal proprio piano).
-- Prova 14 giorni via Stripe subscription_data.trial_period_days sul primo abbonamento (trial_until, trial_started); niente più prova automatica alla prima campagna. setup_stripe.sync() all'avvio crea i prezzi (anche in produzione).
+- Prova 14 giorni via Stripe subscription_data.trial_period_days sul primo abbonamento (trial_until, trial_started); niente più prova automatica alla prima campagna. SOSPESA su richiesta utente: TRIAL_ON = False in server.py, banner nascosto in Plan.jsx (riattivabile). setup_stripe.sync() all'avvio crea i prezzi (anche in produzione).
 - PUT /api/campaigns/{cid}/nickname (owner_nick / members.nick), CampNick in Panoramica; ctx["name"] usato in chat/ping/area/rtc.
 - Solitaria per giocatori (codex senza segreti), il master legge le partite dei giocatori (table, sola lettura).
 - /api/ai/character, /api/ai/portrait, /api/ai/build (advice|fight), 402 plan_ai_char per Free; AiCharacter.jsx, BuildTest.

@@ -270,6 +270,8 @@ def owner_emails() -> set:
 
 
 FREE_CAMPAIGNS, FREE_PLAYERS, TRIAL_DAYS = 1, 4, 14
+TRIAL_ON = False  # the 14-day trial on the first subscription is paused
+
 # Limits per plan: free, adv (Adventurer), pro. None = unlimited. Manuals: (how many, MB per file, MB in total).
 LOW = ("free", "player")  # plans without the Master tools
 CAMPAIGNS = {"free": 1, "player": 1, "adv": 3, "pro": None}
@@ -3347,7 +3349,7 @@ def _create_checkout(body: CheckoutIn, user: dict):
                   metadata={"user_id": user["user_id"], "lookup_key": body.lookup_key})
     if loyal and body.lookup_key.endswith("monthly") and user["pack_offer_days"] > 0:
         kwargs["discounts"] = [{"coupon": "pack_intro_adv" if body.lookup_key.startswith("adv") else "pack_intro_pro"}]
-    if body.lookup_key != PACK and not user["trial_used"]:  # 14 free days on the first subscription, charged after unless cancelled
+    if TRIAL_ON and body.lookup_key != PACK and not user["trial_used"]:  # 14 free days on the first subscription (paused for now)
         kwargs["subscription_data"] = {"trial_period_days": TRIAL_DAYS}
         kwargs["metadata"]["trial"] = "1"
     try:
