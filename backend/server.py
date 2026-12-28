@@ -2145,6 +2145,9 @@ async def import_campaign(body: BackupIn, user: User):
     cases = [x for x in swap(b.get("cases")) if isinstance(x, dict)][:60] if isinstance(b.get("cases"), list) else []
     at = src.get("atmo") if isinstance(src.get("atmo"), dict) else None
     atmo = {"theme": at["theme"], "accent": str(at.get("accent") or "")[:7] if re.fullmatch(r"#[0-9a-fA-F]{6}", str(at.get("accent") or "")) else "", "name": str(at.get("name") or "")[:120]} if at and at.get("theme") in ("classic", "noir", "epic", "horror") else None
+    if atmo:
+        with suppress(ValueError):
+            atmo["palette"] = Palette.model_validate(at.get("palette") or {}).model_dump()
     base = str(src.get("base_manual") or "")
     try:
         custom = AtmoCustom.model_validate(src["atmo_custom"]).model_dump() if isinstance(src.get("atmo_custom"), dict) else None
@@ -2767,8 +2770,9 @@ async def manual_style(mid: str, user: User):
         js = json.loads(re.search(r"\{.*\}", reply, re.S).group(0))
         st = AtmoCustom.model_validate({"theme": js.get("theme") if js.get("theme") in ("classic", "noir", "epic", "horror") else "classic", "accent": js.get("accent", ""),
                                         "palette": {k: js.get(k, "") for k in ("bg", "panel", "text", "font")}})
-    except Exception as e:  # unreadable answer: the manual keeps its current look
+    except Exception as e:  # unreadable answer: the manual keeps its current look and the credit comes back
         logger.warning("manual style failed: %s", e)
+        await ai_spend(account, -1)
         raise HTTPException(502, "style_failed") from e
     patch = {"theme": st.theme, "accent": st.accent, "palette": st.palette.model_dump()}
     await db.manuals.update_one({"_id": d["_id"]}, {"$set": patch})

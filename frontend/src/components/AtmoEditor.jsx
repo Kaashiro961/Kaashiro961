@@ -36,7 +36,7 @@ export function AtmoEditor({ camp, open, onClose }) {
     <Modal open={open} onClose={onClose} title={L("Campaign style", "Stile della campagna")} testid="atmo-editor">
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-2">{STYLES.map((t) => (
-          <button key={t} type="button" onClick={() => setF({ ...f, theme: t })} data-testid={`atmo-style-${t}`}
+          <button key={t} type="button" onClick={() => setF(t === f.theme ? f : { theme: t, accent: "", palette: { bg: "", panel: "", text: "", font: "" } })} data-testid={`atmo-style-${t}`}
             className={`relative h-20 overflow-hidden rounded-md border text-left transition-transform hover:-translate-y-0.5 ${f.theme === t ? "border-amber-400 ring-2 ring-amber-400/60" : ""}`}
             style={{ backgroundImage: `linear-gradient(transparent, rgba(0,0,0,.85)), url(/atmo/${t}.webp)`, backgroundSize: "cover", backgroundPosition: "center" }}>
             <span className="absolute bottom-1.5 left-2 text-xs font-semibold text-white">{L(...ATMOS[t].n)}</span>
