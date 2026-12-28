@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Crown, Gift, Minus } from "lucide-react";
@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 import { Modal } from "@/components/common";
 import { reportConversion } from "@/lib/googleAds";
+import { PayModal } from "@/components/PayPalCheckout";
 
 // [base, handbook-owner price, intro price for the first 3 months]
 const PRICES = { player_monthly: ["0,99"], player_yearly: ["10"], adv_monthly: ["2,99", "1,99", "1,49"], adv_yearly: ["29", "19"], pro_monthly: ["5,99", "3,99", "2,49"], pro_yearly: ["59", "39"] };
@@ -65,24 +66,24 @@ function Compare({ L, tier }) {
   );
 }
 
-function usePayment(sessionId, wait, qc) {
-  const [paying, setPaying] = useState(wait ? "wait" : "");
+function usePayment(ret, qc) {
+  const [paying, setPaying] = useState(ret ? "wait" : "");
   useEffect(() => {
-    if (paying !== "wait") return undefined;
+    if (paying !== "wait" || !ret) return undefined;
     let stop = false, n = 0;
     const tick = async () => {
-      const r = await api.get(`/payments/status/${sessionId}`).catch(() => null);
+      const r = await api.post("/paypal/confirm", ret).catch((e) => (e.response?.status === 404 ? { status: "failed" } : null));
       if (stop) return;
-      if (r?.payment_status === "paid") {
-        const key = `ads_conv_${sessionId}`;
-        if (!sessionStorage.getItem(key)) { reportConversion("PURCHASE", { value: Number(r.amount) || 0, currency: (r.currency || "eur").toUpperCase(), transaction_id: sessionId }); sessionStorage.setItem(key, "1"); }
+      if (r?.status === "paid") {
+        const key = `ads_conv_${ret.id}`;
+        if (!sessionStorage.getItem(key)) { reportConversion("PURCHASE", { value: Number(r.amount) || 0, currency: "EUR", transaction_id: ret.id }); sessionStorage.setItem(key, "1"); }
         setPaying("paid"); qc.invalidateQueries({ queryKey: ["me"] }); return; }
-      if (r?.status === "expired" || ++n > 15) { setPaying("failed"); return; }
-      setTimeout(tick, 2000);
+      if (["failed", "cancelled", "mismatch", "unknown"].includes(r?.status) || ++n > 20) { setPaying(r?.status === "cancelled" ? "cancelled" : "failed"); return; }
+      setTimeout(tick, 2500);
     };
     tick();
     return () => { stop = true; };
-  }, [paying, sessionId, qc]);
+  }, [paying, ret, qc]);
   return paying;
 }
 
@@ -106,9 +107,10 @@ function Card({ t, me, L, busy, buy }) {
       <ul className="mt-4 flex-1 space-y-2 text-sm">{c.items.map((x) => <li key={x[0]} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />{L(...x)}</li>)}</ul>
       {cur && <p className="mt-5 text-sm text-amber-200" data-testid={`plan-${t}-current`}>{t === "free" ? L("Your current plan", "Il tuo piano attuale") : me.pro_forever ? L("You are the owner: Master forever, free.", "Sei il proprietario: Master per sempre, gratis.") : me.trial ? `${L("Free trial until", "Prova gratuita fino al")} ${until}${me.pro_cancelled ? "" : ` · ${L("then it renews", "poi si rinnova")}`}` : me.pro_cancelled ? `${L("Active until", "Attivo fino al")} ${until}` : `${L("Active, renews around", "Attivo, si rinnova intorno al")} ${until}`}</p>}
       {canBuy && <div className="mt-5 flex flex-wrap gap-2">
-        <Button disabled={!!busy} onClick={() => buy(`${t}_monthly`)} data-testid={`plan-buy-${t}-monthly`}>{busy === `${t}_monthly` ? "…" : `${L("Monthly", "Mensile")} · ${loyal ? low : base} €`}</Button>
-        <Button variant="secondary" disabled={!!busy} onClick={() => buy(`${t}_yearly`)} data-testid={`plan-buy-${t}-yearly`}>{busy === `${t}_yearly` ? "…" : `${L("Yearly", "Annuale")} · ${yearly[loyal ? 1 : 0]} €`}</Button>
+        <Button disabled={!!busy} onClick={() => buy(t, "monthly")} data-testid={`plan-buy-${t}-monthly`}>{`${L("Monthly", "Mensile")} · ${loyal ? low : base} €`}</Button>
+        <Button variant="secondary" disabled={!!busy} onClick={() => buy(t, "yearly")} data-testid={`plan-buy-${t}-yearly`}>{`${L("Yearly", "Annuale")} · ${yearly[loyal ? 1 : 0]} €`}</Button>
       </div>}
+      {cur && t !== "free" && me.pro_mode === "manual" && <Button size="sm" variant="secondary" className="mt-3 w-fit" onClick={() => buy(t, String(me.pro_plan || "").includes("yearly") ? "yearly" : "monthly")} data-testid={`plan-renew-${t}`}>{L("Renew now (days add up)", "Rinnova ora (i giorni si sommano)")}</Button>}
       {canBuy && paid && <p className="mt-2 text-xs text-muted-foreground">{L("It replaces your current subscription.", "Sostituisce il tuo abbonamento attuale.")}</p>}
     </section>
   );
@@ -116,10 +118,11 @@ function Card({ t, me, L, busy, buy }) {
 
 function Notices({ paying, me, L, pathname }) {
   return <>
-    {paying === "wait" && <p className="mt-6 rounded-md border border-amber-500/40 p-3 text-sm" data-testid="payment-wait">{L("Checking the payment…", "Sto controllando il pagamento…")}</p>}
-    {paying === "paid" && <p className="mt-6 rounded-md border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm text-emerald-200" data-testid="payment-ok">{me?.trial ? L("Your 14 free days have started: nothing is charged until the trial ends. Cancel any time before then.", "I tuoi 14 giorni gratis sono partiti: non paghi nulla fino alla fine della prova. Puoi annullare quando vuoi prima della scadenza.") : L("Payment received: your plan is active. Thank you!", "Pagamento ricevuto: il tuo piano è attivo. Grazie!")}</p>}
-    {paying === "failed" && <p className="mt-6 rounded-md border border-red-500/50 p-3 text-sm text-red-200" data-testid="payment-failed">{L("The payment was not confirmed. If you were charged, reload this page in a minute.", "Il pagamento non risulta confermato. Se ti è stato addebitato, ricarica questa pagina tra un minuto.")}</p>}
-    {pathname.endsWith("/cancel") && <p className="mt-6 rounded-md border p-3 text-sm text-muted-foreground" data-testid="payment-cancelled">{L("Payment cancelled, nothing was charged.", "Pagamento annullato, non è stato addebitato nulla.")}</p>}
+    {paying === "wait" && <p className="mt-6 rounded-md border border-amber-500/40 p-3 text-sm" data-testid="payment-wait">{L("Checking the payment with PayPal…", "Sto verificando il pagamento con PayPal…")}</p>}
+    {paying === "paid" && <p className="mt-6 rounded-md border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm text-emerald-200" data-testid="payment-ok">{L("Payment confirmed by PayPal: your plan is active. Thank you!", "Pagamento confermato da PayPal: il tuo piano è attivo. Grazie!")}</p>}
+    {paying === "failed" && <p className="mt-6 rounded-md border border-red-500/50 p-3 text-sm text-red-200" data-testid="payment-failed">{L("PayPal has not confirmed the payment. If you were charged, reload this page in a minute.", "PayPal non ha confermato il pagamento. Se ti è stato addebitato, ricarica questa pagina tra un minuto.")}</p>}
+    {(pathname.endsWith("/cancel") || paying === "cancelled") && <p className="mt-6 rounded-md border p-3 text-sm text-muted-foreground" data-testid="payment-cancelled">{L("Payment cancelled, nothing was charged.", "Pagamento annullato, non è stato addebitato nulla.")}</p>}
+    {me?.pro_status === "past_due" && <p className="mt-6 rounded-md border border-red-500/50 p-3 text-sm text-red-200" data-testid="payment-past-due">{L("PayPal could not charge your renewal: the plan stays active while PayPal retries.", "PayPal non è riuscito ad addebitare il rinnovo: il piano resta attivo mentre PayPal riprova.")} {me.paypal_manage && <a href={me.paypal_manage} target="_blank" rel="noreferrer" className="underline">{L("Fix it on PayPal", "Sistemalo su PayPal")}</a>}</p>}
     {false && me && !me.trial_used && !me.pro_forever && <p className="mt-6 flex gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100" data-testid="plan-trial-offer"><Gift className="h-5 w-5 shrink-0" />{L("Your first subscription starts with 14 free days, on any plan. You enter your card, nothing is charged for 14 days, and if you cancel before the end you pay nothing.", "Il primo abbonamento parte con 14 giorni gratis, su qualsiasi piano. Inserisci la carta, per 14 giorni non paghi nulla e se annulli prima della fine non ti viene addebitato niente.")}</p>}
     {me?.inv_pack && me.pack_offer_days > 0 && !me.plus && <p className="mt-6 rounded-md border border-amber-400/60 bg-amber-400/10 p-3 text-sm text-amber-100" data-testid="plan-pack-offer">{L(`Welcome offer: start an Adventurer or Master subscription within ${me.pack_offer_days} days to get 50% off the first 3 months, plus the handbook-owner price forever!`, `Offerta di benvenuto: attiva un abbonamento Avventuriero o Master entro ${me.pack_offer_days} giorni per avere il 50% di sconto sui primi 3 mesi, più il prezzo ridotto da possessore del Manuale per sempre!`)}</p>}
   </>;
@@ -130,15 +133,13 @@ export default function Plan() {
   const qc = useQueryClient();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
-  const sessionId = params.get("session_id");
+  const ret = useMemo(() => { const kind = params.get("kind"), id = kind === "sub" ? params.get("subscription_id") : params.get("token"); return pathname.endsWith("/paypal") && id ? { kind, id } : null; }, [params, pathname]);
+  const sessionId = ret?.id;
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
-  const [busy, setBusy] = useState("");
-  const paying = usePayment(sessionId, pathname.endsWith("/success") && !!sessionId, qc);
-  const buy = async (lookup_key) => {
-    setBusy(lookup_key);
-    try { const r = await api.post("/payments/checkout", { lookup_key, origin_url: window.location.origin }); if (lookup_key === "inv_pack") sessionStorage.setItem("gv-pack", r.session_id); window.location.assign(r.checkout_url); }
-    catch { toast.error(L("Could not open the payment page", "Non riesco ad aprire la pagina di pagamento")); setBusy(""); }
-  };
+  const [pay, setPay] = useState(null);
+  const paying = usePayment(ret, qc);
+  const buy = (tier, period) => setPay({ tier, period });
+  const busy = "";
   const cancel = async () => {
     try { await api.post("/payments/cancel"); qc.invalidateQueries({ queryKey: ["me"] }); toast.success(L("Renewal cancelled: the plan stays active until the end of the period.", "Rinnovo annullato: il piano resta attivo fino a fine periodo.")); }
     catch { toast.error(L("Could not cancel", "Annullamento non riuscito")); }
@@ -154,6 +155,7 @@ export default function Plan() {
       <Notices paying={paying} me={me} L={L} pathname={pathname} />
       <div className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-4">{ORDER.map((t) => <Card key={t} t={t} me={me} L={L} busy={busy} buy={buy} />)}</div>
       <Compare L={L} tier={me?.tier} />
+      {pay && <PayModal tier={pay.tier} initial={pay.period} me={me} onClose={() => setPay(null)} />}
       <p className="mt-10 text-sm text-muted-foreground" data-testid="plan-manuals-link">{L("Looking for the Investigator's Handbook and its Lifetime Pack?", "Cerchi il Manuale dell'Investigatore e il suo Pacchetto a Vita?")} <Link to="/manuali" className="text-amber-300 underline">{L("Open the Manuals page", "Apri la pagina Manuali")}</Link></p>
       <Modal open={welcome} onClose={() => setWelcome(false)} title={L("Welcome to the investigation, Detective!", "Benvenuto nell'indagine, Detective!")} testid="pack-welcome">
         <div className="space-y-3 text-sm"><p>{L("The Investigator's Handbook and the Clue Board are now unlocked forever on your account.", "Il Manuale dell'Investigatore e la Clue Board sono ora sbloccati per sempre sul tuo account.")}</p>

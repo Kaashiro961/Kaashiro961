@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { MANUAL_IMPORT, ManualLibrary } from "@/components/ManualLibrary";
+import { startPayPal } from "@/components/PayPalCheckout";
 import { useL } from "@/lib/i18n";
 
 const PRESENTATION = "https://customer-assets-m6fa6gv7.emergentagent.net/job_grimvault-codex--0auhwa69/artifacts/675d5685fdcc7230_Presentazione_Manuale_Investigatore.pdf";
@@ -47,7 +48,7 @@ export default function Manuals() {
   const { L } = useL();
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
   const [busy, setBusy] = useState(false);
-  const buy = async () => { setBusy(true); try { const r = await api.post("/payments/checkout", { lookup_key: "inv_pack", origin_url: window.location.origin }); sessionStorage.setItem("gv-pack", r.session_id); window.location.href = r.checkout_url; } catch { setBusy(false); toast.error(L("Could not open the payment", "Non riesco ad aprire il pagamento")); } };
+  const buy = async () => { setBusy(true); if (!(await startPayPal("inv_pack", "manual", L))) setBusy(false); };
   return (
     <div className="mx-auto max-w-5xl px-6 py-12" data-testid="manuals-page">
       <Link to="/" className="eyebrow hover:text-amber-300">← {L("Your campaigns", "Le tue campagne")}</Link>

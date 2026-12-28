@@ -220,7 +220,7 @@ export default function App() {
           <Route path="/impostazioni" element={<Protected><Settings /></Protected>} />
           <Route path="/manuali" element={<Protected><Manuals /></Protected>} />
           <Route path="/homebrew-personale" element={<Protected><MyHomebrew /></Protected>} />
-          {["/plan", "/payment/success", "/payment/cancel"].map((p) => <Route key={p} path={p} element={<Protected><Plan /></Protected>} />)}
+          {["/plan", "/payment/success", "/payment/cancel", "/payment/paypal"].map((p) => <Route key={p} path={p} element={<Protected><Plan /></Protected>} />)}
           <Route path="/c/:cid" element={<Protected><PackGate><CampaignLayout /></PackGate></Protected>}>
             <Route index element={<Overview />} />
             <Route path="characters" element={<Characters />} />

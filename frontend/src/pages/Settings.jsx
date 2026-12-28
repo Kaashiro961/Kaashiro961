@@ -16,6 +16,7 @@ import { ProfileExtras } from "@/components/Onboarding";
 export default function Settings() {
   const { L } = useL();
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
+  const qc = useQC();
   const [busy, setBusy] = useState(false);
   const portal = async () => {
     setBusy(true);
@@ -23,6 +24,14 @@ export default function Settings() {
     catch (e) { toast.error(e.response?.status === 404 ? L("There is no paid subscription on this account.", "Su questo account non c'è un abbonamento a pagamento.") : L("Could not open the subscription page", "Non riesco ad aprire la pagina dell'abbonamento")); setBusy(false); }
   };
   const plan = planName(me, L);
+  const cancel = async () => {
+    setBusy(true);
+    try { await api.post("/payments/cancel"); await qc.invalidateQueries({ queryKey: ["me"] }); toast.success(L("Automatic renewal cancelled: the plan stays active until the end of the paid period.", "Rinnovo automatico annullato: il piano resta attivo fino alla fine del periodo pagato.")); }
+    catch { toast.error(L("Could not cancel, try again in a moment.", "Annullamento non riuscito, riprova tra un momento.")); }
+    setBusy(false);
+  };
+  const mode = me?.pro_mode, until = me?.pro_until ? new Date(me.pro_until * 1000).toLocaleDateString() : "";
+  const state = !me?.plus || me.pro_forever ? "" : me.pro_status === "past_due" ? L("payment pending: PayPal is retrying", "pagamento in sospeso: PayPal sta riprovando") : me.pro_status === "suspended" ? `${L("suspended by PayPal, active until", "sospeso da PayPal, attivo fino al")} ${until}` : mode === "auto" && !me.pro_cancelled ? `${L("active, renews around", "attivo, si rinnova intorno al")} ${until}` : `${L("active until", "attivo fino al")} ${until}`;
   return (
     <div className="mx-auto max-w-3xl px-5 py-10" data-testid="settings-page">
       <Link to="/" className="text-sm text-muted-foreground hover:text-amber-300" data-testid="settings-back">← {L("Campaigns", "Campagne")}</Link>
@@ -37,12 +46,15 @@ export default function Settings() {
       </section>
       <section className="panel mt-4 space-y-3 p-5 text-sm" data-testid="settings-subscription">
         <div className="eyebrow">{L("Subscription", "Abbonamento")}</div>
-        <p>{L("Current plan", "Piano attuale")}: <b className="text-amber-200" data-testid="settings-plan">{plan}</b>{me?.plus && !me.pro_forever && me.pro_until ? ` · ${me.pro_cancelled || me.trial ? L("until", "fino al") : L("renews around", "si rinnova intorno al")} ${new Date(me.pro_until * 1000).toLocaleDateString()}` : ""}</p>
+        <p>{L("Current plan", "Piano attuale")}: <b className="text-amber-200" data-testid="settings-plan">{plan}</b>{state && <span data-testid="settings-plan-state"> · {state}</span>}</p>
+        {me?.plus && !me.pro_forever && <p className="text-xs text-muted-foreground" data-testid="settings-plan-mode">{L("Payment", "Pagamento")}: {mode === "auto" ? L("PayPal automatic renewal", "rinnovo automatico PayPal") : mode === "manual" ? L("PayPal manual payment (no renewal)", "pagamento manuale PayPal (nessun rinnovo)") : mode === "stripe" ? L("old Stripe subscription: it will not renew, continue with PayPal from the Plans page", "vecchio abbonamento Stripe: non si rinnova, continua con PayPal dalla pagina Piani") : L("trial", "prova")}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button disabled={busy || !me?.has_subscription} onClick={portal} data-testid="manage-subscription">{busy ? "…" : L("Manage or cancel subscription", "Gestisci o Annulla Abbonamento")}</Button>
-          <Button asChild variant="secondary"><Link to="/plan" data-testid="settings-plans">{L("See plans", "Vedi i piani")}</Link></Button>
+          {mode === "auto" && !me.pro_cancelled && <Button disabled={busy} onClick={cancel} data-testid="manage-subscription">{busy ? "…" : L("Cancel automatic renewal", "Annulla il rinnovo automatico")}</Button>}
+          {me?.paypal_manage && <Button asChild variant="outline"><a href={me.paypal_manage} target="_blank" rel="noreferrer" data-testid="settings-paypal">{L("Manage on PayPal", "Gestisci su PayPal")}</a></Button>}
+          {mode === "stripe" && <Button variant="outline" disabled={busy} onClick={portal} data-testid="settings-stripe-portal">{L("Old Stripe invoices", "Vecchie fatture Stripe")}</Button>}
+          <Button asChild variant="secondary"><Link to="/plan" data-testid="settings-plans">{mode === "manual" ? L("Renew now", "Rinnova ora") : L("See plans", "Vedi i piani")}</Link></Button>
         </div>
-        <p className="text-xs text-muted-foreground">{me?.has_subscription ? L("Opens the secure Stripe page: change card, download invoices, cancel.", "Apre la pagina sicura di Stripe: cambio carta, fatture, annullamento.") : L("The button becomes active once you have a paid subscription.", "Il pulsante si attiva quando hai un abbonamento a pagamento.")}</p>
+        <p className="text-xs text-muted-foreground">{L("Payments go through PayPal: Grimvault never sees your card.", "I pagamenti passano da PayPal: Grimvault non vede mai la tua carta.")}</p>
       </section>
       <section className="panel mt-4 space-y-2 p-5 text-sm" data-testid="settings-look">
         <div className="eyebrow">{L("Look", "Aspetto")}</div>
