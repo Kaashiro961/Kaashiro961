@@ -50,13 +50,14 @@ export function traitsOf(ch, d, N = (n) => n[1] || n[0]) {
 // Charges back after a rest: short rest -> "short"; long rest -> short, long and daily.
 export const restTraits = (ch, d, long) => traitsOf(ch, d).map((t) => ((long ? ["short", "long", "daily"] : ["short"]).includes(t.reset) ? { ...t, used: 0 } : t));
 
-export function Traits({ ch, d, save, say, announce, compact }) {
+export function Traits({ ch, d, save, say, announce, compact, gate }) {
   const { L, N } = useL();
   const [edit, setEdit] = useState(null);
   const list = traitsOf(ch, d, N);
   const put = (traits, more = {}) => save && save({ extra: { ...ch.extra, traits, ...more } });
   const patch = (id, p) => { const t = list.find((o) => o.id === id); return t?.res && "used" in p ? save && save({ extra: { ...ch.extra, res: { ...(ch.extra?.res || {}), [t.res]: p.used } } }) : put(list.map((o) => (o.id === id ? { ...o, ...p } : o))); };
   const use = async (t) => {
+    if (gate && !gate(t.action)) return;
     const cost = t.cost || 1, m = t.dice ? [String(t.dice)] : t.desc.match(DICE), r = m ? await roll3d(m[0].replace(/\s/g, "")) : null;
     if (m && !r) return;
     if (t.max > 0) patch(t.id, { used: Math.min(t.max, t.used + cost) });

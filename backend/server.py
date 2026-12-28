@@ -175,6 +175,7 @@ class Session(Scoped):
     clock: int = Field(default=480, ge=0, le=10**8)
     moved: dict[str, Any] = {}
     acts: dict[str, Any] = {}
+    reacted: dict[str, Any] = {}
     audio: dict[str, Any] = {}
     initiative: list[dict[str, Any]] = []
     turn: int = 0
@@ -724,6 +725,8 @@ def with_inbox(out: dict) -> dict:
         if mv.get("key") == key:
             moved[tid] = max(moved.get(tid, 0), mv.get("used", 0))
     out["moved"] = moved
+    rnd = out.get("round") or 0
+    out["reacted"] = {k: v for k, v in {**(out.get("reacted") or {}), **(inbox.get("reacted") or {})}.items() if v == rnd}
     return out
 
 
@@ -1330,6 +1333,23 @@ async def end_turn(sid: str, user: User):
     if not doc.get("turn_mode") or not await owns_token(doc, active_token(doc), ctx):
         raise HTTPException(403, "Not your turn")
     await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {"inbox.endturn": {"key": turn_key(doc), "ts": time.time() * 1000}}})
+    return {"ok": True}
+
+
+class ReactIn(BaseModel):
+    token_id: TokenId
+
+
+@api.post("/sessions/{sid}/react")
+async def use_reaction(sid: str, body: ReactIn, user: User):
+    """A player's character spends its one reaction for this round."""
+    doc, ctx = await load("sessions", sid, user)
+    if not doc.get("initiative") or not await owns_token(doc, body.token_id, ctx):
+        raise HTTPException(403, "Not your token")
+    rnd = doc.get("round") or 0
+    if (doc.get("reacted") or {}).get(body.token_id) == rnd or ((doc.get("inbox") or {}).get("reacted") or {}).get(body.token_id) == rnd:
+        raise HTTPException(409, "reaction_used")
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.reacted.{body.token_id}": rnd}})
     return {"ok": True}
 
 

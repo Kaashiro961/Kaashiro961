@@ -259,7 +259,14 @@ export default function TabletopSession() {
   const acts = actsOf(s), canAct = master || ownsActive;
   const setAct = (kind, used) => { if (!fighting || !canAct) return; if (master) update((p) => ({ acts: { ...actsOf(p), [kind]: used } })); else { const next = { ...latest.current, acts: { ...actsOf(latest.current), [kind]: used } }; hold.current = Date.now() + 2500; latest.current = next; setS(next); api.post(`/sessions/${sid}/act`, { kind, used }).catch(() => {}); } };
   // Attacks spend the Action (after `n` attacks with Extra Attack / Multiattack); with no Action left they spend the Bonus action.
+  const markReact = (tokenId) => {
+    if (master) return update((p) => ({ reacted: { ...(p.reacted || {}), [tokenId]: p.round || 0 } }));
+    const next = { ...latest.current, reacted: { ...(latest.current.reacted || {}), [tokenId]: latest.current.round || 0 } };
+    hold.current = Date.now() + 2500; latest.current = next; setS(next);
+    return api.post(`/sessions/${sid}/react`, { token_id: tokenId }).catch(() => toast.error(L("Reaction already used this round", "Reazione già usata in questo round"), { id: "turn" }));
+  };
   const onAct = (tokenId, kind, n = 1) => {
+    if (kind === "reaction" && fighting) markReact(tokenId);
     if (tokenId !== active || !fighting) return;
     if (kind === "action" && n > 1) { const done = (actsOf(latest.current).attacks || 0) + 1; setAct("attacks", done); if (done >= n) setAct("action", true); } else setAct(kind, true);
   };
@@ -268,6 +275,7 @@ export default function TabletopSession() {
     const a = actsOf(latest.current), on = fighting && tokenId === active, no = (msg) => { toast.error(msg, { id: "turn", description: L("The master can restore it by clicking the chip in the turn bar.", "Il master può ripristinarla cliccando l'etichetta nella barra del turno.") }); return null; };
     const tk = latest.current.tokens.find((t) => t.id === tokenId);
     if (tk?.kind === "character" && tk.hp_max > 0 && tk.hp <= 0) { toast.error(L("At 0 HP you can only roll death saves", "A 0 PF puoi solo tirare i tiri salvezza contro morte"), { id: "turn" }); return null; }
+    if (want === "reaction" && fighting && (latest.current.reacted || {})[tokenId] === (latest.current.round || 0)) return no(L("Reaction already used this round: it comes back at the next round", "Reazione già usata in questo round: torna al prossimo round"));
     if (want === "attack") return !on || !a.action ? "action" : !a.bonus ? "bonus" : no(L("No Action or Bonus action left this turn", "Non hai più né Azione né Azione bonus in questo turno"));
     return on && a[want] ? no(L(`You already used ${want} this turn`, `Hai già usato ${ACT_IT[want]} in questo turno`)) : want;
   };
@@ -288,7 +296,7 @@ export default function TabletopSession() {
       markTgt = got.token;
     }
     const pre = effectOf([].concat(spell.desc).join(" ")), single = !isAtk && !geo.area && !spell.monster && ((pre.dice && (FX[dmgKey(pre.type)] || /regains?|recupera|riacquista/i.test([].concat(spell.desc).map((x) => N(x)).join(" ")))) || /(\d+)\s*(?:hit points|punti ferita|pf)\s*(?:or fewer|or less|o meno|o inferiori)/i.test([].concat(spell.desc).map((x) => N(x)).join(" ")));
-    if (isAtk || single) { const r = spellRange(spell), cells = r > 0 ? r : 1; const got = await pickTarget({ tokenId: cast.tokenId, name: N(spell.n), norm: cells, long: cells }); if (got === undefined) return undefined; tgt = got?.token || null; }
+    if (isAtk || single) { const r = spellRange(spell), cells = r > 0 ? r : 1; const got = await pickTarget({ tokenId: cast.tokenId, name: N(spell.n), norm: cells, long: cells }); if (got === undefined) return undefined; tgt = got?.token || null; if (single && !tgt) return toast.error(L("Choose a target on the map: no slot was spent", "Scegli un bersaglio sulla mappa: nessuno slot consumato"), { id: "turn" }); }
     onAct(cast.tokenId, kind);
     if (myTurn && slotSpell) setAct("spell", true);
     const who = ch?.name || s.tokens.find((t) => t.id === cast.tokenId)?.name || me?.name || "DM";
@@ -307,6 +315,9 @@ export default function TabletopSession() {
     if (wTok && !master) api.post(`/sessions/${sid}/ward`, { id: wd.id, token_id: wId, spell: wd.spell, by: wd.by, types: wTypes, conc: wd.conc, mark: !!ward.mark, rounds: ward.rounds || null }).catch(() => toast.error(L("Could not apply the resistance", "Resistenza non applicata")));
     const text = (spell.monster ? `${who} ${L("uses", "usa")} ${N(spell.n)}` : castMessage(who, spell, slot === "free" ? "" : slot, law, L, N) + (slot === "free" ? ` (${L("free use", "uso gratuito")})` : "")) + wNote + (master && broke ? ` · ${L("previous concentration ends", "la concentrazione precedente termina")}` : "");
     const fx = effectOf([].concat(spell.desc).join(" "));
+    const descTxt = [].concat(spell.desc).map((x) => N(x)).join(" "), above = Math.max(0, (Number(slot) || spell.level || 0) - (spell.level || 0));
+    const up = descTxt.match(/(\d+)d(\d+)\s*(?:for each|per ogni)[^.]{0,25}(?:level|livello)/i);
+    const scale = (dice) => { const m = (dice || "").match(/^(\d+)d(\d+)(.*)$/); return m && up && above && up[2] === m[2] ? `${Number(m[1]) + Number(up[1]) * above}d${m[2]}${m[3]}` : dice; };
     const area = geo.area ? { id: uid(), ...geo.area, color: opts.color, label: N(spell.n), ...(fx.dice && FX[dmgKey(fx.type)] ? { dmg: dmgKey(fx.type) } : {}) } : null;
     update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", text)].slice(-200), ...(area ? { areas: [...p.areas, area] } : {}), ...(master && (wd || conc) ? { tokens: wd ? addWard(conc ? dropConc(p.tokens, cast.tokenId) : p.tokens, wId, wd) : dropConc(p.tokens, cast.tokenId) } : {}) }));
     setCast(null);
@@ -318,7 +329,7 @@ export default function TabletopSession() {
       const verdict = r.crit ? L("CRITICAL HIT!", "COLPO CRITICO!") : r.fumble ? L("critical miss", "fallimento critico") : ac == null ? "" : hit ? L("hit", "colpito") : L("miss", "mancato");
       say(`${N(spell.n)} · ${L("spell attack", "attacco con incantesimo")}${tgt ? ` → ${tgt.name}${ac != null ? ` (${L("AC", "CA")} ${ac})` : ""}` : ""}${verdict ? ` · ${verdict}` : ""}${modeNote(m, L, N)}`, r);
       if (!hit || !fx.dice) return undefined;
-      const d = await roll3d(r.crit ? doubleDice(fx.dice) : fx.dice);
+      const d = await roll3d(r.crit ? doubleDice(scale(fx.dice)) : scale(fx.dice));
       if (!d) return undefined;
       say(`${N(spell.n)} · ${L("damage", "danni")} ${fx.type}${r.crit ? ` · ${L("critical, dice doubled", "critico, dadi raddoppiati")}` : ""}`, d);
       if (tgt && hasMark(latest.current.tokens.find((t) => t.id === tgt.id), cast.tokenId)) {
@@ -329,7 +340,6 @@ export default function TabletopSession() {
       return undefined;
     }
     // Spells that hit one target without an attack roll: automatic damage (Magic Missile), "dies under N HP" (Power Word Kill), or a target's save.
-    const descTxt = [].concat(spell.desc).map((x) => N(x)).join(" ");
     const kill = descTxt.match(/(\d+)\s*(?:hit points|punti ferita|pf)\s*(?:or fewer|or less|o meno|o inferiori)/i);
     if (tgt && (fx.dice || kill) && !(master && area)) {
       const tell = (label, r) => update((p) => ({ chat: [...p.chat, makeMsg(`${who} · ${label}`, "", r)].slice(-200) }));
@@ -337,7 +347,8 @@ export default function TabletopSession() {
       if (kill && tgt.hp != null && tgt.hp <= Number(kill[1])) { tell(`${N(spell.n)} → ${tgt.name} · ${L("drops dead", "muore all'istante")}`); apply(tgt.hp + (tgt.hp_max || 0), ""); return undefined; }
       const heal = /regains?|recupera|riacquista/i.test(descTxt);
       if (!fx.dice || (!heal && !FX[dmgKey(fx.type)])) { if (kill) tell(`${N(spell.n)} → ${tgt.name} · ${L("no effect: too many hit points", "nessun effetto: troppi punti ferita")}`); return undefined; }
-      if (heal) { const hd = await roll3d(fx.dice); if (hd) { tell(`${N(spell.n)} → ${tgt.name} · ${L("healing", "cura")}`, hd); apply(-hd.total, ""); } return undefined; }
+      const hm = heal && ch && sp && /spellcasting (?:ability )?modifier|caratteristica da incantatore/i.test(descTxt) ? derive(ch).mods[sp.abil] || 0 : 0;
+      if (heal) { const hd = await roll3d(`${scale(fx.dice)}${hm ? fmt(hm) : ""}`); if (hd) { tell(`${N(spell.n)} → ${tgt.name} · ${L("healing", "cura")}`, hd); apply(-hd.total, ""); } return undefined; }
       let half = false;
       if (fx.ability) {
         const dc = fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10, sv = await roll3d(`1d20${fmt(saveBonus(tgt, fx.ability))}`);
@@ -347,14 +358,20 @@ export default function TabletopSession() {
         if (ok && !/half (?:as much )?(?:the )?damage|met[aà] (?:dei |di quei )?danni|danni dimezzati/i.test(descTxt)) return undefined;
         half = ok;
       }
-      const d = await roll3d(fx.dice);
+      const darts = /three (?:glowing )?darts|tre dardi/i.test(descTxt) ? 3 + above : 0, dm = fx.dice.match(/^(\d+)d(\d+)(?:([+-])(\d+))?$/);
+      const dice = darts && dm ? `${Number(dm[1]) * darts}d${dm[2]}${dm[4] ? `${dm[3]}${Number(dm[4]) * darts}` : ""}` : scale(fx.dice);
+      const d = await roll3d(dice);
       if (!d) return undefined;
       const n = half ? Math.floor(d.total / 2) : d.total;
       tell(`${N(spell.n)} → ${tgt.name} · ${L("damage", "danni")} ${fx.type || ""}${half ? ` · ${L("halved", "dimezzati")}` : ""}`, { ...d, total: n });
       apply(n, fx.type);
       return undefined;
     }
-    if ((area && fx.dice) || (master && fx.ability && fx.cond)) setAreaJob({ area, range: area ? 0 : spellRange(spell) || 0, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });
+    if ((area && fx.dice) || (master && fx.ability && fx.cond)) setAreaJob({ area, range: area ? 0 : spellRange(spell) || 0, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dice: scale(fx.dice), dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });
+    else if (!spell.monster && !wd && !markTgt && !area && descTxt) {
+      update((p) => ({ chat: [...p.chat, makeMsg(`${who} · ${N(spell.n)}`, `${L("Effect to apply by the table", "Effetto da applicare al tavolo")}: ${descTxt.slice(0, 400)}`)].slice(-200) }));
+      toast.info(L("This spell's effect is applied by hand", "L'effetto di questo incantesimo si applica a mano"), { description: descTxt.slice(0, 160) });
+    }
     setCast(null);
     return undefined;
   };
