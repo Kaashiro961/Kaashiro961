@@ -1153,6 +1153,18 @@ async def roll_pin(sid: str, pid: str, body: PinRollIn, user: User):
     return {"ok": ok, "d20": d20, "mod": body.mod, "total": total, "clue": pin_view(doc, pin, near, mine, names)}
 
 
+@api.delete("/sessions/{sid}/pins/{pid}/rolls/{cid}")
+async def reset_pin_roll(sid: str, pid: str, cid: str, user: User):
+    """GM only: removes an attempt (or all with cid='all') as if it never happened, e.g. after the GM's own test rolls."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", pid) or not re.fullmatch(r"[0-9a-f]{24}|all", cid):
+        raise HTTPException(404, "Not found")
+    doc, ctx = await load("sessions", sid, user)
+    if ctx["role"] != "master":
+        raise HTTPException(403, "Only the master can do this")
+    await db.sessions.update_one({"_id": doc["_id"]}, {"$unset": {f"pin_rolls.{pid}" + ("" if cid == "all" else f".{cid}"): ""}, "$inc": {"rev": 1}})
+    return {"ok": True}
+
+
 @api.post("/sessions/{sid}/pins/{pid}/board")
 async def pin_to_board(sid: str, pid: str, user: User):
     """Pins the inspected clue on the campaign's clue board as a green Clue card (once per pin)."""

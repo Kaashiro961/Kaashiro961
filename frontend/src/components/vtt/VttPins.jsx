@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Dices, Eye, EyeOff, Lock, Search, Send, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Dices, Eye, EyeOff, Lock, RotateCcw, Search, Send, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,19 +37,26 @@ function Choice({ value, options, onChange, testid }) {
   );
 }
 
-function Attempts({ rolls, chars }) {
+function Attempts({ rolls, chars, onReset }) {
   const { L } = useL();
   const list = Object.entries(rolls || {});
   if (!list.length) return <p className="text-xs text-muted-foreground" data-testid="pin-attempts-empty">{L("No attempts yet.", "Nessun tentativo per ora.")}</p>;
   return (
-    <ul className="space-y-1 text-xs" data-testid="pin-attempts">
-      {list.map(([cid, r]) => <li key={cid} className="flex items-center gap-2" data-testid={`pin-attempt-${cid}`}>{r.ok ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> : <XCircle className="h-3.5 w-3.5 text-red-400" />}<span className="font-medium">{chars.find((c) => c.id === cid)?.name || "?"}</span><span className="text-muted-foreground">d20 {r.d20} {r.mod >= 0 ? "+" : ""}{r.mod} = {r.total}</span></li>)}
-    </ul>
+    <div className="space-y-2">
+      <ul className="space-y-1 text-xs" data-testid="pin-attempts">
+        {list.map(([cid, r]) => <li key={cid} className="flex items-center gap-2" data-testid={`pin-attempt-${cid}`}>{r.ok ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> : <XCircle className="h-3.5 w-3.5 text-red-400" />}<span className="font-medium">{chars.find((c) => c.id === cid)?.name || "?"}</span><span className="text-muted-foreground">d20 {r.d20} {r.mod >= 0 ? "+" : ""}{r.mod} = {r.total}</span>
+          <button type="button" onClick={() => onReset(cid)} className="ml-auto inline-flex items-center gap-1 rounded border border-amber-500/30 px-1.5 py-0.5 text-[11px] text-amber-200 hover:bg-amber-500/10" title={L("Remove this attempt as if it never happened", "Cancella il tentativo come se non fosse mai avvenuto")} data-testid={`pin-attempt-reset-${cid}`}><RotateCcw className="h-3 w-3" />{L("Redo", "Rifai")}</button></li>)}
+      </ul>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[11px] text-muted-foreground">{L("Only you see this. Use it for your own test rolls: the attempt disappears and the character can roll again (the roll stays in the chat).", "Lo vedi solo tu. Serve per le prove del Master per vedere com'è: il tentativo sparisce e il personaggio può ritirare (il tiro resta nella chat).")}</p>
+        {list.length > 1 && <button type="button" onClick={() => onReset("all")} className="shrink-0 rounded border border-amber-500/30 px-2 py-0.5 text-[11px] text-amber-200 hover:bg-amber-500/10" data-testid="pin-attempts-reset-all">{L("Redo all", "Rifai tutti")}</button>}
+      </div>
+    </div>
   );
 }
 
 // GM: create or edit a pin (public prompt, skill, hidden DC, secret clue, failure note, state, who may try).
-export function PinEditor({ pin, ruleset, chars = [], rolls, onSave, onDelete, onClose }) {
+export function PinEditor({ pin, ruleset, chars = [], rolls, onReset, onSave, onDelete, onClose }) {
   const { L, lang } = useL();
   const skills = skillsOf(ruleset);
   const [f, setF] = useState({ title: "", desc: "", fail: "", crit: "", fumble: "", skill: pin.id ? "" : "investigation", dc: 13, allowed: [], revealed: false, ...pin, state: pinStateOf(pin) });
@@ -90,7 +97,7 @@ export function PinEditor({ pin, ruleset, chars = [], rolls, onSave, onDelete, o
           <div className="mb-1 text-xs text-muted-foreground">{L("Who may try (none selected = everyone)", "Chi può provare (nessuno selezionato = tutti)")}</div>
           <div className="flex flex-wrap gap-1.5">{chars.map((c) => <button key={c.id} type="button" onClick={() => toggle(c.id)} data-testid={`pin-allowed-${c.id}`} data-on={f.allowed.includes(c.id)} className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${f.allowed.includes(c.id) ? "border-emerald-400 bg-emerald-500/15 text-emerald-200" : "text-muted-foreground hover:border-emerald-500/40"}`}>{c.name}</button>)}</div>
         </div>}
-        {pin.id && f.skill && <div className="rounded-md border p-2"><div className="mb-1 text-xs font-semibold">{L("Attempts", "Tentativi")}</div><Attempts rolls={rolls} chars={chars} /></div>}
+        {pin.id && f.skill && <div className="rounded-md border p-2"><div className="mb-1 text-xs font-semibold">{L("Attempts", "Tentativi")}</div><Attempts rolls={rolls} chars={chars} onReset={onReset} /></div>}
         {pin.id && <Button variant="outline" className="w-full" onClick={() => save(f.revealed ? { revealed: false } : { revealed: true, state: "unlocked" })} data-testid="pin-reveal">
           {f.revealed ? <><EyeOff className="mr-1.5 h-4 w-4" />{L("Hide the clue text again", "Nascondi di nuovo il testo")}</> : <><Eye className="mr-1.5 h-4 w-4" />{L("Reveal clue to players", "Rivela l'indizio ai giocatori")}</>}
         </Button>}
