@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, Dices, Eye, EyeOff, Lock, Search, Send, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -52,7 +52,7 @@ function Attempts({ rolls, chars }) {
 export function PinEditor({ pin, ruleset, chars = [], rolls, onSave, onDelete, onClose }) {
   const { L, lang } = useL();
   const skills = skillsOf(ruleset);
-  const [f, setF] = useState({ title: "", desc: "", fail: "", skill: "", dc: 13, allowed: [], revealed: false, ...pin, state: pinStateOf(pin) });
+  const [f, setF] = useState({ title: "", desc: "", fail: "", skill: pin.id ? "" : "investigation", dc: 13, allowed: [], revealed: false, ...pin, state: pinStateOf(pin) });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const save = (extra = {}) => {
     const nx = { ...f, ...extra }, sk = skills.find(([k]) => k === nx.skill);
@@ -98,14 +98,15 @@ export function PinEditor({ pin, ruleset, chars = [], rolls, onSave, onDelete, o
 
 const bonusOf = (ch, skill) => { try { return derive(ch).skills.find((s) => s.k === skill)?.bonus ?? 0; } catch { return 0; } };
 
-function RollRow({ c, label, busy, onRoll }) {
+function RollRow({ c, ch, skill, label, busy, onRoll }) {
   const { L } = useL();
+  const bonus = ch ? bonusOf(ch, skill) : null;
   const state = c.tried ? (c.ok ? L("Succeeded", "Riuscito") : L("Already tried", "Già tentato")) : !c.can ? L("Cannot try this", "Non può provare") : "";
   return (
     <div className="flex items-center justify-between gap-2 rounded-md bg-slate-900/10 px-2 py-1.5" data-testid={`pin-char-${c.id}`}>
-      <span className="text-sm font-medium">{c.name}</span>
+      <span className="text-sm font-medium">{c.name}{bonus !== null && <span className="ml-1.5 text-xs text-slate-600" data-testid={`pin-char-bonus-${c.id}`}>{bonus >= 0 ? "+" : ""}{bonus}</span>}</span>
       {state ? <span className="text-xs text-slate-600" data-testid={`pin-char-state-${c.id}`}>{state}</span>
-        : <Button size="sm" disabled={busy} onClick={() => onRoll(c.id)} className="bg-slate-900 text-amber-200 hover:bg-slate-800" data-testid={`pin-roll-${c.id}`}><Dices className="mr-1.5 h-4 w-4" />{L(`Roll ${label}`, `Tira ${label}`)}</Button>}
+        : <Button size="sm" disabled={busy || !ch} onClick={() => onRoll(c.id)} className="bg-slate-900 text-amber-200 hover:bg-slate-800" data-testid={`pin-roll-${c.id}`}><Dices className="mr-1.5 h-4 w-4" />{L(`Roll ${label}`, `Tira ${label}`)}</Button>}
     </div>
   );
 }
@@ -115,8 +116,14 @@ export function PinInspect({ sid, clue: start, chars = [], board, onClose }) {
   const { L, lang } = useL();
   const [clue, setClue] = useState(start), [busy, setBusy] = useState(false), [last, setLast] = useState(null);
   const label = (lang === "it" ? clue.skill_n?.[1] : clue.skill_n?.[0]) || clue.skill;
+  useEffect(() => {
+    if (clue.open) return undefined;
+    const iv = setInterval(() => { api.post(`/sessions/${sid}/pins/${clue.id}/inspect`).then((c) => setClue((o) => ({ ...o, ...c })), () => {}); }, 4000);
+    return () => clearInterval(iv);
+  }, [sid, clue.id, clue.open]);
   const roll = async (cid) => {
     const ch = chars.find((c) => c.id === cid);
+    if (!ch) return;
     setBusy(true);
     try { const r = await api.post(`/sessions/${sid}/pins/${clue.id}/roll`, { character_id: cid, mod: Math.max(-5, Math.min(20, bonusOf(ch, clue.skill))) }); setLast(r); setClue(r.clue); }
     catch (e) { toast.error(e.response?.status === 409 ? L("This character already tried.", "Questo personaggio ha già tentato.") : e.response?.status === 403 ? L("This character cannot try this check from here.", "Questo personaggio non può tentare la prova da qui.") : L("Roll failed", "Tiro non riuscito")); }
@@ -137,7 +144,7 @@ export function PinInspect({ sid, clue: start, chars = [], board, onClose }) {
         {clue.open ? <p className="whitespace-pre-wrap text-sm" data-testid="pin-inspect-desc">{clue.desc || L("Nothing more to see here.", "Nient'altro da vedere qui.")}</p>
           : <p className="flex items-center gap-2 text-sm text-slate-700" data-testid="pin-inspect-locked"><Lock className="h-4 w-4" />{clue.state === "unlocked" ? L("Another investigator has solved this clue. Try your own check, or ask the GM.", "Un altro investigatore ha risolto questo indizio. Tenta la tua prova o chiedi al Master.") : L("Something here deserves a closer look.", "Qui c'è qualcosa che merita uno sguardo più attento.")}</p>}
         {clue.fail && <p className="whitespace-pre-wrap rounded-md border border-red-700/40 bg-red-700/10 p-2 text-sm text-red-900" data-testid="pin-inspect-fail">{clue.fail}</p>}
-        {clue.rollable && !clue.open && <div className="space-y-1.5" data-testid="pin-roll-list">{clue.chars.map((c) => <RollRow key={c.id} c={c} label={label} busy={busy} onRoll={roll} />)}</div>}
+        {clue.rollable && !clue.open && <div className="space-y-1.5" data-testid="pin-roll-list">{clue.chars.map((c) => <RollRow key={c.id} c={c} ch={chars.find((x) => x.id === c.id)} skill={clue.skill} label={label} busy={busy} onRoll={roll} />)}</div>}
       </div>
       {board && clue.open && <Button className="mt-3 w-full bg-emerald-700 text-white hover:bg-emerald-600" disabled={busy} onClick={send} data-testid="pin-send-board"><Send className="mr-1.5 h-4 w-4" />{L("Send to Clue Board", "Invia alla Bacheca Indizi")}</Button>}
     </Modal>

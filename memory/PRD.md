@@ -303,3 +303,7 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 
 
 ## 2026-12-23 — Manuale dell'Investigatore sostituito con Grimvault-Codex-Expanded-EN-IT.pdf (backend/private/handbook.pdf, 28 pagine). Google Ads: tag AW-18652306872, eventi PURCHASE (Plan.jsx, pagamento confermato) e SIGNUP (Onboarding).
+
+## 2026-12-28 — Pin investigativi con prove di abilità
+- Pin: title (pubblico), skill/skill_n, dc (mai inviata ai giocatori), desc (testo segreto), fail, state hidden/available/unlocked, allowed (id personaggi; vuoto = tutti), revealed (rivelazione GM a tutti).
+- session.pin_rolls {pid:{char_id:{d20,mod,total,ok,by,ts}}} scritto solo da POST /api/sessions/{sid}/pins/{pid}/roll (d20 lato server, 1 tentativo per personaggio, tiro in chat). Il testo segreto lo vede solo chi ha superato la prova o tutti dopo la rivelazione GM. /board solo per pin aperti.
