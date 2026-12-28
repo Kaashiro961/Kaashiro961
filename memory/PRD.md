@@ -307,3 +307,4 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 ## 2026-12-28 — Pin investigativi con prove di abilità
 - Pin: title (pubblico), skill/skill_n, dc (mai inviata ai giocatori), desc (testo segreto), fail, state hidden/available/unlocked, allowed (id personaggi; vuoto = tutti), revealed (rivelazione GM a tutti).
 - session.pin_rolls {pid:{char_id:{d20,mod,total,ok,by,ts}}} scritto solo da POST /api/sessions/{sid}/pins/{pid}/roll (d20 lato server, 1 tentativo per personaggio, tiro in chat). Il testo segreto lo vede solo chi ha superato la prova o tutti dopo la rivelazione GM. /board solo per pin aperti.
+- 2026-12-28: pin con testi di Successo critico (crit, 20 naturale: successo automatico) e Fallimento critico (fumble, 1 naturale: fallimento automatico), mostrati solo al giocatore che ha tirato.

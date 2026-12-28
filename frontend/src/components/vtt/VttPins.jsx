@@ -52,7 +52,7 @@ function Attempts({ rolls, chars }) {
 export function PinEditor({ pin, ruleset, chars = [], rolls, onSave, onDelete, onClose }) {
   const { L, lang } = useL();
   const skills = skillsOf(ruleset);
-  const [f, setF] = useState({ title: "", desc: "", fail: "", skill: pin.id ? "" : "investigation", dc: 13, allowed: [], revealed: false, ...pin, state: pinStateOf(pin) });
+  const [f, setF] = useState({ title: "", desc: "", fail: "", crit: "", fumble: "", skill: pin.id ? "" : "investigation", dc: 13, allowed: [], revealed: false, ...pin, state: pinStateOf(pin) });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const save = (extra = {}) => {
     const nx = { ...f, ...extra }, sk = skills.find(([k]) => k === nx.skill);
@@ -77,6 +77,13 @@ export function PinEditor({ pin, ruleset, chars = [], rolls, onSave, onDelete, o
           <Textarea className="mt-1" rows={4} value={f.desc} maxLength={600} onChange={(e) => set("desc")(e.target.value)} placeholder={L("What the investigators find", "Cosa trovano gli investigatori")} data-testid="pin-desc" /></label>
         {f.skill && <label className="block text-xs text-muted-foreground">{L("Failure / cost note (optional)", "Nota di fallimento / costo (facoltativa)")}
           <Textarea className="mt-1" rows={2} value={f.fail} maxLength={300} onChange={(e) => set("fail")(e.target.value)} placeholder={L("You find no obvious marks, or you trigger a complication", "Non trovi segni evidenti, oppure provochi una complicazione")} data-testid="pin-fail" /></label>}
+        {f.skill && <div className="grid gap-2 sm:grid-cols-2" data-testid="pin-crits">
+          <label className="block text-xs text-emerald-300">{L("Critical success (natural 20, optional)", "Successo critico (20 naturale, facoltativo)")}
+            <Textarea className="mt-1" rows={2} value={f.crit} maxLength={300} onChange={(e) => set("crit")(e.target.value)} placeholder={L("An extra detail only a brilliant mind notices", "Un dettaglio in più che nota solo una mente brillante")} data-testid="pin-crit" /></label>
+          <label className="block text-xs text-red-300">{L("Critical failure (natural 1, optional)", "Fallimento critico (1 naturale, facoltativo)")}
+            <Textarea className="mt-1" rows={2} value={f.fumble} maxLength={300} onChange={(e) => set("fumble")(e.target.value)} placeholder={L("You smudge the evidence or alert someone", "Rovini la prova o metti qualcuno in allarme")} data-testid="pin-fumble" /></label>
+        </div>}
+        {f.skill && <p className="text-[11px] text-muted-foreground">{L("A natural 20 always succeeds, a natural 1 always fails.", "Un 20 naturale riesce sempre, un 1 naturale fallisce sempre.")}</p>}
         <div className="text-xs text-muted-foreground">{L("Pin state", "Stato del pin")}</div>
         <Choice testid="pin-state" value={f.state} onChange={set("state")} options={[["hidden", L("Hidden", "Segreto")], ["available", L("Available", "Disponibile")], ["unlocked", L("Unlocked", "Scoperto")]]} />
         {f.skill && chars.length > 0 && <div data-testid="pin-allowed">
@@ -140,9 +147,11 @@ export function PinInspect({ sid, clue: start, chars = [], board, onClose }) {
       <div className="space-y-3 rounded-lg border border-amber-500/25 bg-[#f5ecd7] p-4 text-slate-900">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-emerald-800"><Search className="h-4 w-4" />{clue.rollable ? L(`${label} check`, `Prova di ${label}`) : L("Clue", "Indizio")}</div>
         {last && <div className={`rounded-md px-3 py-2 text-sm font-semibold ${last.ok ? "bg-emerald-600 text-white" : "bg-red-700/90 text-white"}`} data-testid="pin-roll-result">
-          d20 {last.d20} {last.mod >= 0 ? "+" : ""}{last.mod} = {last.total} · {last.ok ? L("Success! You found something.", "Successo! Hai trovato qualcosa.") : L("Failure", "Fallimento")}</div>}
+          d20 {last.d20} {last.mod >= 0 ? "+" : ""}{last.mod} = {last.total} · {last.d20 === 20 ? L("Critical success!", "Successo critico!") : last.d20 === 1 ? L("Critical failure!", "Fallimento critico!") : last.ok ? L("Success! You found something.", "Successo! Hai trovato qualcosa.") : L("Failure", "Fallimento")}</div>}
         {clue.open ? <p className="whitespace-pre-wrap text-sm" data-testid="pin-inspect-desc">{clue.desc || L("Nothing more to see here.", "Nient'altro da vedere qui.")}</p>
           : <p className="flex items-center gap-2 text-sm text-slate-700" data-testid="pin-inspect-locked"><Lock className="h-4 w-4" />{clue.state === "unlocked" ? L("Another investigator has solved this clue. Try your own check, or ask the GM.", "Un altro investigatore ha risolto questo indizio. Tenta la tua prova o chiedi al Master.") : L("Something here deserves a closer look.", "Qui c'è qualcosa che merita uno sguardo più attento.")}</p>}
+        {clue.crit && <p className="whitespace-pre-wrap rounded-md border border-emerald-700/40 bg-emerald-600/15 p-2 text-sm text-emerald-900" data-testid="pin-inspect-crit"><b>{L("Critical success: ", "Successo critico: ")}</b>{clue.crit}</p>}
+        {clue.fumble && <p className="whitespace-pre-wrap rounded-md border border-red-800/50 bg-red-800/15 p-2 text-sm text-red-950" data-testid="pin-inspect-fumble"><b>{L("Critical failure: ", "Fallimento critico: ")}</b>{clue.fumble}</p>}
         {clue.fail && <p className="whitespace-pre-wrap rounded-md border border-red-700/40 bg-red-700/10 p-2 text-sm text-red-900" data-testid="pin-inspect-fail">{clue.fail}</p>}
         {clue.rollable && !clue.open && <div className="space-y-1.5" data-testid="pin-roll-list">{clue.chars.map((c) => <RollRow key={c.id} c={c} ch={chars.find((x) => x.id === c.id)} skill={clue.skill} label={label} busy={busy} onRoll={roll} />)}</div>}
       </div>

@@ -1092,9 +1092,12 @@ def pin_view(doc: dict, pin: dict, near: list, mine: set, names: dict) -> dict:
     mine_rolls = (rolls.get(pin["id"]) or {})
     opened = pin_open(pin, rolls, mine)
     failed = any(v.get("ok") is False for k, v in mine_rolls.items() if k in mine)
+    crit = any(v.get("ok") and v.get("d20") == 20 for k, v in mine_rolls.items() if k in mine)
+    fumble = any(v.get("ok") is False and v.get("d20") == 1 for k, v in mine_rolls.items() if k in mine)
     allowed = pin.get("allowed") or []
     return {"id": pin["id"], "title": pin.get("title", ""), "skill": pin.get("skill", ""), "skill_n": pin.get("skill_n") or [], "state": pin_state(pin, rolls), "open": opened,
-            "desc": pin.get("desc", "") if opened else "", "fail": pin.get("fail", "") if failed and not opened else "", "rollable": bool(pin.get("skill") and pin.get("dc")),
+            "desc": pin.get("desc", "") if opened else "", "fail": pin.get("fail", "") if failed and not opened else "",
+            "crit": pin.get("crit", "") if crit else "", "fumble": pin.get("fumble", "") if fumble and not opened else "", "rollable": bool(pin.get("skill") and pin.get("dc")),
             "chars": [{"id": c, "name": names.get(c, ""), "tried": c in mine_rolls, "ok": bool(mine_rolls.get(c, {}).get("ok")), "can": not allowed or c in allowed} for c in near]}
 
 
@@ -1132,7 +1135,7 @@ async def roll_pin(sid: str, pid: str, body: PinRollIn, user: User):
         raise HTTPException(403, "not_allowed")
     d20 = secrets.randbelow(20) + 1
     total = d20 + body.mod
-    ok = total >= dc
+    ok = d20 == 20 or (d20 != 1 and total >= dc)  # natural 20 always succeeds, natural 1 always fails
     names = await char_names(near)
     label = (pin.get("skill_n") or [None, None])[-1] or pin["skill"]
     ts = time.time() * 1000
