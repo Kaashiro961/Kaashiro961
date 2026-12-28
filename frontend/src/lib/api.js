@@ -12,20 +12,21 @@ http.interceptors.request.use(async (cfg) => {
 });
 
 const PLAN_MSG = {
-  plan_campaigns: "Hai raggiunto il numero di campagne del tuo piano (Free 1, Adventurer 3). Passa a un piano superiore per crearne altre.",
-  plan_characters: "Il piano Free include 3 schede personaggio. Passa ad Adventurer per averne illimitate.",
-  plan_ai: "Hai usato le 2 generazioni IA di prova. Con Adventurer ne hai 10 al mese, con Pro 40.",
+  plan_campaigns: "Hai raggiunto il numero di campagne del tuo piano (Free e Giocatore 1, Avventuriero 3). Passa a un piano superiore per crearne altre.",
+  plan_characters: "Il piano Free include 3 schede personaggio. Con Giocatore, Avventuriero o Master sono illimitate.",
+  plan_ai: "Hai usato le 2 generazioni IA di prova. Con Giocatore o Avventuriero ne hai 10 al mese, con Master 40.",
   plan_manuals: "Hai raggiunto il limite di manuali PDF o di spazio del tuo piano. Passa a un piano superiore.",
-  plan_pdf: "L'esportazione della scheda in PDF è dei piani Adventurer e Pro.",
-  plan_players: "Questa campagna ha raggiunto il numero di giocatori del piano del master (Free 4, Adventurer 5).",
-  plan_call: "Webcam e microfono sono del piano Pro del master.",
-  plan_investigator: "Il Manuale dell'Investigatore si sblocca con un abbonamento, la prova gratuita o il Pacchetto a Vita.",
-  plan_share: "La condivisione dei manuali con i giocatori è del piano Pro.",
-  plan_board: "La lavagna degli indizi si sblocca con un abbonamento del master o con il Pacchetto Investigatore a Vita.",
-  plan_export: "L'esportazione della campagna è del piano Pro.",
-  plan_solo: "Hai finito i turni con il master IA: Free 5 di prova, Adventurer 40 al mese, Master 150 al mese.",
+  plan_pdf: "L'esportazione della scheda in PDF è dei piani Giocatore, Avventuriero e Master.",
+  plan_players: "Questa campagna ha raggiunto il numero di giocatori del piano del master (Free e Giocatore 4, Avventuriero 5).",
+  plan_call: "Webcam e microfono sono del piano Master del master.",
+  plan_investigator: "Le campagne investigative si creano con Avventuriero, Master o il Pacchetto a Vita. Il Manuale da leggere è incluso anche nel piano Giocatore.",
+  plan_share: "La condivisione dei manuali con i giocatori è del piano Master.",
+  plan_board: "La lavagna degli indizi si sblocca con un abbonamento Avventuriero o Master del master, o con il Pacchetto Investigatore a Vita.",
+  plan_export: "L'esportazione della campagna è del piano Master.",
+  plan_solo: "Hai finito i turni con il master IA: Free 5 di prova, Giocatore e Avventuriero 40 al mese, Master 150 al mese.",
   plan_solo_tools: "Riassunto nel diario e indizi in bacheca dal gioco in solitaria sono del piano Master.",
   plan_identikit: "Le generazioni IA sono finite per il tuo piano.",
+  plan_ai_char: "Personaggio e ritratto creati dall'IA e test della build sono dei piani Giocatore, Avventuriero e Master.",
 };
 http.interceptors.response.use((r) => r, async (err) => {
   const code = err.response?.status === 402 ? err.response.data?.detail : "";
@@ -35,6 +36,9 @@ http.interceptors.response.use((r) => r, async (err) => {
   }
   return Promise.reject(err);
 });
+
+export const TIER_NAME = { free: ["Free", "Gratuito"], player: ["Player", "Giocatore"], adv: ["Adventurer", "Avventuriero"], pro: ["Master", "Master"] };
+export const planName = (me, L) => (!me ? "…" : me.pro_forever ? L("Master (owner, free forever)", "Master (proprietario, gratis per sempre)") : `${L(...TIER_NAME[me.tier] || TIER_NAME.free)}${me.trial ? ` · ${L("free trial", "prova gratuita")}` : ""}`);
 
 export const api = {
   get: (p) => http.get(p).then((r) => r.data),

@@ -59,10 +59,26 @@ async function play(dice, style) {
 }
 const animate = (dice, style) => { queue = queue.then(() => play(dice, style)).catch((e) => console.warn("3D dice unavailable", e)); return queue; };
 
+// Test characters: the dice are not rolled, whoever plays them types the result of each die.
+const pickers = new Set();
+let askDice = null;
+export const setPickRolls = (key, on) => { if (on) pickers.add(key); else pickers.delete(key); };
+export const registerDicePicker = (fn) => { askDice = fn; };
+export const pickingRolls = () => pickers.size > 0 && !!askDice;
+
 export async function roll3d(expr, mode = "normal") {
   const dice = [];
-  const r = rollDice(expr, mode, (sides) => { const v = 1 + Math.floor(Math.random() * sides); dice.push([sides, v]); return v; });
+  let chosen = null;
+  if (pickingRolls()) {
+    const sides = [];
+    if (!rollDice(expr, mode, (n) => { sides.push(n); return 1; })) return null;
+    chosen = await askDice(expr, sides);
+    if (!chosen) return null;
+  }
+  let i = 0;
+  const r = rollDice(expr, mode, (sides) => { const v = chosen ? Math.max(1, Math.min(sides, Number(chosen[i++]) || 1)) : 1 + Math.floor(Math.random() * sides); dice.push([sides, v]); return v; });
   if (!r) return null;
+  if (chosen) r.picked = true;
   const s = diceStyle();
   Object.assign(r, { dice, rid: uid(), style: { theme: s.theme, color: s.color, fg: s.fg || "", outline: !!s.outline } });
   played.add(r.rid);

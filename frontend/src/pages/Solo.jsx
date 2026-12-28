@@ -15,7 +15,7 @@ import { useL } from "@/lib/i18n";
 const ROLL = /\[ROLL:\s*([^|\]]{1,40})\|\s*(?:DC|CD)\s*(\d{1,2})\s*\]/i;
 const fmt = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
-function Setup({ cid, camp, onStart, onClose }) {
+function Setup({ cid, camp, gm, onStart, onClose }) {
   const { L, N, lang } = useL();
   const { data: chars = [] } = useList(cid, "characters");
   const { data: entities = [] } = useList(cid, "entities");
@@ -37,7 +37,7 @@ function Setup({ cid, camp, onStart, onClose }) {
   return (
     <Modal open onClose={onClose} title={L("New solo game", "Nuova partita in solitaria")} testid="solo-setup">
       <div className="space-y-4 text-sm">
-        <p className="text-xs text-muted-foreground">{L("The AI master reads the World Codex of this campaign: places, characters, secrets and clues.", "Il master IA legge il Codex del mondo di questa campagna: luoghi, personaggi, segreti e indizi.")}</p>
+        <p className="text-xs text-muted-foreground">{gm ? L("The AI master reads the World Codex of this campaign: places, characters, secrets and clues.", "Il master IA legge il Codex del mondo di questa campagna: luoghi, personaggi, segreti e indizi.") : L("The AI master only knows what your table can see of the World Codex, never the master's secrets. Your master can read this game.", "Il master IA conosce solo quello che il tuo tavolo vede del Codex del mondo, mai i segreti del master. Il tuo master potrà leggere questa partita.")}</p>
         <div className="flex gap-2">
           <button className={`chip normal-case ${f.mode === "new" ? "chip-on" : ""}`} onClick={() => set({ mode: "new" })} data-testid="solo-mode-new">{L("Quick character", "Personaggio rapido")}</button>
           <button className={`chip normal-case ${f.mode === "char" ? "chip-on" : ""}`} disabled={!chars.length} onClick={() => set({ mode: "char" })} data-testid="solo-mode-char">{L("Existing sheet", "Scheda esistente")} ({chars.length})</button>
@@ -63,7 +63,7 @@ function Setup({ cid, camp, onStart, onClose }) {
   );
 }
 
-function Chat({ sid, info, setCredits }) {
+function Chat({ sid, info, setCredits, view }) {
   const { L } = useL();
   const [s, setS] = useState(null);
   const [msgs, setMsgs] = useState([]);
@@ -100,7 +100,7 @@ function Chat({ sid, info, setCredits }) {
     } catch (e) { setMsgs(before); if (body.text) setText(body.text); fail(e.message); }
     setBusy(false);
   };
-  useEffect(() => { api.get(`/solo/${sid}`).then((d) => { setS(d); setMsgs(d.messages); if (!d.messages.length && !started.current) { started.current = true; send({}); } }); }, [sid]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { api.get(`/solo/${sid}`).then((d) => { setS(d); setMsgs(d.messages); if (!view && !d.messages.length && !started.current) { started.current = true; send({}); } }); }, [sid]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [msgs]);
   const say = () => { const t = text.trim(); if (!t || busy) return; setText(""); send({ text: t }, { role: "user", content: t }); };
   const roll = async (skill, dc) => {
@@ -124,24 +124,24 @@ function Chat({ sid, info, setCredits }) {
           ) : (
             <div key={i} className="max-w-[90%] rounded-2xl rounded-bl-sm border border-amber-200/10 bg-[#1b1a17] px-5 py-3 font-serif text-[15px] leading-relaxed text-amber-50/90" data-testid={`solo-ai-${i}`}>
               <p className="whitespace-pre-wrap">{m.content.replace(ROLL, "").trim() || "…"}</p>
-              {tag && <Button size="sm" className="mt-3" disabled={!last || busy} onClick={() => roll(tag[1].trim(), Number(tag[2]))} data-testid={`solo-roll-btn-${i}`}><Dices className="mr-1.5 h-4 w-4" />{L("Roll d20", "Tira d20")} · {tag[1].trim()} {fmt(s?.mods?.[tag[1].trim().toLowerCase()] ?? 0)} · {L("DC", "CD")} {tag[2]}</Button>}
+              {tag && !view && <Button size="sm" className="mt-3" disabled={!last || busy} onClick={() => roll(tag[1].trim(), Number(tag[2]))} data-testid={`solo-roll-btn-${i}`}><Dices className="mr-1.5 h-4 w-4" />{L("Roll d20", "Tira d20")} · {tag[1].trim()} {fmt(s?.mods?.[tag[1].trim().toLowerCase()] ?? 0)} · {L("DC", "CD")} {tag[2]}</Button>}
             </div>); })}
           <div ref={end} />
         </div>
-        <div className="flex gap-2 border-t p-3">
+        {view ? <p className="border-t p-3 text-xs text-muted-foreground" data-testid="solo-readonly">{L("You are reading the game of", "Stai leggendo la partita di")} <b className="text-amber-200">{s?.who || L("a player", "un giocatore")}</b>: {L("only they can play it.", "solo lui o lei può giocarla.")}</p> : <div className="flex gap-2 border-t p-3">
           <textarea rows={2} maxLength={1200} className="flex-1 resize-none rounded-md border bg-background/60 p-2 text-sm" value={text} disabled={busy} placeholder={L("What do you do?", "Cosa fai?")} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); say(); } }} data-testid="solo-input" />
           <Button disabled={busy || !text.trim() || cr.left <= 0} onClick={say} data-testid="solo-send"><Send className="h-4 w-4" /></Button>
-        </div>
+        </div>}
       </div>
       <aside className="space-y-4">
-        <div className="panel p-4 text-sm" data-testid="solo-character"><div className="eyebrow mb-1">{L("Your character", "Il tuo personaggio")}</div><div className="font-display text-lg text-amber-100">{s?.name}</div><div className="text-xs text-muted-foreground">{s?.role}</div>{s?.goal && <p className="mt-2 text-xs"><b className="text-amber-200">{L("Goal", "Obiettivo")}:</b> {s.goal}</p>}</div>
-        <div className="panel space-y-2 p-4 text-sm" data-testid="solo-tools">
+        <div className="panel p-4 text-sm" data-testid="solo-character"><div className="eyebrow mb-1">{view ? L("Character", "Personaggio") : L("Your character", "Il tuo personaggio")}</div><div className="font-display text-lg text-amber-100">{s?.name}</div><div className="text-xs text-muted-foreground">{s?.role}</div>{s?.goal && <p className="mt-2 text-xs"><b className="text-amber-200">{L("Goal", "Obiettivo")}:</b> {s.goal}</p>}</div>
+        {info.gm && <div className="panel space-y-2 p-4 text-sm" data-testid="solo-tools">
           <div className="eyebrow">{L("After the session", "Dopo la sessione")} {!info.pro && <span className="chip ml-1"><Lock className="mr-1 inline h-3 w-3" />Master</span>}</div>
           {info.pro ? <>
             <Button size="sm" variant="secondary" className="w-full justify-start" disabled={!!tool || busy || msgs.length < 2} onClick={summary} data-testid="solo-summary"><ScrollText className="mr-2 h-4 w-4" />{tool === "summary" ? "…" : L("Summarise & save to log", "Riassumi e salva nel diario")}</Button>
             {info.board && <Button size="sm" variant="secondary" className="w-full justify-start" disabled={busy || !lastAi} onClick={() => setClue((window.getSelection()?.toString() || lastAi.content.replace(ROLL, "")).trim().slice(0, 700))} data-testid="solo-clue"><Waypoints className="mr-2 h-4 w-4" />{L("Extract clue to the board", "Estrai indizio in bacheca")}</Button>}
           </> : <p className="text-xs text-muted-foreground">{L("With the Master plan you can save an automatic summary in the campaign log and turn discoveries into clue cards.", "Con il piano Master salvi un riassunto automatico nel diario della campagna e trasformi le scoperte in indizi della bacheca.")} <Link to="/plan" className="text-amber-300 underline" data-testid="solo-upgrade">{L("See plans", "Vedi i piani")}</Link></p>}
-        </div>
+        </div>}
       </aside>
       <Modal open={clue !== null} onClose={() => setClue(null)} title={L("Clue for the board", "Indizio per la bacheca")} testid="solo-clue-dialog">
         <textarea rows={5} maxLength={700} className="w-full rounded-md border bg-background/60 p-2 text-sm" value={clue || ""} onChange={(e) => setClue(e.target.value)} data-testid="solo-clue-text" />
@@ -157,23 +157,22 @@ export default function Solo() {
   const { L } = useL();
   const { camp, gm } = useCamp(cid);
   const qc = useQueryClient();
-  const { data: info } = useQuery({ queryKey: ["solo", cid], queryFn: () => api.get(`/campaigns/${cid}/solo`), enabled: gm });
+  const { data: info } = useQuery({ queryKey: ["solo", cid], queryFn: () => api.get(`/campaigns/${cid}/solo`), enabled: !!camp });
   const [sid, setSid] = useState(null);
   const [setup, setSetup] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ["solo", cid] });
   const setCredits = (credits) => qc.setQueryData(["solo", cid], (o) => (o ? { ...o, credits } : o));
-  if (camp && !gm) return <Empty icon={Feather} title={L("Solo play is for the master", "Il gioco in solitaria è del master")} desc={L("Only the master of the campaign can play it with the AI master.", "Solo il master della campagna può giocarla con il master IA.")} testid="solo-denied" />;
   if (!info) return null;
-  const cr = info.credits, free = cr.tier === "free";
+  const cr = info.credits, free = cr.tier === "free", view = sid && !info.sessions.some((x) => x.id === sid);
   return (
     <div className="mx-auto max-w-6xl" data-testid="solo-page">
-      <PageHead eyebrow={L("Solo play", "Gioco in solitaria")} title={L("The AI is your master", "L'IA ti fa da master")} sub={L("Play your own campaign as a player: the AI narrates, plays the characters of your Codex and asks for dice rolls.", "Gioca la tua campagna da giocatore: l'IA narra, interpreta i personaggi del tuo Codex e ti chiede i tiri di dado.")}>
+      <PageHead eyebrow={L("Solo play", "Gioco in solitaria")} title={L("The AI is your master", "L'IA ti fa da master")} sub={gm ? L("Play your own campaign as a player: the AI narrates, plays the characters of your Codex and asks for dice rolls. You can also read your players' solo games.", "Gioca la tua campagna da giocatore: l'IA narra, interpreta i personaggi del tuo Codex e ti chiede i tiri di dado. Puoi anche leggere le partite in solitaria dei tuoi giocatori.") : L("Play between sessions: the AI narrates with what your table already knows. Your master can read your games to take notes.", "Gioca tra una sessione e l'altra: l'IA narra con quello che il tavolo conosce già. Il tuo master può leggere le tue partite per prendere appunti.")}>
         <span className={`chip normal-case ${cr.left > 0 ? "chip-on" : ""}`} data-testid="solo-turns">{L("Turns left", "Turni rimasti")}: {cr.left}/{cr.limit}{free ? ` · ${L("trial", "di prova")}` : ""}</span>
       </PageHead>
-      {cr.left <= 0 && <div className="panel mb-4 border-amber-500/50 p-4 text-sm" data-testid="solo-upsell">{free ? L("You have used your 5 trial turns. Adventurer gives 40 turns a month, Master 150.", "Hai usato i 5 turni di prova. Adventurer ne dà 40 al mese, Master 150.") : `${L("Monthly turns used up. They come back on", "Turni del mese finiti. Tornano il")} ${cr.renews}.`} <Link to="/plan" className="ml-1 text-amber-300 underline">{L("See plans", "Vedi i piani")}</Link></div>}
+      {cr.left <= 0 && <div className="panel mb-4 border-amber-500/50 p-4 text-sm" data-testid="solo-upsell">{free ? L("You have used your 5 trial turns. Player and Adventurer give 40 turns a month, Master 150.", "Hai usato i 5 turni di prova. Giocatore e Avventuriero ne danno 40 al mese, Master 150.") : `${L("Monthly turns used up. They come back on", "Turni del mese finiti. Tornano il")} ${cr.renews}.`} <Link to="/plan" className="ml-1 text-amber-300 underline">{L("See plans", "Vedi i piani")}</Link></div>}
       {sid ? <>
         <button className="mb-3 text-sm text-muted-foreground hover:text-amber-300" onClick={() => { setSid(null); refresh(); }} data-testid="solo-back">← {L("All games", "Tutte le partite")}</button>
-        <Chat key={sid} sid={sid} info={info} setCredits={setCredits} />
+        <Chat key={sid} sid={sid} info={info} setCredits={setCredits} view={view} />
       </> : <>
         <Button className="mb-5" disabled={cr.left <= 0} onClick={() => setSetup(true)} data-testid="solo-new"><Feather className="mr-2 h-4 w-4" />{L("New game", "Nuova partita")}</Button>
         {!info.sessions.length ? <Empty icon={Feather} testid="solo-empty" title={L("No solo game yet", "Ancora nessuna partita")} desc={L("Choose a character and a starting scene: the master begins the story.", "Scegli un personaggio e una scena di partenza: il master comincia la storia.")} />
@@ -183,8 +182,17 @@ export default function Solo() {
               {x.goal && <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{x.goal}</p>}
               <div className="mt-3 flex gap-2"><Button size="sm" onClick={() => setSid(x.id)} data-testid={`solo-open-${x.id}`}>{L("Continue", "Continua")}</Button><DangerButton onConfirm={() => api.del(`/solo/${x.id}`).then(refresh)} testid={`solo-delete-${x.id}`}>{L("Delete", "Elimina")}</DangerButton></div>
             </div>))}</div>}
+        {info.gm && info.table.length > 0 && <section className="mt-8" data-testid="solo-table">
+          <div className="eyebrow mb-3">{L("Your players' solo games", "Partite in solitaria dei tuoi giocatori")}</div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{info.table.map((x) => (
+            <div key={x.id} className="panel p-4" data-testid={`solo-table-card-${x.id}`}>
+              <div className="font-display text-lg text-amber-100">{x.name}</div><div className="eyebrow mt-1">{x.who || "—"} · {x.turns} {L("turns", "turni")}</div>
+              {x.goal && <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{x.goal}</p>}
+              <Button size="sm" variant="secondary" className="mt-3" onClick={() => setSid(x.id)} data-testid={`solo-read-${x.id}`}>{L("Read", "Leggi")}</Button>
+            </div>))}</div>
+        </section>}
       </>}
-      {setup && <Setup cid={cid} camp={camp} onClose={() => setSetup(false)} onStart={(d) => { setSetup(false); refresh(); setSid(d.id); }} />}
+      {setup && <Setup cid={cid} camp={camp} gm={gm} onClose={() => setSetup(false)} onStart={(d) => { setSetup(false); refresh(); setSid(d.id); }} />}
     </div>
   );
 }

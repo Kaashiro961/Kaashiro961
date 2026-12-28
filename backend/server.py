@@ -259,10 +259,10 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
     tier = tier_of(doc)
     pack = bool(doc.get("has_investigator_pack"))
     pack_at = doc.get("investigator_pack_purchased_at") or 0
-    return {"tier": tier, "plus": tier != "free", "inv_pack": pack, "pack_offer_days": max(0, 30 - int((time.time() - pack_at) // 86400)) if pack and pack_at else 0, "inv": tier != "free" or pack, "user_id": uid, "email": doc.get("email", ""), "name": doc.get("nickname") or doc.get("name", ""), "nickname": doc.get("nickname", ""), "avatar": doc.get("avatar", ""), "play_pref": doc.get("play_pref", ""), "onboarded": bool(doc.get("onboarded") or doc.get("nickname")), "pro": tier == "pro", "pro_forever": forever,
+    return {"tier": tier, "plus": tier != "free", "inv_pack": pack, "pack_offer_days": max(0, 30 - int((time.time() - pack_at) // 86400)) if pack and pack_at else 0, "inv": tier != "free" or pack, "inv_master": tier not in LOW or pack, "user_id": uid, "email": doc.get("email", ""), "name": doc.get("nickname") or doc.get("name", ""), "nickname": doc.get("nickname", ""), "avatar": doc.get("avatar", ""), "play_pref": doc.get("play_pref", ""), "onboarded": bool(doc.get("onboarded") or doc.get("nickname")), "pro": tier == "pro", "pro_forever": forever,
             "pro_until": until, "pro_cancelled": bool(doc.get("pro_cancelled")),
             "has_subscription": bool(doc.get("stripe_subscription_id")),
-            "trial": not forever and doc.get("pro_plan") == "trial" and until > time.time(), "trial_used": bool(doc.get("trial_started"))}
+            "trial": not forever and until > time.time() and (doc.get("pro_plan") == "trial" or (doc.get("trial_until") or 0) > time.time()), "trial_used": bool(doc.get("trial_started"))}
 
 
 def owner_emails() -> set:
@@ -271,11 +271,12 @@ def owner_emails() -> set:
 
 FREE_CAMPAIGNS, FREE_PLAYERS, TRIAL_DAYS = 1, 4, 14
 # Limits per plan: free, adv (Adventurer), pro. None = unlimited. Manuals: (how many, MB per file, MB in total).
-CAMPAIGNS = {"free": 1, "adv": 3, "pro": None}
-PLAYERS = {"free": 4, "adv": 5, "pro": None}
+LOW = ("free", "player")  # plans without the Master tools
+CAMPAIGNS = {"free": 1, "player": 1, "adv": 3, "pro": None}
+PLAYERS = {"free": 4, "player": 4, "adv": 5, "pro": None}
 FREE_CHARACTERS = 3
-AI_LIMIT = {"free": 2, "adv": 10, "pro": 40}
-MANUALS = {"free": (1, 15, 15), "adv": (5, 25, 100), "pro": (None, 50, 500)}
+AI_LIMIT = {"free": 2, "player": 10, "adv": 10, "pro": 40}
+MANUALS = {"free": (1, 15, 15), "player": (1, 15, 15), "adv": (5, 25, 100), "pro": (None, 50, 500)}
 
 
 def tier_of(doc: dict | None) -> str:
@@ -284,7 +285,8 @@ def tier_of(doc: dict | None) -> str:
         return "pro"
     if (doc.get("pro_until") or 0) <= time.time():
         return "free"
-    return "adv" if str(doc.get("pro_plan") or "").startswith(("adv", "trial")) else "pro"
+    plan = str(doc.get("pro_plan") or "")
+    return "player" if plan.startswith("player") else "adv" if plan.startswith(("adv", "trial")) else "pro"
 
 
 async def owner_inv(camp: dict) -> bool:
@@ -292,7 +294,7 @@ async def owner_inv(camp: dict) -> bool:
     if (camp.get("owner_email") or "").lower() in owner_emails():
         return True
     doc = await db.users.find_one({"user_id": camp.get("owner_id")}) or {}
-    return tier_of(doc) != "free" or bool(doc.get("has_investigator_pack"))
+    return tier_of(doc) not in LOW or bool(doc.get("has_investigator_pack"))
 
 
 async def owner_tier(camp: dict) -> str:
@@ -324,7 +326,8 @@ async def access(cid: str, user: dict, master: bool = False) -> dict:
     if master and role != "master":
         raise HTTPException(403, "Only the master can do this")
     sections = SECTIONS if role == "master" else [s for s in camp.get("player_sections", ["characters", "tabletop"]) if s in SECTIONS]
-    return {"camp": camp, "cid": str(camp["_id"]), "role": role, "uid": user["user_id"], "user": user, "sections": sections}
+    name = camp.get("owner_name") if role == "master" else next((m.get("name") for m in camp.get("members", []) if m["user_id"] == user["user_id"]), "")
+    return {"camp": camp, "cid": str(camp["_id"]), "role": role, "uid": user["user_id"], "user": user, "sections": sections, "name": name or user["name"]}
 
 
 def visible(name: str, ctx: dict) -> dict | None:
@@ -341,9 +344,11 @@ def visible(name: str, ctx: dict) -> dict | None:
 def campaign_out(camp: dict, ctx: dict) -> dict:
     gm = ctx["role"] == "master"
     members = [{"user_id": m["user_id"], "name": m.get("name", "")} for m in camp.get("members", [])]
+    mine = next((m for m in camp.get("members", []) if m["user_id"] == ctx.get("uid")), {})
+    my_nick = bool(camp.get("owner_nick")) if gm else bool(mine.get("nick"))
     out = {"id": str(camp["_id"]), "name": camp["name"], "description": camp.get("description", ""), "setting": camp.get("setting", ""), "image": camp.get("image", ""),
            "created_at": camp.get("created_at", ""), "role": ctx["role"], "player_sections": ctx["sections"] if not gm else camp.get("player_sections", ["characters", "tabletop"]),
-           "owner_id": camp.get("owner_id", ""), "owner_name": camp.get("owner_name", ""), "members": members, "ruleset": camp.get("ruleset", "dnd2024"),
+           "owner_id": camp.get("owner_id", ""), "owner_name": camp.get("owner_name", ""), "members": members, "my_name": ctx.get("name", ""), "my_nick": my_nick, "ruleset": camp.get("ruleset", "dnd2024"),
            "books_off": camp.get("books_off", []), "books": (["investigator"] if camp.get("ruleset") == "investigator" else ["srd"]) + (["pdf"] if camp.get("has_pdf") else []),
            "atmo": camp_atmo(camp), "atmo_off": bool(camp.get("atmo_off")), "base_manual": camp.get("base_manual", "")}
     if gm:
@@ -385,9 +390,27 @@ async def save_nickname(user: dict, raw: str) -> str:
         raise HTTPException(409, "Nickname già in uso")
     uid = user["user_id"]
     await db.users.update_one({"user_id": uid}, {"$set": {"nickname": nick, "nick_key": nick.lower()}})
-    await db.campaigns.update_many({"owner_id": uid}, {"$set": {"owner_name": nick}})
-    await db.campaigns.update_many({"members.user_id": uid}, {"$set": {"members.$.name": nick}})
+    await db.campaigns.update_many({"owner_id": uid, "owner_nick": {"$ne": True}}, {"$set": {"owner_name": nick}})
+    await db.campaigns.update_many({"members": {"$elemMatch": {"user_id": uid, "nick": {"$ne": True}}}}, {"$set": {"members.$[m].name": nick}}, array_filters=[{"m.user_id": uid, "m.nick": {"$ne": True}}])
     return nick
+
+
+class CampNickIn(BaseModel):
+    nickname: str = Field(default="", max_length=24, pattern=r"^([A-Za-z0-9À-ÿ_\-\. ]{3,24})?$")
+
+
+@api.put("/campaigns/{cid}/nickname")
+async def set_camp_nickname(cid: str, body: CampNickIn, user: User):
+    """The name shown in this campaign only; empty = back to the account nickname."""
+    ctx = await access(cid, user)
+    nick = " ".join(body.nickname.split())
+    name, custom = nick or user["name"], bool(nick)
+    if ctx["role"] == "master":
+        await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"owner_name": name, "owner_nick": custom}})
+    else:
+        await db.campaigns.update_one({"_id": ctx["camp"]["_id"], "members.user_id": user["user_id"]}, {"$set": {"members.$.name": name, "members.$.nick": custom}})
+    await bump(ctx["cid"], "campaigns")
+    return {"name": name, "custom": custom}
 
 
 class ProfileIn(BaseModel):
@@ -415,12 +438,9 @@ async def list_campaigns(user: User):
 
 @api.post("/campaigns")
 async def create_campaign(body: CampaignIn, user: User):
-    if body.ruleset == "investigator" and not (user["inv"] or not user["trial_used"]):
+    if body.ruleset == "investigator" and not user["inv_master"]:
         raise HTTPException(402, "plan_investigator")
-    if user["tier"] == "free" and not user["trial_used"]:
-        # New masters get 14 days of Adventurer the first time they create a campaign.
-        await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"trial_started": now_iso(), "pro_until": time.time() + TRIAL_DAYS * 86400, "pro_plan": "trial"}})
-    elif CAMPAIGNS[user["tier"]] is not None and await db.campaigns.count_documents({"owner_id": user["user_id"], **LIVE}) >= CAMPAIGNS[user["tier"]]:
+    if CAMPAIGNS[user["tier"]] is not None and await db.campaigns.count_documents({"owner_id": user["user_id"], **LIVE}) >= CAMPAIGNS[user["tier"]]:
         raise HTTPException(402, "plan_campaigns")
     doc = {"name": body.name, "description": body.description, "setting": body.setting, "image": body.image, "created_at": now_iso(),
            "owner_id": user["user_id"], "owner_email": user["email"], "owner_name": user["name"], "members": [],
@@ -458,7 +478,7 @@ async def update_campaign(cid: str, body: CampaignIn, user: User):
     patch = {"name": body.name, "description": body.description, "setting": body.setting, "image": body.image}
     if body.player_sections is not None:
         patch["player_sections"] = [s for s in SECTIONS if s in body.player_sections]
-    if body.ruleset == "investigator" and ctx["camp"].get("ruleset") != "investigator" and not user["inv"]:
+    if body.ruleset == "investigator" and ctx["camp"].get("ruleset") != "investigator" and not user["inv_master"]:
         raise HTTPException(402, "plan_investigator")
     if body.ruleset and body.ruleset != ctx["camp"].get("ruleset", "dnd2024"):
         if await db.characters.count_documents({"campaign_id": ctx["cid"], **LIVE}):
@@ -962,7 +982,7 @@ def register(name: str, Model: type[Scoped]) -> None:
         ctx = await access(cid, user)
         can_write(name, ctx, None)
         body.campaign_id, body.owner_id = ctx["cid"], ctx["uid"]
-        if name == "characters" and user["tier"] == "free" and await owner_tier(ctx["camp"]) == "free" and await db.characters.count_documents({"owner_id": ctx["uid"], **LIVE}) >= FREE_CHARACTERS:
+        if name == "characters" and user["tier"] == "free" and await db.characters.count_documents({"owner_id": ctx["uid"], **LIVE}) >= FREE_CHARACTERS:
             raise HTTPException(402, "plan_characters")
         if ctx["role"] != "master":
             body.hidden = False
@@ -1267,19 +1287,19 @@ class RtcIn(BaseModel):
 
 @api.post("/sessions/{sid}/ping")
 async def ping(sid: str, body: PingIn, user: User):
-    doc, _ = await load("sessions", sid, user)
+    doc, ctx = await load("sessions", sid, user)
     old = {f"inbox.pings.{k}": "" for k, v in ((doc.get("inbox") or {}).get("pings") or {}).items() if v.get("ts", 0) < time.time() * 1000 - 15000}
-    entry = {"id": body.id, "x": body.x, "y": body.y, "who": user["name"], "ts": time.time() * 1000}
+    entry = {"id": body.id, "x": body.x, "y": body.y, "who": ctx["name"], "ts": time.time() * 1000}
     await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.pings.{body.id}": entry}, **({"$unset": old} if old else {})})
     return entry
 
 
 @api.post("/sessions/{sid}/area")
 async def place_area(sid: str, body: AreaIn, user: User):
-    doc, _ = await load("sessions", sid, user)
+    doc, ctx = await load("sessions", sid, user)
     if len((doc.get("inbox") or {}).get("areas") or {}) >= 20:
         raise HTTPException(429, "Too many pending areas")
-    entry = {**body.model_dump(), "by": user["name"], "ts": time.time() * 1000}
+    entry = {**body.model_dump(), "by": ctx["name"], "ts": time.time() * 1000}
     await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.areas.{body.id}": entry}})
     return entry
 
@@ -1398,7 +1418,7 @@ async def rtc(sid: str, body: RtcIn, user: User):
     if body.leave:
         await db.rtc_peers.update_one({"sid": sid, "uid": me}, {"$set": {"ts": 0, "at": now}})
         return {"me": me, "peers": [], "signals": []}
-    await db.rtc_peers.update_one({"sid": sid, "uid": me}, {"$set": {"name": user["name"], "ts": time.time(), "at": now}}, upsert=True)
+    await db.rtc_peers.update_one({"sid": sid, "uid": me}, {"$set": {"name": ctx["name"], "ts": time.time(), "at": now}}, upsert=True)
     peers = await db.rtc_peers.find({"sid": sid, "ts": {"$gt": time.time() - 8}, "uid": {"$ne": me}}, {"_id": 0, "uid": 1, "name": 1}).to_list(12)
     live = {p["uid"] for p in peers}
     docs = [{"sid": sid, "to": s.to, "from": me, "data": s.data, "at": now, "delivered": False} for s in body.send if s.to in live and len(str(s.data)) < 30000]
@@ -1425,7 +1445,7 @@ async def post_chat(sid: str, body: ChatIn, user: User):
     if not roll and not body.text.strip():
         raise HTTPException(422, "Empty message")
     ts = time.time() * 1000
-    msg = {"id": uuid.uuid4().hex[:12], "who": user["name"], "text": body.text.strip(), "roll": roll, "ts": ts}
+    msg = {"id": uuid.uuid4().hex[:12], "who": ctx["name"], "text": body.text.strip(), "roll": roll, "ts": ts}
     await db.sessions.update_one({"_id": doc["_id"]}, {"$inc": {"rev": 1}, "$set": {f"inbox.chat.{msg['id']}": msg}})
     return msg
 
@@ -1523,14 +1543,10 @@ AI_MONTHLY = 40
 
 
 async def ai_account(user: dict, campaign_id: str) -> str:
-    """The Pro account whose monthly AI credits are used: the caller if Pro, else the Pro master of the campaign."""
-    if user["tier"] == "pro":
-        return user["user_id"]
+    """Every account spends its own monthly AI credits (no more sharing from the master)."""
     if campaign_id:
-        camp = (await access(campaign_id, user))["camp"]
-        if await owner_is_pro(camp):
-            return camp["owner_id"]
-    return user["user_id"]  # Adventurer: 10 a month; Free: 2 trial generations, once
+        await access(campaign_id, user)
+    return user["user_id"]
 
 
 def ai_month() -> tuple[str, str]:
@@ -1642,6 +1658,101 @@ async def ai_generate(body: AiIn, user: User):
     return {"id": str(res.inserted_id)}
 
 
+class AiCharIn(BaseModel):
+    campaign_id: str
+    prompt: str = Field(min_length=3, max_length=1200)
+    options: str = Field(min_length=10, max_length=24000)  # allowed ids, written by the creator from the campaign's rules
+    level: int = Field(default=1, ge=1, le=20)
+    lang: Literal["it", "en"] = "it"
+
+
+class AiPortraitIn(BaseModel):
+    campaign_id: str
+    prompt: str = Field(min_length=3, max_length=1200)
+
+
+class AiBuildIn(BaseModel):
+    character_id: str
+    mode: Literal["advice", "fight"]
+    sheet: str = Field(min_length=10, max_length=8000)
+    lang: Literal["it", "en"] = "it"
+
+
+def ai_json(ask: str) -> dict:
+    raw = fal_text(ask)
+    data = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+    if not isinstance(data, dict):
+        raise ValueError("not an object")
+    return data
+
+
+async def ai_paid(user: dict, campaign_id: str) -> str:
+    """Character tools (AI character, portrait, build test) are for the paid plans; each use is one AI credit."""
+    if user["tier"] == "free":
+        raise HTTPException(402, "plan_ai_char")
+    account = await ai_account(user, campaign_id)
+    await ai_spend(account)
+    return account
+
+
+async def ai_run(account: str, fn, *args):
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except Exception as exc:
+        await ai_spend(account, -1)
+        logger.error("ai character tool failed: %s", exc)
+        raise HTTPException(502, "credits" if isinstance(exc, FalCredits) else "ai_failed") from exc
+
+
+@api.post("/ai/character")
+async def ai_character(body: AiCharIn, user: User):
+    """The AI fills the whole character creator from a description; the player reviews before saving."""
+    account = await ai_paid(user, body.campaign_id)
+    tongue = "inglese (English)" if body.lang == "en" else "italiano"
+    ask = (f"Sei un esperto di creazione personaggi per giochi di ruolo compatibili con la 5ª Edizione. Dal concetto del giocatore crea un personaggio di livello {body.level}.\n"
+           f"CONCETTO DEL GIOCATORE: {body.prompt}\n\nScegli SOLO tra queste opzioni e usa gli id esatti indicati prima dei due punti:\n{body.options}\n\n"
+           "Rispondi SOLO con JSON valido con queste chiavi: name, species (id), lineage (stringa, vuota se non serve), cls (id), subclass (una delle sottoclassi della classe scelta se il livello è almeno 3, altrimenti \"\"), "
+           "background (id), alignment (uno tra: Lawful Good, Neutral Good, Chaotic Good, Lawful Neutral, Neutral, Chaotic Neutral, Lawful Evil, Neutral Evil, Chaotic Evil), "
+           "abilities (oggetto con str, dex, con, int, wis, cha che usa ESATTAMENTE i valori 15, 14, 13, 12, 10, 8 una volta ciascuno, adatti alla classe), "
+           "bg_bonus (oggetto: +2 a una e +1 a un'altra delle caratteristiche consentite dal background, es. {\"str\": 2, \"con\": 1}), "
+           "skills (lista di id di abilità scelti tra quelli della classe, quanti ne indica la classe, non quelli già dati dal background), "
+           f"appearance (2-3 frasi), backstory (8-12 frasi), concept, motivation, likes, dislikes (una frase ciascuno), portrait_prompt (descrizione visiva in inglese per un ritratto). Testi in {tongue}.")
+    data = await ai_run(account, ai_json, ask)
+    txt = {k: str(data.get(k) or "")[:3000] for k in ("name", "species", "lineage", "cls", "subclass", "background", "alignment", "appearance", "backstory", "concept", "motivation", "likes", "dislikes", "portrait_prompt")}
+    num = lambda o: {str(k)[:3]: int(v) for k, v in (o or {}).items() if str(k)[:3] in ("str", "dex", "con", "int", "wis", "cha") and isinstance(v, (int, float))} if isinstance(o, dict) else {}  # noqa: E731
+    return {**txt, "abilities": num(data.get("abilities")), "bg_bonus": num(data.get("bg_bonus")), "skills": [str(s)[:40] for s in (data.get("skills") or [])][:12] if isinstance(data.get("skills"), list) else []}
+
+
+@api.post("/ai/portrait")
+async def ai_portrait(body: AiPortraitIn, user: User):
+    account = await ai_paid(user, body.campaign_id)
+    prompt = f"Fantasy tabletop role-playing game character portrait, painted illustration, head and shoulders, expressive face, dramatic soft light, plain dark background, no text, no frame. {body.prompt}"
+    img = await ai_run(account, fal_generate, "fal-ai/nano-banana", {"prompt": prompt, "num_images": 1, "output_format": "jpeg", "aspect_ratio": "1:1"})
+    stored = await asyncio.to_thread(put_object, f"{APP_NAME}/uploads/{uuid.uuid4()}.jpg", img, "image/jpeg")
+    key = secrets.token_urlsafe(18)
+    res = await db.files.insert_one({"key": key, "owner_id": user["user_id"], "storage_path": stored["path"], "original_filename": "portrait.jpg", "content_type": "image/jpeg", "size": len(img), "is_deleted": False, "created_at": now_iso()})
+    return {"url": f"/api/files/{res.inserted_id}?k={key}"}
+
+
+@api.post("/ai/build")
+async def ai_build(body: AiBuildIn, user: User):
+    """Build test: advice on the character, or a practice fight narrated round by round."""
+    _, ctx = await load("characters", body.character_id, user)
+    account = await ai_paid(user, ctx["cid"])
+    tongue = "Scrivi in inglese (English)." if body.lang == "en" else "Scrivi in italiano."
+    rules = "Manuale dell'Investigatore (5E investigativo)" if ctx["camp"].get("ruleset") == "investigator" else "regole 5E 2024 (SRD 5.2.1)"
+    if body.mode == "advice":
+        task = ("Analizza questa build come un giocatore esperto. Struttura: 'Punti forti' (3-5 punti), 'Punti deboli' (3-5 punti), 'Sinergie', 'Consigli' (4-6 consigli concreti su talenti, incantesimi, "
+                "oggetti, caratteristiche e scelte per i prossimi livelli). Usa solo opzioni compatibili con le regole indicate. Righe brevi che iniziano con '• ' sotto ogni titolo.")
+    else:
+        task = ("Simula un combattimento di prova tra questo personaggio e UN mostro adatto al suo livello (grado di sfida circa uguale al livello; scegli un mostro classico della 5E). "
+                "Presenta il mostro (CA, PF, attacchi), poi 3-6 round: per ogni round tira tu i dadi e scrivi i risultati (es. d20 14 +5 = 19 contro CA 15: colpito, 2d6+3 = 10 danni), "
+                "usando i valori reali della scheda e le scelte tattiche migliori. Chiudi con 'Esito' e 'Cosa migliorare' (3-4 punti).")
+    ask = f"Sei un master esperto di giochi di ruolo. Regole in uso: {rules}. {tongue}\n{task}\n\nSCHEDA DEL PERSONAGGIO:\n{body.sheet}"
+    text = await ai_run(account, fal_text, ask)
+    return {"text": str(text)[:12000], "credits": await ai_credits(account)}
+
+
 class BooksIn(BaseModel):
     off: list[str] = Field(default=[], max_length=60)
     focus: str = Field(default="", max_length=24)  # the manual just switched on: wins over other Replace manuals
@@ -1720,7 +1831,7 @@ async def set_base_ruleset(cid: str, body: BaseIn, user: User):
     async with camp_lock(ctx["cid"]):
         if await has_chars(ctx["cid"]):
             raise HTTPException(409, "base_locked")
-        if not body.manual and body.ruleset == "investigator" and ctx["camp"].get("ruleset") != "investigator" and not user["inv"]:
+        if not body.manual and body.ruleset == "investigator" and ctx["camp"].get("ruleset") != "investigator" and not user["inv_master"]:
             raise HTTPException(402, "plan_investigator")
         if not body.manual:
             await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"ruleset": body.ruleset}})
@@ -1837,7 +1948,7 @@ async def set_book_on(cid: str, mid: str, body: OnIn, user: User):
 
 
 # ---- Solo Play: the AI is the game master of the master's own campaign ----
-SOLO_LIMIT = {"free": 5, "adv": 40, "pro": 150}
+SOLO_LIMIT = {"free": 5, "player": 40, "adv": 40, "pro": 150}
 SOLO_MODEL = ("gemini", "gemini-2.5-flash")
 SOLO_ROLL = re.compile(r"\[ROLL:\s*([^|\]]{1,40})\|\s*(?:DC|CD)\s*(\d{1,2})\s*\]", re.I)
 SOLO_PROMPT = """Sei il Game Master di una partita in solitaria su Grimvault, un gioco di ruolo da tavolo compatibile con la 5ª Edizione (5E).
@@ -1872,7 +1983,8 @@ def solo_chat(sid: str, system: str, history: list[dict] | None = None):
                    initial_messages=[{"role": "system", "content": system}, *(history or [])]).with_model(*SOLO_MODEL)
 
 
-async def solo_codex(camp: dict, cid: str, entity_id: str = "") -> str:
+async def solo_codex(camp: dict, cid: str, entity_id: str = "", ctx: dict | None = None) -> str:
+    gm = not ctx or ctx["role"] == "master"  # players' solo games only see what the table can see, never the secrets
     plain = lambda s: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(s or ""))).strip()  # noqa: E731
     out = [f"Campagna: {camp['name']}. Ambientazione: {camp.get('setting', '')}. {plain(camp.get('description'))[:800]}"]
     off = set(camp.get("books_off") or [])
@@ -1880,10 +1992,14 @@ async def solo_codex(camp: dict, cid: str, entity_id: str = "") -> str:
     books += [d["name"] async for d in db.homebrew.find({"campaign_id": cid, "kind": "manual", **LIVE}, {"name": 1}) if str(d["_id"]) not in off]
     out.append("Manuali attivi (usa solo le loro regole e opzioni" + ("; conversione totale: non proporre classi, specie, abilità o oggetti della 5E base" if "core" in off else "") + "): " + ", ".join(books))
     out.append("CODEX DEL MONDO:")
-    async for e in db.entities.find({"campaign_id": cid, **LIVE}).sort("_id", 1).limit(80):
-        sec = plain((e.get("fields") or {}).get("Secret"))
+    seen = {} if gm else visible("entities", ctx)
+    hid = set() if gm else await hidden_entity_ids(ctx)
+    async for e in db.entities.find({"campaign_id": cid, **LIVE, **(seen or {})}).sort("_id", 1).limit(80):
+        if seen is None or hid is None or str(e["_id"]) in hid:
+            continue
+        sec = plain((e.get("fields") or {}).get("Secret")) if gm else ""
         out.append(f"- [{e.get('type', 'nota')}] {e['name']}: {plain(e.get('summary') or e.get('content'))[:220]}" + (f" (Segreto: {sec[:160]})" if sec else "") + (" <- LUOGO DI PARTENZA" if entity_id and str(e["_id"]) == entity_id else ""))
-    cards = [c for c in (camp.get("board") or {}).get("cards", []) if c.get("kind") in ("clue", "suspect", "place", "note")][:30]
+    cards = [c for c in (camp.get("board") or {}).get("cards", []) if c.get("kind") in ("clue", "suspect", "place", "note") and (gm or not c.get("hidden"))][:30]
     if cards:
         out.append("INDIZI SULLA BACHECA:")
         out += [f"- {c.get('text', '')}: {plain(c.get('note'))[:160]}" for c in cards]
@@ -1901,8 +2017,8 @@ class SoloIn(BaseModel):
     lang: Literal["it", "en"] = "it"
 
 
-def solo_out(s: dict, full: bool = False) -> dict:
-    out = {"id": str(s["_id"]), "campaign_id": s["campaign_id"], "name": s["name"], "role": s.get("role", ""), "goal": s.get("goal", ""), "mods": s.get("mods", {}),
+def solo_out(s: dict, full: bool = False, who: str = "") -> dict:
+    out = {"id": str(s["_id"]), "campaign_id": s["campaign_id"], "name": s["name"], "role": s.get("role", ""), "goal": s.get("goal", ""), "mods": s.get("mods", {}), "who": who,
            "created_at": s.get("created_at", ""), "turns": sum(1 for m in s.get("messages", []) if m["role"] == "user" and not m.get("hidden") and not m.get("roll"))}
     if full:
         out["messages"] = [{k: m.get(k) for k in ("role", "content", "roll") if m.get(k) is not None} for m in s.get("messages", []) if not m.get("hidden")]
@@ -1913,34 +2029,46 @@ async def my_solo(sid: str, user: dict) -> dict:
     s = await db.solo.find_one({"_id": oid(sid), "owner_id": user["user_id"]})
     if not s:
         raise HTTPException(404, "Not found")
-    await access(s["campaign_id"], user, master=True)
+    await access(s["campaign_id"], user)
     return s
 
 
 @api.get("/campaigns/{cid}/solo")
 async def list_solo(cid: str, user: User):
-    ctx = await access(cid, user, master=True)
+    ctx = await access(cid, user)
     docs = await db.solo.find({"campaign_id": ctx["cid"], "owner_id": user["user_id"]}).sort("_id", -1).to_list(30)
-    return {"credits": await solo_credits(user), "sessions": [solo_out(d) for d in docs], "pro": user["tier"] == "pro", "board": ctx["camp"].get("ruleset") == "investigator"}
+    out = {"credits": await solo_credits(user), "sessions": [solo_out(d) for d in docs], "pro": user["tier"] == "pro", "board": ctx["camp"].get("ruleset") == "investigator", "gm": ctx["role"] == "master", "table": []}
+    if ctx["role"] == "master":  # the master reads the players' solo games to take notes
+        names = {m["user_id"]: m.get("name", "") for m in ctx["camp"].get("members", [])}
+        others = await db.solo.find({"campaign_id": ctx["cid"], "owner_id": {"$in": list(names)}}).sort("_id", -1).to_list(100)
+        out["table"] = [solo_out(d, who=names.get(d["owner_id"], "")) for d in others]
+    return out
 
 
 @api.post("/campaigns/{cid}/solo")
 async def create_solo(cid: str, body: SoloIn, user: User):
-    ctx = await access(cid, user, master=True)
+    ctx = await access(cid, user)
     if (await solo_credits(user))["left"] <= 0:
         raise HTTPException(402 if user["tier"] != "pro" else 429, "plan_solo")
     if await db.solo.count_documents({"campaign_id": ctx["cid"], "owner_id": user["user_id"]}) >= 30:
         raise HTTPException(409, "Troppe partite salvate: eliminane una")
     doc = {"campaign_id": ctx["cid"], "owner_id": user["user_id"], "name": body.name.strip(), "role": body.role.strip(), "goal": body.goal.strip(), "sheet": body.sheet.strip(),
            "mods": {str(k)[:40].lower(): max(-10, min(20, int(v))) for k, v in body.mods.items()}, "scene": body.scene.strip(), "lang": body.lang,
-           "codex": await solo_codex(ctx["camp"], ctx["cid"], body.entity_id), "summary": "", "summarized": 0, "messages": [], "created_at": now_iso()}
+           "codex": await solo_codex(ctx["camp"], ctx["cid"], body.entity_id, ctx), "summary": "", "summarized": 0, "messages": [], "created_at": now_iso()}
     res = await db.solo.insert_one(doc)
     return solo_out({**doc, "_id": res.inserted_id}, full=True)
 
 
 @api.get("/solo/{sid}")
 async def get_solo(sid: str, user: User):
-    return solo_out(await my_solo(sid, user), full=True)
+    s = await db.solo.find_one({"_id": oid(sid)})
+    if not s:
+        raise HTTPException(404, "Not found")
+    ctx = await access(s["campaign_id"], user)
+    if s["owner_id"] != user["user_id"] and ctx["role"] != "master":
+        raise HTTPException(404, "Not found")
+    who = next((m.get("name", "") for m in ctx["camp"].get("members", []) if m["user_id"] == s["owner_id"]), "")
+    return {**solo_out(s, full=True, who=who), "mine": s["owner_id"] == user["user_id"]}
 
 
 @api.delete("/solo/{sid}")
@@ -2044,6 +2172,7 @@ async def solo_summary(sid: str, user: User):
     """Master plan: the session condensed into bullet points and saved in the campaign timeline (hidden from players)."""
     from emergentintegrations.llm.chat import UserMessage
     s = await my_solo(sid, user)
+    await access(s["campaign_id"], user, master=True)  # summaries and clue cards are master tools
     if user["tier"] != "pro":
         raise HTTPException(402, "plan_solo_tools")
     msgs = [m for m in s.get("messages", []) if not m.get("hidden")]
@@ -2069,6 +2198,7 @@ class SoloClue(BaseModel):
 async def solo_clue(sid: str, body: SoloClue, user: User):
     """Master plan: a discovery of the solo game becomes a card of the campaign clue board (master-only until revealed)."""
     s = await my_solo(sid, user)
+    await access(s["campaign_id"], user, master=True)  # summaries and clue cards are master tools
     if user["tier"] != "pro":
         raise HTTPException(402, "plan_solo_tools")
     camp = await db.campaigns.find_one({"_id": oid(s["campaign_id"])})
@@ -2116,7 +2246,7 @@ async def import_campaign(body: BackupIn, user: User):
     if sum(len(v) for v in rows.values()) > 6000:
         raise HTTPException(413, "Backup troppo grande")
     ruleset = src.get("ruleset") if src.get("ruleset") in ("dnd2024", "investigator") else "dnd2024"
-    if ruleset == "investigator" and not user["inv"]:
+    if ruleset == "investigator" and not user["inv_master"]:
         raise HTTPException(402, "plan_investigator")
     camp_id = ObjectId()
     ids = {str(src.get("id") or ""): str(camp_id)}
@@ -2749,7 +2879,7 @@ STYLE_ASK = ("These are pages of a tabletop RPG manual. Turn its look into a DAR
 async def manual_style(mid: str, user: User):
     """The AI looks at the manual's pages and gives it a matching atmosphere (colours, lettering, closest backdrop)."""
     d = await my_manual(mid, user)
-    if user["tier"] == "free":
+    if user["tier"] in LOW:
         raise HTTPException(402, "plan_style")
     raw = await stored_bytes(d["file"], user["user_id"]) if d.get("fmt", "pdf") == "pdf" else None
     if not raw or raw[:5] != b"%PDF-":
@@ -2802,7 +2932,7 @@ async def import_manual(body: ImportIn, user: User):
     items = json_items(await stored_bytes(body.file, uid) or b"") if fmt == "json" else []
     if fmt == "json" and not items:
         raise HTTPException(422, "Il JSON non contiene contenuti riconosciuti")
-    ai = fmt != "json" and user["tier"] != "free"
+    ai = fmt != "json" and user["tier"] not in LOW
     account = await ai_account(user, "") if ai else ""
     if ai:
         await ai_spend(account)  # charged before saving: with no credits left nothing is stored
@@ -2829,7 +2959,7 @@ async def read_manual(mid: str, user: User):
     """Retry: the AI reads the stored PDF or text into playable rules (Adventurer or Master plan, one AI credit)."""
     d = await my_manual(mid, user)
     uid = user["user_id"]
-    if user["tier"] == "free":
+    if user["tier"] in LOW:
         raise HTTPException(402, "plan_manual_ai")
     if (d["status"] == "running" and d.get("ts", 0) > time.time() - 1800) or (d["status"] == "ready" and d.get("items")) or d.get("fmt") == "json":
         raise HTTPException(409, "Questo manuale è già stato letto")
@@ -3123,7 +3253,7 @@ async def handbook_read(n: int, user: User):
 @api.post("/characters/{char_id}/sheet.pdf")
 async def character_pdf(char_id: str, body: SheetIn, user: User):
     doc, ctx = await load("characters", char_id, user)
-    if user["tier"] == "free" and await owner_tier(ctx["camp"]) == "free":
+    if user["tier"] == "free":
         raise HTTPException(402, "plan_pdf")
     portrait = await file_bytes(doc["portrait"]) if str(doc.get("portrait") or "").startswith("/api/files/") else None
     pdf = await asyncio.to_thread(build_sheet, doc.get("name") or "Personaggio", body, portrait)
@@ -3198,17 +3328,17 @@ async def download_file(fid: str, k: str = ""):
 
 # ---------- plans & payments (Stripe) ----------
 stripe.api_key = os.environ.get("STRIPE_SECRET_KEY") or "sk_test_emergent"
-PLANS = {"pro_monthly": 31, "pro_yearly": 366, "adv_monthly": 31, "adv_yearly": 366}
+PLANS = {"pro_monthly": 31, "pro_yearly": 366, "adv_monthly": 31, "adv_yearly": 366, "player_monthly": 31, "player_yearly": 366}
 PACK = "inv_pack"  # Investigator's Handbook, one-off lifetime purchase
 
 
 class CheckoutIn(BaseModel):
-    lookup_key: Literal["pro_monthly", "pro_yearly", "adv_monthly", "adv_yearly", "inv_pack"]
+    lookup_key: Literal["pro_monthly", "pro_yearly", "adv_monthly", "adv_yearly", "player_monthly", "player_yearly", "inv_pack"]
     origin_url: str = Field(pattern=r"^https?://[^/\s]+$", max_length=200)
 
 
 def _create_checkout(body: CheckoutIn, user: dict):
-    loyal = user["inv_pack"] and body.lookup_key != PACK  # owners of the Investigator pack pay the loyalty price
+    loyal = user["inv_pack"] and body.lookup_key != PACK and not body.lookup_key.startswith("player")  # owners of the Investigator pack pay the loyalty price
     prices = stripe.Price.list(lookup_keys=[body.lookup_key + ("_pack" if loyal else "")], active=True, limit=1).data
     if not prices:
         raise HTTPException(500, "Price not found")
@@ -3217,6 +3347,9 @@ def _create_checkout(body: CheckoutIn, user: dict):
                   metadata={"user_id": user["user_id"], "lookup_key": body.lookup_key})
     if loyal and body.lookup_key.endswith("monthly") and user["pack_offer_days"] > 0:
         kwargs["discounts"] = [{"coupon": "pack_intro_adv" if body.lookup_key.startswith("adv") else "pack_intro_pro"}]
+    if body.lookup_key != PACK and not user["trial_used"]:  # 14 free days on the first subscription, charged after unless cancelled
+        kwargs["subscription_data"] = {"trial_period_days": TRIAL_DAYS}
+        kwargs["metadata"]["trial"] = "1"
     try:
         session = stripe.checkout.Session.create(**kwargs, managed_payments={"enabled": True})
     except stripe.error.InvalidRequestError as e:
@@ -3233,10 +3366,10 @@ async def create_checkout(body: CheckoutIn, user: User):
     if body.lookup_key == PACK:
         if user["inv_pack"]:
             raise HTTPException(400, "Already owned")
-    elif user["pro_forever"] or (paid and (user["tier"] == "pro" or body.lookup_key.startswith("adv"))):
+    elif user["pro_forever"] or (paid and (user["tier"] == "pro" or (user["tier"] == "adv" and not body.lookup_key.startswith("pro")) or body.lookup_key.startswith("player"))):
         raise HTTPException(400, "Already on this plan: use the customer portal to change it")
     session, price = await asyncio.to_thread(_create_checkout, body, user)
-    await db.payment_transactions.insert_one({"session_id": session.id, "user_id": user["user_id"], "origin": body.origin_url, "lookup_key": body.lookup_key, "amount": float(price.unit_amount or 0) / 100,
+    await db.payment_transactions.insert_one({"session_id": session.id, "user_id": user["user_id"], "origin": body.origin_url, "lookup_key": body.lookup_key, "trial": (session.get("metadata") or {}).get("trial") == "1", "amount": float(price.unit_amount or 0) / 100,
                                               "currency": price.currency, "status": "initiated", "payment_status": "pending", "created_at": now_iso(), "updated_at": now_iso()})
     return {"checkout_url": session.url, "session_id": session.id}
 
@@ -3275,11 +3408,15 @@ async def mark_paid(session_id: str, subscription: str | None):
     u = await db.users.find_one({"user_id": res["user_id"]}) or {}
     same = str(u.get("pro_plan") or "").split("_")[0] == res["lookup_key"].split("_")[0]
     until = (max(time.time(), u.get("pro_until") or 0) if same else time.time()) + PLANS[res["lookup_key"]] * 86400
+    trial = {}
+    if res.get("trial"):
+        until = time.time() + (TRIAL_DAYS + 1) * 86400
+        trial = {"trial_started": now_iso(), "trial_until": time.time() + TRIAL_DAYS * 86400}
     old = u.get("stripe_subscription_id")
     if old and subscription and old != subscription:  # upgrade: the previous subscription stops
         with suppress(stripe.error.StripeError):
             await asyncio.to_thread(stripe.Subscription.cancel, old)
-    await db.users.update_one({"user_id": res["user_id"]}, {"$set": {"pro_until": until, "pro_plan": res["lookup_key"], "stripe_subscription_id": subscription, "pro_cancelled": False}})
+    await db.users.update_one({"user_id": res["user_id"]}, {"$set": {"pro_until": until, "pro_plan": res["lookup_key"], "stripe_subscription_id": subscription, "pro_cancelled": False, **trial}})
     return res["user_id"]
 
 
@@ -3291,7 +3428,7 @@ async def payment_status(session_id: str):
     if record.get("payment_status") != "paid":
         with suppress(stripe.error.StripeError):
             s = await asyncio.to_thread(stripe.checkout.Session.retrieve, session_id)
-            if s.payment_status == "paid":
+            if s.payment_status in ("paid", "no_payment_required") and s.status == "complete":
                 await mark_paid(session_id, s.subscription)
                 await db.users.update_one({"user_id": record["user_id"]}, {"$set": {"stripe_customer_id": s.customer}})
                 await db.payment_transactions.update_one({"session_id": session_id}, {"$set": {"amount": (s.amount_total or 0) / 100, "currency": s.currency, "amount_charged": True}})
@@ -3379,9 +3516,19 @@ app.add_middleware(
 )
 
 
+async def stripe_catalog():
+    """Prices and coupons exist in every Stripe account the app runs on (idempotent)."""
+    try:
+        from setup_stripe import sync
+        await asyncio.to_thread(sync)
+    except Exception as exc:
+        logger.error("Stripe catalog sync failed: %s", exc)
+
+
 @app.on_event("startup")
 async def startup():
     app.state.index_task = asyncio.create_task(ensure_indexes())
+    app.state.stripe_task = asyncio.create_task(stripe_catalog())
     try:
         await asyncio.to_thread(init_storage)
     except Exception as exc:

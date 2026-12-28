@@ -25,6 +25,7 @@ import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { Button } from "@/components/ui/button";
 import { BookOpen, ChevronLeft, Compass, Dices, History, Library, MapPin, Network, Search, Sparkles, Users } from "lucide-react";
 import { Toaster } from "@/components/ui/sonner";
+import { DicePicker } from "@/components/DicePicker";
 import { LangProvider, useL } from "@/lib/i18n";
 import { api, fileUrl, useCamp, useLive, usePack } from "@/lib/api";
 import { applyPack } from "@/lib/privatePack";
@@ -65,15 +66,15 @@ function CampaignLayout() {
   useAtmosphere(camp);
   useCompendium(cid);
   useLive(cid);
-  // In a Master's campaign the players get the Master extras too (dice style, custom pointer).
-  const plus = !!me?.plus || !!camp?.pro, pro = !!me?.pro || !!camp?.pro;
-  useEffect(() => { setDicePro(plus); applyCursor(pro); return () => { setDicePro(!!me?.plus); applyCursor(!!me?.pro); }; }, [plus, pro, me?.plus, me?.pro]);
+  // Dice style and custom pointer belong to the player's own plan (no more sharing from the master).
+  const plus = !!me?.plus;
+  useEffect(() => { setDicePro(plus); applyCursor(plus); }, [plus]);
   const slim = /\/tabletop\/.+/.test(loc.pathname);
   const nav = [
     ["", Compass, L("Overview", "Panoramica")], ["characters", Users, L("Characters", "Personaggi")], ["tabletop", Dices, L("Tabletop", "Tavolo virtuale")], ["solo", Feather, L("Solo play", "Gioco in solitaria")],
     ["world", BookOpen, L("World codex", "Codex del mondo")], ["maps", MapPin, L("Maps", "Mappe")], ["timeline", History, L("Timeline", "Cronologia")],
     ["graph", Network, L("Relationships", "Relazioni")], ["board", Waypoints, boardLabel(camp, L)], ["compendium", Library, L("Compendium", "Compendio")], ["homebrew", Sparkles, "Homebrew"],
-  ].filter(([to]) => to !== "board" || hasBoard(camp)).filter(([to]) => ({ solo: gm, world: can("world"), graph: can("world"), maps: can("maps"), timeline: can("timeline"), tabletop: can("tabletop"), homebrew: can("homebrew") })[to] ?? true);
+  ].filter(([to]) => to !== "board" || hasBoard(camp)).filter(([to]) => ({ solo: true, world: can("world"), graph: can("world"), maps: can("maps"), timeline: can("timeline"), tabletop: can("tabletop"), homebrew: can("homebrew") })[to] ?? true);
   if (isError && !camp) return (
     <div className="flex h-full flex-col items-center justify-center gap-4" data-testid="campaign-missing">
       <p className="text-muted-foreground">{L("This campaign does not exist.", "Questa campagna non esiste.")}</p>
@@ -116,7 +117,7 @@ function CampaignLayout() {
 
 function CursorSync() {
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
-  useEffect(() => { setDicePro(!!me?.plus); applyCursor(!!me?.pro); }, [me?.plus, me?.pro]);
+  useEffect(() => { setDicePro(!!me?.plus); applyCursor(!!me?.plus); }, [me?.plus]);
   return null;
 }
 
@@ -243,6 +244,7 @@ export default function App() {
         </ClerkAuthProvider>
       </BrowserRouter>
       <Toaster theme="dark" position="bottom-right" />
+      <DicePicker />
     </LangProvider>
   );
 }

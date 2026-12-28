@@ -11,6 +11,9 @@ CATALOG = [{"emergent_product_id": "grimvault_pro", "name": "Grimvault Codex Pro
            {"emergent_product_id": "grimvault_adventurer", "name": "Grimvault Adventurer", "tax_code": "txcd_10103001",
             "prices": [{"lookup_key": "adv_monthly", "amount": 299, "currency": "eur", "interval": "month"},
                        {"lookup_key": "adv_yearly", "amount": 2900, "currency": "eur", "interval": "year"}]},
+           {"emergent_product_id": "grimvault_player", "name": "Grimvault Giocatore", "tax_code": "txcd_10103001",
+            "prices": [{"lookup_key": "player_monthly", "amount": 99, "currency": "eur", "interval": "month"},
+                       {"lookup_key": "player_yearly", "amount": 1000, "currency": "eur", "interval": "year"}]},
            {"emergent_product_id": "grimvault_investigator_pack", "name": "Investigator's Handbook - Lifetime Pack", "tax_code": "txcd_10103001",
             "prices": [{"lookup_key": "inv_pack", "amount": 999, "currency": "eur"}]}]
 # Loyalty prices for owners of the Investigator pack (same products, lower price).
@@ -27,7 +30,7 @@ def get_or_create_product(entry):
     return stripe.Product.create(name=entry["name"], tax_code=entry.get("tax_code"), metadata={"managed_by": "emergent", "emergent_product_id": entry["emergent_product_id"]})
 
 
-if __name__ == "__main__":
+def sync():
     for entry in CATALOG:
         product = get_or_create_product(entry)
         for p in entry["prices"]:
@@ -44,3 +47,7 @@ if __name__ == "__main__":
         except stripe.error.InvalidRequestError:
             stripe.Coupon.create(id=cid, amount_off=off, currency="eur", duration="repeating", duration_in_months=3, name="Offerta Benvenuto Manuale")
         print(cid, "ok")
+
+
+if __name__ == "__main__":
+    sync()

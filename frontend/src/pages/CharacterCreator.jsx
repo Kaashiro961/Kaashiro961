@@ -18,6 +18,9 @@ import { derive, featSlots, fmt, multiclassSkills, parseEquip } from "@/lib/char
 import { useL } from "@/lib/i18n";
 import { roll3d } from "@/lib/dice3d";
 import { MulticlassWarn } from "@/components/MulticlassWarn";
+import { AiCharacter, AiLocked } from "@/components/AiCharacter";
+import { TestBadge, usePickRolls } from "@/components/DicePicker";
+import { Wand2 } from "lucide-react";
 
 const BLANK = {
   name: "", level: 1, species: "Human", lineage: "", cls: "", subclass: "", background: "", alignment: "",
@@ -69,7 +72,9 @@ export default function CharacterCreator() {
   const [step, setStep] = useState(0);
   const [group, setGroup] = useState("Common");
   const [school, setSchool] = useState("");
-  const { camp } = useCamp(cid);
+  const { camp, me, gm } = useCamp(cid);
+  const [aiOpen, setAiOpen] = useState(false);
+  usePickRolls("creator", !!ch.extra.test);
   const rs = existing?.extra?.ruleset || camp?.ruleset || "dnd2024", inv = rs === "investigator";
   const R = rulesOf(rs);
   const SKILL = useMemo(() => new Proxy(Object.fromEntries(R.skills.map(([k, en, it, , tip]) => [k, [en, it, tip]])), { get: (o, k) => o[k] || [String(k), String(k), ""] }), [R]);
@@ -321,6 +326,12 @@ export default function CharacterCreator() {
   return (
     <div className="mx-auto max-w-6xl">
       <PageHead eyebrow={L("Character creator", "Creazione del personaggio")} title={id ? L("Edit character", "Modifica personaggio") : L("New character", "Nuovo personaggio")} sub={inv ? L("Investigator's Handbook", "Manuale dell'Investigatore") : undefined} />
+      <div className="mb-5 flex flex-wrap items-center gap-3" data-testid="creator-tools">
+        {!id && (me && me.tier !== "free" ? <Button variant="secondary" onClick={() => setAiOpen(true)} data-testid="ai-char-open"><Wand2 className="mr-1.5 h-4 w-4" />{L("Create with AI from a description", "Crea con l'IA da una descrizione")}</Button> : me && <AiLocked />)}
+        {gm && <label className="flex items-center gap-2 rounded-md border border-fuchsia-400/30 px-3 py-2 text-sm" data-testid="test-char-row"><input type="checkbox" checked={!!ch.extra.test} onChange={(e) => setExtra({ test: e.target.checked })} data-testid="test-char-toggle" />{L("Test character: you choose every dice result", "Personaggio di prova: scegli tu ogni risultato dei dadi")}</label>}
+        {ch.extra.test && <TestBadge />}
+      </div>
+      {aiOpen && <AiCharacter cid={cid} ch={ch} R={R} coreOff={!!comp.coreOff} onClose={() => setAiOpen(false)} onApply={(next) => { setCh(next); setGroup(R.SPECIE[next.species]?.group || group); setAiOpen(false); setStep(0); }} />}
       <div className="mb-6 flex flex-wrap gap-2" data-testid="creator-steps">
         {steps.map((s, i) => <button key={s} onClick={() => setStep(i)} data-testid={`step-${i}`} className={`flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm transition-colors ${i === step ? "border-amber-500/70 bg-amber-500/10 text-amber-200" : "text-muted-foreground hover:text-foreground"}`}><span className="font-mono text-xs">{i < step ? <Check className="h-3 w-3" /> : i + 1}</span>{s}</button>)}
       </div>

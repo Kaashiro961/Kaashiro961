@@ -15,6 +15,7 @@ export const sideOf = (t) => t.side || (t.kind === "character" ? "ally" : "enemy
 import { Modal } from "@/components/common";
 import { Waypoints } from "lucide-react";
 import { replayRoll, roll3d } from "@/lib/dice3d";
+import { usePickRolls } from "@/components/DicePicker";
 import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { CallStrip, useCall } from "@/components/vtt/VttCall";
 import { CastBar, CastPicker } from "@/components/vtt/VttCast";
@@ -236,6 +237,9 @@ export default function TabletopSession() {
     const ended = cur.tokens.flatMap((t) => (t.wards || []).filter(over).map((w) => `${t.name}: ${w.spell} ${L("ends", "termina")}`));
     if (ended.length) update((p) => ({ tokens: p.tokens.map((t) => (t.wards?.some(over) ? { ...t, wards: t.wards.filter((w) => !over(w)) } : t)), chat: [...p.chat, ...ended.map((x) => makeMsg("DM", x))].slice(-200) }));
   }, [master, wardRound, fightingNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selRef = selected?.kind === "token" ? s?.tokens.find((t) => t.id === selected.id)?.ref : "";
+  const testChar = characters.find((c) => c.id === selRef && c.extra?.test && (master || mine.has(c.id)));
+  usePickRolls("vtt", !!testChar);
 
   if (isError) return <p className="p-8 text-muted-foreground" data-testid="session-missing">{L("Scene not found.", "Scena non trovata.")}</p>;
   if (!s || !camp) return null;
@@ -493,7 +497,7 @@ export default function TabletopSession() {
           <Button size="sm" variant={call.on ? "default" : "outline"} onClick={() => (call.on ? call.leave() : camp?.pro === false ? toast.error(L("Webcam and microphone are part of the master's Pro plan.", "Webcam e microfono sono del piano Pro del master."), { action: master ? { label: L("See plans", "Vedi i piani"), onClick: () => window.location.assign("/plan") } : undefined }) : call.join())} data-testid="call-toggle" title={L("Webcam and microphone", "Webcam e microfono")}><Video className="mr-1 h-4 w-4" />{call.on ? L("In call", "In chiamata") : L("Call", "Chiamata")}</Button>
           <button onClick={toggleSound} data-testid="sound-toggle" title={sound ? L("Mute the scene sounds", "Silenzia i suoni della scena") : L("Turn the scene sounds on", "Attiva i suoni della scena")} className={`rounded-full border p-1.5 transition-colors hover:border-amber-500/50 ${sound ? "text-amber-300" : (audio?.amb?.length || audio?.track) ? "animate-pulse text-red-300" : "text-muted-foreground"}`}>{sound ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}</button>
           {sound && <input type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => { const v = Number(e.target.value); setVol(v); setLocalVolume(v); }} className="w-16 accent-amber-500" data-testid="sound-volume" title={L("My volume", "Il mio volume")} />}
-          <DiceStyle pro={!!me?.plus || !!camp?.pro} /><LangSwitch />
+          <DiceStyle pro={!!me?.plus} /><LangSwitch />
         </div>
       </header>
       <div className="flex min-h-0 flex-1">

@@ -1,6 +1,7 @@
 import { ExportButton, StoryImport } from "@/components/CampaignIO";
 import { Feather } from "lucide-react";
 import { AtmoBanner, CampaignRules } from "@/components/RulesetPicker";
+import { CampNick } from "@/components/CampNick";
 import { boardLabel, hasBoard } from "@/lib/atmo";
 import { api as xApi, fileUrl as xFile } from "@/lib/api";
 import { toast as xToast } from "sonner";
@@ -104,6 +105,7 @@ export default function Overview() {
       <PageHead eyebrow={camp?.setting || L("Campaign", "Campagna")} title={camp?.name || "…"} sub={camp?.description} />
       {camp?.role === "master" && <div className="mb-6 flex flex-wrap items-center gap-2" data-testid="export-box"><ExportButton cid={cid} name={camp.name} /><StoryImport cid={cid} /></div>}
       {camp && <AtmoBanner camp={camp} gm={gm} />}
+      {camp && <div className="mb-6"><CampNick camp={camp} /></div>}
       {camp && !gm && <div className="mb-6 flex flex-wrap items-center gap-3 text-sm" data-testid="ruleset-row">
         <span className="eyebrow">{L("Character creation", "Creazione dei personaggi")}</span>
         <span className="chip chip-on" data-testid="ruleset-name">{camp.atmo?.name && camp.base_manual ? camp.atmo.name : L(...RULESETS.find((r) => r[0] === camp.ruleset)[1])}</span>
