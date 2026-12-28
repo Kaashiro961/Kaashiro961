@@ -126,14 +126,15 @@ export default function TabletopSession() {
       const fresh = (o) => Object.entries(o || {}).filter(([, v]) => v.ts > seen.current);
       const moves = fresh(d.inbox?.moves), chats = fresh(d.inbox?.chat).map(([, v]) => v).sort((a, b) => a.ts - b.ts), areas = fresh(d.inbox?.areas).map(([, v]) => v), wards = fresh(d.inbox?.wards).map(([, v]) => v), acts = fresh(d.inbox?.acts), hits = fresh(d.inbox?.hits).map(([, v]) => v).sort((a, b) => a.ts - b.ts);
       const end = d.inbox?.endturn?.key === turnKey(latest.current);
-      if (!moves.length && !chats.length && !areas.length && !wards.length && !acts.length && !hits.length && !end) return;
+      const reacts = Object.entries(d.inbox?.reacted || {}).filter(([k, v]) => v === (latest.current.round || 0) && (latest.current.reacted || {})[k] !== v);
+      if (!moves.length && !chats.length && !areas.length && !wards.length && !acts.length && !hits.length && !end && !reacts.length) return;
       seen.current = Math.max(seen.current, ...moves.map(([, v]) => v.ts), ...chats.map((v) => v.ts), ...areas.map((v) => v.ts), ...wards.map((v) => v.ts), ...acts.map(([, v]) => v.ts), ...hits.map((v) => v.ts));
       hits.forEach((h) => onHitRef.current?.([{ id: h.token_id, n: h.n, type: h.type, ko: h.ko }]));
       update((p) => {
         const key = turnKey(p), moved = p.moved?.key === key ? { ...p.moved } : { key };
         moves.forEach(([id, mv]) => { if (mv.key === key) moved[id] = Math.max(moved[id] || 0, mv.used || 0); });
         const done = actsOf(p), turnActs = { ...done }; acts.forEach(([kind, a]) => { if (a.key === key) turnActs[kind] = a.used; });
-        return { inbox_seen: seen.current, moved, acts: turnActs, pin_rolls: d.pin_rolls || p.pin_rolls || {}, tokens: wards.reduce((ts, w) => addWard(ts, w.token_id, { id: w.id, spell: w.spell, by: w.by, types: w.types || [], conc: w.conc, until: w.until, ...(w.mark ? { mark: true } : {}) }), p.tokens.map((t) => { const mv = moves.find(([id]) => id === t.id); return mv ? { ...t, x: mv[1].x, y: mv[1].y } : t; })),
+        return { inbox_seen: seen.current, moved, acts: turnActs, reacted: { ...(p.reacted || {}), ...Object.fromEntries(reacts) }, pin_rolls: d.pin_rolls || p.pin_rolls || {}, tokens: wards.reduce((ts, w) => addWard(ts, w.token_id, { id: w.id, spell: w.spell, by: w.by, types: w.types || [], conc: w.conc, until: w.until, ...(w.mark ? { mark: true } : {}) }), p.tokens.map((t) => { const mv = moves.find(([id]) => id === t.id); return mv ? { ...t, x: mv[1].x, y: mv[1].y } : t; })),
           chat: [...p.chat, ...chats.filter((c) => !p.chat.some((x) => x.id === c.id))].slice(-200),
           areas: [...p.areas, ...areas.filter((a) => !p.areas.some((x) => x.id === a.id)).map(({ ts, by, ...a }) => a)], ...(end ? nextTurn(p) : {}) };
       });
@@ -281,7 +282,7 @@ export default function TabletopSession() {
   };
   const endTurn = () => (master ? update(nextTurn) : api.post(`/sessions/${sid}/endturn`).then(() => toast.success(L("Turn ended", "Turno terminato")), () => toast.error(L("It is not your turn", "Non è il tuo turno"))));
   const confirmCast = async (geo, slot, law) => {
-    const { spell, ch } = cast, kind = /bonus/i.test(spell.cast || "") ? "bonus" : /react/i.test(spell.cast || "") ? "reaction" : "action";
+    const { spell, ch } = cast, kind = /bonus/i.test(spell.cast || "") ? "bonus" : /react|reazion/i.test(spell.cast || "") ? "reaction" : "action";
     const myTurn = fighting && cast.tokenId === active, slotSpell = !spell.monster && spell.level > 0;
     if (turnCheck(cast.tokenId, kind) === null) return undefined;
     if (myTurn && slotSpell && actsOf(latest.current).spell) return toast.error(L("You already cast a spell with a slot this turn: only cantrips now", "Hai già lanciato un incantesimo con slot in questo turno: ora solo trucchetti"), { id: "turn" });

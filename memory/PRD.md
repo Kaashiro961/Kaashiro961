@@ -328,5 +328,12 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Investigatore: incantesimo illegale = avviso, lancio consentito (già così).
 - Level Up: talenti con +1 caratteristica mostrano la scelta (levelup-feat-ability) e applicano +1.
 - charcalc.magicFx: oggetti magici equipaggiati danno CA, tiri salvezza, punteggi fissi (Forza 19 ecc.).
+
+## 2026-12-28 — Incantesimi rimanenti + reazioni contate (iteration_14)
+- Dardo incantato: 3 dardi + 1 per livello di slot superiore. Cura Ferite: + modificatore da incantatore, dadi extra agli slot superiori; scale() su attacchi e aree.
+- Incantesimi non risolvibili: messaggio in chat "Effetto da applicare al tavolo" + avviso. Bersaglio singolo senza bersaglio: annullato, nessuno slot.
+- Reazioni: una per token per round (session.reacted {tokenId: round}); POST /api/sessions/{sid}/react per i giocatori (403/409); il master unisce inbox.reacted; incantesimi reazione/azione bonus riconosciuti (compendium spell.cast).
+- Aperti (iteration_14): Psion dalla scheda personaggio e Contraccolpo Psionico non contati/senza effetto; gate che non attende il server; Parata e altre reazioni senza tiro senza pulsante; pulsanti danno reazione mostro non controllati; reazioni non azzerate a fine combattimento; reazione spesa non visibile nella barra; Cura Ferite non su se stessi; PWK non registra la morte; testi catalogo di riserva (Ripristina, metà se riuscito, Palla di fuoco superiore); slot del patto warlock; nebbia/oscurità senza annuncio; chat giocatore senza nome bersaglio; condizioni area dei giocatori perse; danni giocatori solo con master connesso.
+
 - Aperti (iteration_13): Dardo incantato 1 solo dardo; Cura Ferite senza modificatore/slot superiore; incantesimi non riconosciuti (Anatema) senza effetto; "tira senza bersaglio" spende lo slot; reazioni Psion/mostri non contate; danni dei giocatori applicati solo col master connesso; Lottatore "For o Des" non riconosciuto; talenti dalla creazione senza +1; Amuleto della Salute non aggiorna PF attuali/manuali; Stivali della Velocità ecc. non gestiti; mosse leggendarie in italiano; sync manuali (R-BUG-247/250/256), ward route (R-BUG-288); revisione traduzioni da fare.
 
