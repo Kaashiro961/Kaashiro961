@@ -131,7 +131,7 @@ export default function TabletopSession() {
         const key = turnKey(p), moved = p.moved?.key === key ? { ...p.moved } : { key };
         moves.forEach(([id, mv]) => { if (mv.key === key) moved[id] = Math.max(moved[id] || 0, mv.used || 0); });
         const done = actsOf(p), turnActs = { ...done }; acts.forEach(([kind, a]) => { if (a.key === key) turnActs[kind] = a.used; });
-        return { inbox_seen: seen.current, moved, acts: turnActs, tokens: wards.reduce((ts, w) => addWard(ts, w.token_id, { id: w.id, spell: w.spell, by: w.by, types: w.types || [], conc: w.conc, until: w.until, ...(w.mark ? { mark: true } : {}) }), p.tokens.map((t) => { const mv = moves.find(([id]) => id === t.id); return mv ? { ...t, x: mv[1].x, y: mv[1].y } : t; })),
+        return { inbox_seen: seen.current, moved, acts: turnActs, pin_rolls: d.pin_rolls || p.pin_rolls || {}, tokens: wards.reduce((ts, w) => addWard(ts, w.token_id, { id: w.id, spell: w.spell, by: w.by, types: w.types || [], conc: w.conc, until: w.until, ...(w.mark ? { mark: true } : {}) }), p.tokens.map((t) => { const mv = moves.find(([id]) => id === t.id); return mv ? { ...t, x: mv[1].x, y: mv[1].y } : t; })),
           chat: [...p.chat, ...chats.filter((c) => !p.chat.some((x) => x.id === c.id))].slice(-200),
           areas: [...p.areas, ...areas.filter((a) => !p.areas.some((x) => x.id === a.id)).map(({ ts, by, ...a }) => a)], ...(end ? nextTurn(p) : {}) };
       });
@@ -494,8 +494,8 @@ export default function TabletopSession() {
           </div>
         </aside>
       </div>
-      {pinEdit && <PinEditor pin={pinEdit} onClose={() => setPinEdit(null)} onDelete={() => { update((p) => ({ pins: (p.pins || []).filter((q) => q.id !== pinEdit.id) })); setPinEdit(null); }} onSave={(pin) => { update((p) => ({ pins: (p.pins || []).some((q) => q.id === pin.id) ? p.pins.map((q) => (q.id === pin.id ? pin : q)) : [...(p.pins || []), pin] })); setPinEdit(null); }} />}
-      {pinView && <PinInspect sid={sid} clue={pinView} board={camp?.ruleset === "investigator"} onClose={() => setPinView(null)} />}
+      {pinEdit && <PinEditor pin={pinEdit} ruleset={camp?.ruleset} chars={characters} rolls={s.pin_rolls?.[pinEdit.id]} onClose={() => setPinEdit(null)} onDelete={() => { update((p) => ({ pins: (p.pins || []).filter((q) => q.id !== pinEdit.id) })); setPinEdit(null); }} onSave={(pin) => { update((p) => ({ pins: (p.pins || []).some((q) => q.id === pin.id) ? p.pins.map((q) => (q.id === pin.id ? pin : q)) : [...(p.pins || []), pin] })); setPinEdit(null); }} />}
+      {pinView && <PinInspect sid={sid} clue={pinView} chars={characters} board={camp?.ruleset === "investigator"} onClose={() => setPinView(null)} />}
       <Modal open={boardOpen} onClose={() => setBoardOpen(false)} title={L("Clue board", "Lavagna Indizi")} wide testid="vtt-board">
         {boardOpen && <Board embedded onShow={master ? (c) => { const h = { id: uid(), name: c.text, image: c.img }; update((p) => ({ handouts: [...p.handouts, h], shown_handout: h.id })); setHandout(h); setBoardOpen(false); } : null} />}
       </Modal>

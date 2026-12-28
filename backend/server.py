@@ -160,6 +160,7 @@ class Session(Scoped):
     dark: list[str] = []
     walls: list[dict] = []
     pins: list[dict] = []
+    pin_rolls: dict[str, Any] = {}
     fog_enabled: bool = False
     weather: Literal["none", "rain", "storm", "snow", "fog", "embers", "sand"] = "none"
     weather_level: int = Field(default=2, ge=1, le=3)
@@ -855,8 +856,11 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
                 o["fog"] = sorted(fog)
                 unlit = (set(o.get("dark") or []) - lit_cells(o)) if o["fog_enabled"] else set()
                 o["tokens"] = [t for t in o["tokens"] if not t.get("hidden") and cell(t) not in fog and (is_ally(t) or cell(t) not in unlit)]
-            # clue pins: only revealed, non-secret ones, and without their text (read via /inspect when close enough)
-            o["pins"] = [{"id": p["id"], "x": p.get("x", 0), "y": p.get("y", 0)} for p in o.get("pins") or [] if p.get("id") and not p.get("secret") and cell(p) not in fog and not blind(cell(p))]
+            # clue pins: never hidden ones, and without title, skill, DC or text (read via /inspect when close enough)
+            rolls = o.get("pin_rolls") or {}
+            o["pins"] = [{"id": p["id"], "x": p.get("x", 0), "y": p.get("y", 0), "state": pin_state(p, rolls), "solved": pin_open(p, rolls, mine)}
+                         for p in o.get("pins") or [] if p.get("id") and pin_state(p, rolls) != "hidden" and cell(p) not in fog and not blind(cell(p))]
+            o["pin_rolls"] = {}
             o["handouts"] = [h for h in o["handouts"] if h.get("id") == o["shown_handout"]]
             o["notes"], o["inbox"] = "", {}
     return outs
@@ -951,6 +955,7 @@ def register(name: str, Model: type[Scoped]) -> None:
         if name == "sessions":
             inbox = old.get("inbox") or {}
             data.pop("inbox", None)
+            data.pop("pin_rolls", None)  # written only by /pins/{pid}/roll
             seen = [f"inbox.{kind}.{k}" for kind in ("moves", "chat", "areas", "wards", "hits") for k, v in (inbox.get(kind) or {}).items() if v.get("ts", 0) <= body.inbox_seen]
             seen += [f"inbox.pings.{k}" for k, v in (inbox.get("pings") or {}).items() if v.get("ts", 0) < time.time() * 1000 - 15000]
             if seen:
@@ -1045,12 +1050,25 @@ async def move_token(sid: str, body: MoveIn, user: User):
 PIN_REACH = 2  # squares (3 m / 10 ft) between a character token and a clue pin
 
 
-async def reachable_pin(sid: str, pid: str, user: dict) -> tuple[dict, dict, dict]:
-    """The pin a user may read: GM always; players only for revealed, non-secret pins next to one of their characters."""
+def pin_state(p: dict, rolls: dict) -> str:
+    st = p.get("state") or ("hidden" if p.get("secret") else "available")
+    if st == "available" and any(r.get("ok") for r in (rolls.get(p.get("id")) or {}).values()):
+        return "unlocked"
+    return st if st in ("hidden", "available", "unlocked") else "available"
+
+
+def pin_open(p: dict, rolls: dict, mine: set) -> bool:
+    """A player reads the secret text after a GM reveal, a pin with no check, or a success of one of their own characters."""
+    return bool(p.get("revealed")) or not (p.get("skill") and p.get("dc")) or any(v.get("ok") for k, v in (rolls.get(p.get("id")) or {}).items() if k in mine)
+
+
+async def reachable_pin(sid: str, pid: str, user: dict) -> tuple[dict, dict, dict, list, set]:
+    """The pin a user may open: GM always; players only for visible pins next to one of their characters (returned in `near`)."""
     doc, ctx = await load("sessions", sid, user)
     pin = next((p for p in doc.get("pins") or [] if p.get("id") == pid), None)
     if not pin:
         raise HTTPException(404, "Not found")
+    near, mine = [], set()
     if ctx["role"] != "master":
         view = (await present("sessions", [Session.from_mongo(doc).out()], ctx))[0]
         if not any(p["id"] == pid for p in view["pins"]):
@@ -1059,28 +1077,86 @@ async def reachable_pin(sid: str, pid: str, user: dict) -> tuple[dict, dict, dic
         mine = {str(c["_id"]) async for c in db.characters.find({"campaign_id": ctx["cid"], "owner_id": ctx["uid"], **LIVE}, {"_id": 1})}
         px, py = int((pin.get("x", 0) + 1) // g), int((pin.get("y", 0) + 1) // g)
 
-        def near(t: dict) -> bool:
+        def close(t: dict) -> bool:
             tx, ty, n = int((t.get("x", 0) + 1) // g), int((t.get("y", 0) + 1) // g), (t.get("size") or 1) - 1
             return max(px - (tx + n), tx - px, 0) <= PIN_REACH and max(py - (ty + n), ty - py, 0) <= PIN_REACH
-        if not any(t.get("kind") == "character" and t.get("ref") in mine and near(t) for t in view["tokens"]):
+        near = list(dict.fromkeys(t["ref"] for t in view["tokens"] if t.get("kind") == "character" and t.get("ref") in mine and close(t)))
+        if not near:
             raise HTTPException(403, "pin_too_far")
-    return doc, ctx, pin
+    return doc, ctx, pin, near, mine
+
+
+def pin_view(doc: dict, pin: dict, near: list, mine: set, names: dict) -> dict:
+    """What a player sees in the pin card: never the DC, the text only once opened."""
+    rolls = doc.get("pin_rolls") or {}
+    mine_rolls = (rolls.get(pin["id"]) or {})
+    opened = pin_open(pin, rolls, mine)
+    failed = any(v.get("ok") is False for k, v in mine_rolls.items() if k in mine)
+    allowed = pin.get("allowed") or []
+    return {"id": pin["id"], "title": pin.get("title", ""), "skill": pin.get("skill", ""), "skill_n": pin.get("skill_n") or [], "state": pin_state(pin, rolls), "open": opened,
+            "desc": pin.get("desc", "") if opened else "", "fail": pin.get("fail", "") if failed and not opened else "", "rollable": bool(pin.get("skill") and pin.get("dc")),
+            "chars": [{"id": c, "name": names.get(c, ""), "tried": c in mine_rolls, "ok": bool(mine_rolls.get(c, {}).get("ok")), "can": not allowed or c in allowed} for c in near]}
+
+
+async def char_names(ids: list) -> dict:
+    return {str(c["_id"]): c.get("name", "") async for c in db.characters.find({"_id": {"$in": [oid(x) for x in ids]}}, {"name": 1})}
 
 
 @api.post("/sessions/{sid}/pins/{pid}/inspect")
 async def inspect_pin(sid: str, pid: str, user: User):
-    _, _, pin = await reachable_pin(sid, pid, user)
-    return {"id": pin["id"], "title": pin.get("title", ""), "desc": pin.get("desc", ""), "check": pin.get("check", "")}
+    doc, ctx, pin, near, mine = await reachable_pin(sid, pid, user)
+    if ctx["role"] == "master":
+        return {**pin, "rolls": (doc.get("pin_rolls") or {}).get(pid) or {}}
+    return pin_view(doc, pin, near, mine, await char_names(near))
+
+
+class PinRollIn(BaseModel):
+    character_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    mod: int = Field(ge=-5, le=20)
+
+
+@api.post("/sessions/{sid}/pins/{pid}/roll")
+async def roll_pin(sid: str, pid: str, body: PinRollIn, user: User):
+    """One skill check per character per pin, rolled on the server; the DC never leaves it."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", pid):
+        raise HTTPException(404, "Not found")
+    doc, ctx, pin, near, mine = await reachable_pin(sid, pid, user)
+    cid = body.character_id
+    if ctx["role"] == "master" or cid not in near:
+        raise HTTPException(403, "pin_too_far")
+    dc = int(pin.get("dc") or 0)
+    if not pin.get("skill") or dc <= 0:
+        raise HTTPException(409, "no_check")
+    allowed = pin.get("allowed") or []
+    if allowed and cid not in allowed:
+        raise HTTPException(403, "not_allowed")
+    d20 = secrets.randbelow(20) + 1
+    total = d20 + body.mod
+    ok = total >= dc
+    names = await char_names(near)
+    label = (pin.get("skill_n") or [None, None])[-1] or pin["skill"]
+    ts = time.time() * 1000
+    msg = {"id": uuid.uuid4().hex[:12], "who": names.get(cid) or user["name"], "text": f"{str(pin.get('title') or 'Indizio')[:80]} · {label}", "ts": ts,
+           "roll": {"detail": f"d20 {d20} {body.mod:+d}", "total": total, "crit": d20 == 20, "fumble": d20 == 1, "rid": uuid.uuid4().hex[:12], "dice": [[20, d20]], "style": {"theme": "", "color": ""}}}
+    entry = {"d20": d20, "mod": body.mod, "total": total, "ok": ok, "by": ctx["uid"], "ts": ts}
+    res = await db.sessions.update_one({"_id": doc["_id"], f"pin_rolls.{pid}.{cid}": {"$exists": False}},
+                                       {"$set": {f"pin_rolls.{pid}.{cid}": entry, f"inbox.chat.{msg['id']}": msg}, "$inc": {"rev": 1}})
+    if not res.modified_count:
+        raise HTTPException(409, "already_tried")
+    doc.setdefault("pin_rolls", {}).setdefault(pid, {})[cid] = entry
+    return {"ok": ok, "d20": d20, "mod": body.mod, "total": total, "clue": pin_view(doc, pin, near, mine, names)}
 
 
 @api.post("/sessions/{sid}/pins/{pid}/board")
 async def pin_to_board(sid: str, pid: str, user: User):
     """Pins the inspected clue on the campaign's clue board as a green Clue card (once per pin)."""
-    _, ctx, pin = await reachable_pin(sid, pid, user)
+    doc, ctx, pin, _, mine = await reachable_pin(sid, pid, user)
+    if ctx["role"] != "master" and not pin_open(pin, doc.get("pin_rolls") or {}, mine):
+        raise HTTPException(403, "pin_locked")
     if not await owner_inv(ctx["camp"]):
         raise HTTPException(402, "plan_board")
     card_id = f"pin{pid}"[:24]
-    note = " · ".join(x for x in (str(pin.get("desc", "")).strip(), str(pin.get("check", "")).strip()) if x)
+    note = str(pin.get("desc", "")).strip()
     card = {"id": card_id, "kind": "clue", "text": (str(pin.get("title", "")).strip() or "Indizio")[:80], **({"note": note[:700]} if note else {}), "at": now_iso()}
     camp = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]}, {"board": 1})
     board = camp.get("board") or {"cards": [], "pos": {}, "links": []}
