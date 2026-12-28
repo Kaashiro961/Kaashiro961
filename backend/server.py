@@ -258,6 +258,15 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
         if owners & set(prof["emails"]):
             await db.campaigns.update_many({"owner_id": {"$in": [None, ""]}}, {"$set": {"owner_id": uid, "owner_email": email}})
     forever = doc.get("email", "").lower() in owner_emails()
+    if (doc.get("pp_synced") or 0) < time.time() - 3600 and (doc.get("paypal_cancel_pending") or (doc.get("paypal_subscription_id") and not doc.get("pro_cancelled") and (doc.get("pro_until") or 0) < time.time() + 86400)):
+        # Safety net if a PayPal webhook was missed: renewals near expiry and pending cancellations are re-read from PayPal (at most hourly).
+        await db.users.update_one({"user_id": uid}, {"$set": {"pp_synced": time.time()}})
+        with suppress(Exception):
+            for old in doc.get("paypal_cancel_pending") or []:
+                await pp_cancel_old(uid, old)
+            if doc.get("paypal_subscription_id") and not doc.get("pro_cancelled"):
+                await pp_sync_sub(doc["paypal_subscription_id"])
+        doc = await db.users.find_one({"user_id": uid}) or doc
     until = doc.get("pro_until") or 0
     tier = tier_of(doc)
     pack = bool(doc.get("has_investigator_pack"))
@@ -3587,6 +3596,8 @@ async def paypal_checkout(body: PayPalIn, user: User):
     mode = "manual" if body.lookup_key == PACK else body.mode
     try:
         cfg = await pp_ready(body.origin_url)
+        if mode == "auto" and not (cfg.get("webhooks") or {}).get(f"{body.origin_url}/api/paypal/webhook".replace(".", "_")):
+            raise HTTPException(502, "paypal_webhook")  # renewals arrive by webhook: no automatic renewal without it
         amount, plan_key, intro = await pp_price(user, body.lookup_key, mode)
         ref = uuid.uuid4().hex
         back = f"{body.origin_url}/payment/paypal"
@@ -3613,30 +3624,49 @@ async def paypal_checkout(body: PayPalIn, user: User):
     return {"approve_url": approve, "id": data["id"], "kind": "sub" if mode == "auto" else "order", "amount": amount}
 
 
+async def pp_cancel_old(uid: str, old: str):
+    """Stops a replaced automatic renewal; if PayPal cannot be reached it is retried later, never forgotten."""
+    try:
+        await pp.call("POST", f"/v1/billing/subscriptions/{old}/cancel", {"reason": "Passaggio a un altro piano Grimvault"})
+    except pp.PayPalError as exc:
+        sub = await pp.call("GET", f"/v1/billing/subscriptions/{old}") if exc.status == 422 else {}
+        if sub.get("status") not in ("CANCELLED", "EXPIRED"):
+            logger.error("paypal cancel of replaced subscription %s failed: %s", old, exc)
+            await db.users.update_one({"user_id": uid}, {"$addToSet": {"paypal_cancel_pending": old}})
+            return
+    await db.users.update_one({"user_id": uid}, {"$pull": {"paypal_cancel_pending": old}})
+
+
 async def pp_grant_order(rec: dict, capture: dict):
-    """A captured manual payment: lifetime pack, or 31/366 days added to what is left on the same plan."""
+    """A captured manual payment: lifetime pack, or 31/366 days added to what is left on the same plan.
+    The grant is computed once and stored on the transaction, then written to the account, then the transaction is marked paid:
+    a crash in between is repaired by the next confirm or webhook retry, which reapplies the same stored grant."""
     amt = capture.get("amount") or {}
     if capture.get("status") != "COMPLETED" or amt.get("currency_code") != "EUR" or amt.get("value") not in rec["amounts"]:
         return False
-    u = await db.users.find_one({"user_id": rec["user_id"]}) or {}
-    patch, now = {}, time.time()
-    if rec["lookup_key"] == PACK:
-        patch = {"has_investigator_pack": True, "investigator_pack_purchased_at": now}
-    else:
-        same = FAM(u.get("pro_plan")) == FAM(rec["lookup_key"]) and (u.get("pro_until") or 0) > now
-        until = (max(now, u.get("pro_until") or 0) if same else now) + PLANS[rec["lookup_key"]] * 86400
-        patch = {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "manual", "pro_status": "active", "pro_cancelled": True, "paypal_subscription_id": None}
-        old = u.get("paypal_subscription_id")
-        if old and not u.get("pro_cancelled"):  # the previous automatic renewal stops
-            with suppress(pp.PayPalError):
-                await pp.call("POST", f"/v1/billing/subscriptions/{old}/cancel", {"reason": "Passaggio a un altro piano Grimvault"})
-    res = await db.payment_transactions.find_one_and_update({"_id": rec["_id"], "payment_status": {"$ne": "paid"}},
-                                                            {"$set": {"status": "completed", "payment_status": "paid", "capture_id": capture.get("id"), "prev_until": u.get("pro_until") or 0,
-                                                                      "prev_plan": u.get("pro_plan"), "granted_until": patch.get("pro_until"), "updated_at": now_iso()}})
-    if not res:
+    cur = await db.payment_transactions.find_one({"_id": rec["_id"]}) or rec
+    if cur.get("payment_status") == "paid":
         return True
-    await db.users.update_one({"user_id": rec["user_id"]}, {"$set": patch})
-    if rec["lookup_key"] == PACK:
+    if not cur.get("grant"):
+        u = await db.users.find_one({"user_id": rec["user_id"]}) or {}
+        now = time.time()
+        if rec["lookup_key"] == PACK:
+            patch = {"has_investigator_pack": True, "investigator_pack_purchased_at": now}
+        else:
+            same = FAM(u.get("pro_plan")) == FAM(rec["lookup_key"]) and (u.get("pro_until") or 0) > now
+            until = (max(now, u.get("pro_until") or 0) if same else now) + PLANS[rec["lookup_key"]] * 86400
+            patch = {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "manual", "pro_status": "active", "pro_cancelled": True, "paypal_subscription_id": None}
+        old = u.get("paypal_subscription_id") if rec["lookup_key"] != PACK and not u.get("pro_cancelled") else None
+        await db.payment_transactions.update_one({"_id": rec["_id"], "grant": {"$exists": False}},
+                                                 {"$set": {"grant": patch, "cancel_old": old, "capture_id": capture.get("id"), "prev_until": u.get("pro_until") or 0,
+                                                           "prev_plan": u.get("pro_plan"), "granted_until": patch.get("pro_until"), "updated_at": now_iso()}})
+        cur = await db.payment_transactions.find_one({"_id": rec["_id"]})
+    await db.users.update_one({"user_id": rec["user_id"]}, {"$set": cur["grant"]})
+    if cur.get("cancel_old"):
+        await pp_cancel_old(rec["user_id"], cur["cancel_old"])
+    res = await db.payment_transactions.find_one_and_update({"_id": rec["_id"], "payment_status": {"$ne": "paid"}},
+                                                            {"$set": {"status": "completed", "payment_status": "paid", "updated_at": now_iso()}})
+    if res and rec["lookup_key"] == PACK:
         await pack_email(rec)
     return True
 
@@ -3657,20 +3687,19 @@ async def pp_sync_sub(sub_id: str) -> str:
     if st == "ACTIVE" and last and (last.get("amount") or {}).get("currency_code") == "EUR" and (last.get("amount") or {}).get("value") in rec["amounts"]:
         end = ts(bi.get("next_billing_time")) or ts(last.get("time")) + PLANS[rec["lookup_key"]] * 86400
         until = max(end + 2 * 86400, (u.get("pro_until") or 0) if mine else 0)
-        first = await db.payment_transactions.find_one_and_update({"_id": rec["_id"], "payment_status": {"$ne": "paid"}},
-                                                                  {"$set": {"status": "completed", "payment_status": "paid", "updated_at": now_iso()}})
-        if first or mine:
+        unpaid = rec.get("payment_status") != "paid"
+        if unpaid or mine:  # account first, then the transaction: a crash in between is redone by the next sync
             old = u.get("paypal_subscription_id")
-            if first and old and old != sub_id:
-                with suppress(pp.PayPalError):
-                    await pp.call("POST", f"/v1/billing/subscriptions/{old}/cancel", {"reason": "Passaggio a un altro piano Grimvault"})
             await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "auto", "pro_status": "active",
-                                                                             "pro_cancelled": False, "paypal_subscription_id": sub_id}})
+                                                                             "pro_cancelled": False, "paypal_subscription_id": sub_id, "pp_synced": time.time()}})
+            if unpaid and old and old != sub_id:
+                await pp_cancel_old(rec["user_id"], old)
+            await db.payment_transactions.update_one({"_id": rec["_id"], "payment_status": {"$ne": "paid"}}, {"$set": {"status": "completed", "payment_status": "paid", "updated_at": now_iso()}})
         return "paid"
     if st == "ACTIVE" or st in ("APPROVAL_PENDING", "APPROVED"):
         return "pending"
     if mine:  # cancelled, expired or suspended: the paid period stays, the renewal stops
-        await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_cancelled": True, "pro_status": "suspended" if st == "SUSPENDED" else "cancelled"}})
+        await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_cancelled": True, "pp_synced": time.time(), "pro_status": "suspended" if st == "SUSPENDED" else "cancelled"}})
     await db.payment_transactions.update_one({"_id": rec["_id"]}, {"$set": {"subscription_status": st, "updated_at": now_iso()}})
     return st.lower() if st else "unknown"
 
@@ -3681,7 +3710,7 @@ async def paypal_confirm(body: PayPalConfirmIn, user: User):
     rec = await db.payment_transactions.find_one({"session_id": body.id, "provider": "paypal", "user_id": user["user_id"]})
     if not rec or rec["kind"] != body.kind:
         raise HTTPException(404, "Not found")
-    if rec["payment_status"] == "paid":
+    if rec["payment_status"] == "paid" and body.kind == "order":
         return {"status": "paid", "amount": rec["amount"], "lookup_key": rec["lookup_key"]}
     try:
         if body.kind == "sub":
