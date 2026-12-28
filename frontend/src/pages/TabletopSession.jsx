@@ -334,7 +334,7 @@ export default function TabletopSession() {
     if (tgt && (fx.dice || kill) && !(master && area)) {
       const tell = (label, r) => update((p) => ({ chat: [...p.chat, makeMsg(`${who} · ${label}`, "", r)].slice(-200) }));
       const apply = (n, type) => (master ? onHit([{ id: tgt.id, n, type, ko: 0 }]) : n < 0 ? undefined : sendHit(cast.tokenId, tgt.id, { n, type, ko: 0 }));
-      if (kill && tgt.hp != null && tgt.hp <= Number(kill[1])) { tell(`${N(spell.n)} → ${tgt.name} · ${L("drops dead", "muore all'istante")}`); apply(tgt.hp, fx.type || "psychic"); return undefined; }
+      if (kill && tgt.hp != null && tgt.hp <= Number(kill[1])) { tell(`${N(spell.n)} → ${tgt.name} · ${L("drops dead", "muore all'istante")}`); apply(tgt.hp + (tgt.hp_max || 0), ""); return undefined; }
       const heal = /regains?|recupera|riacquista/i.test(descTxt);
       if (!fx.dice || (!heal && !FX[dmgKey(fx.type)])) { if (kill) tell(`${N(spell.n)} → ${tgt.name} · ${L("no effect: too many hit points", "nessun effetto: troppi punti ferita")}`); return undefined; }
       if (heal) { const hd = await roll3d(fx.dice); if (hd) { tell(`${N(spell.n)} → ${tgt.name} · ${L("healing", "cura")}`, hd); apply(-hd.total, ""); } return undefined; }
@@ -344,7 +344,7 @@ export default function TabletopSession() {
         if (!sv) return undefined;
         const ok = sv.total >= dc;
         tell(`${tgt.name} · ${L("save", "tiro salvezza")} ${fx.ability.toUpperCase()} ${L("DC", "CD")} ${dc} · ${ok ? L("success", "riuscito") : L("failure", "fallito")}`, sv);
-        if (ok && !/half|met[aà]/i.test(descTxt)) return undefined;
+        if (ok && !/half (?:as much )?(?:the )?damage|met[aà] (?:dei |di quei )?danni|danni dimezzati/i.test(descTxt)) return undefined;
         half = ok;
       }
       const d = await roll3d(fx.dice);
@@ -354,7 +354,7 @@ export default function TabletopSession() {
       apply(n, fx.type);
       return undefined;
     }
-    if (master && ((area && fx.dice) || (fx.ability && fx.cond))) setAreaJob({ area, range: area ? 0 : spellRange(spell) || 0, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });
+    if ((area && fx.dice) || (master && fx.ability && fx.cond)) setAreaJob({ area, range: area ? 0 : spellRange(spell) || 0, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });
     setCast(null);
     return undefined;
   };
@@ -529,7 +529,7 @@ export default function TabletopSession() {
       <Modal open={boardOpen} onClose={() => setBoardOpen(false)} title={boardLabel(camp, L)} wide testid="vtt-board">
         {boardOpen && <Board embedded onShow={master ? (c) => { const h = { id: uid(), name: c.text, image: c.img }; update((p) => ({ handouts: [...p.handouts, h], shown_handout: h.id })); setHandout(h); setBoardOpen(false); } : null} />}
       </Modal>
-      {areaJob && <AreaDamage s={s} job={areaJob} characters={characters} monsters={comp.monsters} onHit={onHit} update={update} onClose={() => setAreaJob(null)} />}
+      {areaJob && <AreaDamage s={s} job={areaJob} characters={characters} monsters={comp.monsters} onHit={master ? onHit : (list) => list.forEach((h) => sendHit(areaJob.casterId, h.id, h))} update={update} onClose={() => setAreaJob(null)} />}
       {master && <AddTokenDialog cid={cid} open={adding} onClose={() => setAdding(false)} s={s} update={update} />}
       {picking && <CastPicker open onClose={() => setPicking(false)} s={s} characters={characters} spells={comp.spells} casters={casters} fallback={player ? characters.find((c) => mine.has(c.id)) : null} tokenId={cast?.tokenId || (selected?.kind === "token" && casters.some((t) => t.id === selected.id) ? selected.id : "")}
         onPick={(spell, tokenId, ch) => { setCast({ spell, tokenId, ch: ch || null, slot: "", pin: null }); setPicking(false); }} />}

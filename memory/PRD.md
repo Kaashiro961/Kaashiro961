@@ -321,3 +321,12 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Campagna: RulesetPicker sezione A (5E, Investigatore, manuali base importati; bloccata con personaggi: PUT /api/campaigns/{cid}/base 409 base_locked) e sezione B espansioni (checkbox). Creazione: CampaignIn.base_manual + manuals.
 - Atmosfera: camp.atmo (refresh_atmo: base sostitutiva o prima espansione con tema; investigator = noir), atmo_off (PUT /atmosphere). html[data-atmo] solo dentro la campagna; AtmoBanner in Panoramica; Bacheca rinominata per epic/horror e disponibile per noir/epic/horror (piani a pagamento).
 - Fase 3 (barre risorse personalizzate, tab incantesimi automatica, sync VTT/Solo) ancora da fare.
+
+## 2026-12-28 — Correzioni combattimento, talenti, oggetti magici (iteration_13)
+- VTT castSpell: incantesimi a bersaglio singolo senza tiro per colpire ora chiedono il bersaglio e si risolvono (danno automatico, TS con dimezzamento solo se "half damage/metà danni", cura dal master, Parola del Potere Uccidere uccide sotto la soglia PF). Palla di fuoco ecc. dei giocatori ora aprono il calcolo area (danni inviati via /hit).
+- Scheda mostro: azioni leggendarie/reazioni che richiamano un'altra azione hanno un pulsante d'attacco (monster-ref-*).
+- Investigatore: incantesimo illegale = avviso, lancio consentito (già così).
+- Level Up: talenti con +1 caratteristica mostrano la scelta (levelup-feat-ability) e applicano +1.
+- charcalc.magicFx: oggetti magici equipaggiati danno CA, tiri salvezza, punteggi fissi (Forza 19 ecc.).
+- Aperti (iteration_13): Dardo incantato 1 solo dardo; Cura Ferite senza modificatore/slot superiore; incantesimi non riconosciuti (Anatema) senza effetto; "tira senza bersaglio" spende lo slot; reazioni Psion/mostri non contate; danni dei giocatori applicati solo col master connesso; Lottatore "For o Des" non riconosciuto; talenti dalla creazione senza +1; Amuleto della Salute non aggiorna PF attuali/manuali; Stivali della Velocità ecc. non gestiti; mosse leggendarie in italiano; sync manuali (R-BUG-247/250/256), ward route (R-BUG-288); revisione traduzioni da fare.
+
