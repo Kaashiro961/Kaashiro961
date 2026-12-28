@@ -32,6 +32,7 @@ import { audioOn, enableAudio, localVolume, playEffect, playTrack, setAmbience, 
 import { attackMode, modeNote, spellRange, edgeCells, actsOf, addCond, condMeta, dropCond, rollSave, addWard, dropConc, holdsConc, isConc, wardOf, activeToken, castMessage, movedOf, tokenSpeed, turnKey, sightOf, isAlly, isMark, markedBy, hasMark, markDie } from "@/lib/cast";
 import { useCompendium } from "@/lib/compendium";
 import { useL } from "@/lib/i18n";
+import { boardLabel, hasBoard } from "@/lib/atmo";
 
 const nextTurn = (p) => (p.initiative.length ? (p.turn + 1 >= p.initiative.length ? { turn: 0, round: p.round + 1 } : { turn: p.turn + 1 }) : {});
 
@@ -454,7 +455,7 @@ export default function TabletopSession() {
         <div className="flex w-12 shrink-0 flex-col items-center gap-1 border-r py-2" data-testid="vtt-tools">
           {tools.map(([k, Icon, label]) => <button key={k} title={label} aria-label={label} onClick={() => setTool(k)} data-testid={`tool-${k}`} className={`rounded-md p-2 transition-colors ${tool === k ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}><Icon className="h-4 w-4" /></button>)}
           <div className="my-1 h-px w-6 bg-border" />
-          {camp?.ruleset === "investigator" && <button title={L("Clue board", "Lavagna Indizi")} aria-label="clue board" onClick={() => setBoardOpen(true)} data-testid="tool-board" className="rounded-md p-2 hover:bg-accent"><Waypoints className="h-4 w-4" /></button>}
+          {hasBoard(camp) && <button title={boardLabel(camp, L)} aria-label="clue board" onClick={() => setBoardOpen(true)} data-testid="tool-board" className="rounded-md p-2 hover:bg-accent"><Waypoints className="h-4 w-4" /></button>}
           <button title={L("Cast a spell", "Lancia un incantesimo")} aria-label="cast spell" onClick={() => setPicking(true)} data-testid="tool-cast" className={`rounded-md p-2 hover:bg-accent ${cast ? "bg-amber-500 text-slate-950" : "text-violet-300"}`}><Sparkles className="h-4 w-4" /></button>
           {master && <button title={L("Codex Characters & NPCs", "Personaggi & PNG dal Codex")} aria-label="codex npcs" onClick={() => setCodexOpen(!codexOpen)} data-testid="tool-codex" className={`rounded-md p-2 hover:bg-accent ${codexOpen ? "bg-amber-500 text-slate-950" : "text-orange-300"}`}><BookUser className="h-4 w-4" /></button>}
           {master && <button title={L("Add token", "Aggiungi segnalino")} aria-label="add token" onClick={() => setAdding(true)} data-testid="tool-add-token" className="rounded-md p-2 text-amber-400 hover:bg-accent"><UserPlus className="h-4 w-4" /></button>}
@@ -497,8 +498,8 @@ export default function TabletopSession() {
         </aside>
       </div>
       {pinEdit && <PinEditor pin={pinEdit} ruleset={camp?.ruleset} chars={characters} rolls={s.pin_rolls?.[pinEdit.id]} onReset={(cid) => api.del(`/sessions/${sid}/pins/${pinEdit.id}/rolls/${cid}`).then(() => { update((p) => { const all = { ...(p.pin_rolls || {}) }; if (cid === "all") delete all[pinEdit.id]; else { const one = { ...(all[pinEdit.id] || {}) }; delete one[cid]; all[pinEdit.id] = one; } return { pin_rolls: all }; }); toast.success(L("Attempt removed: the character can roll again", "Tentativo cancellato: il personaggio può ritirare")); }, () => toast.error(L("Could not remove it", "Cancellazione non riuscita")))} onClose={() => setPinEdit(null)} onDelete={() => { update((p) => ({ pins: (p.pins || []).filter((q) => q.id !== pinEdit.id) })); setPinEdit(null); }} onSave={(pin) => { update((p) => ({ pins: (p.pins || []).some((q) => q.id === pin.id) ? p.pins.map((q) => (q.id === pin.id ? pin : q)) : [...(p.pins || []), pin] })); setPinEdit(null); }} />}
-      {pinView && <PinInspect sid={sid} clue={pinView} chars={characters} board={camp?.ruleset === "investigator"} onClose={() => setPinView(null)} />}
-      <Modal open={boardOpen} onClose={() => setBoardOpen(false)} title={L("Clue board", "Lavagna Indizi")} wide testid="vtt-board">
+      {pinView && <PinInspect sid={sid} clue={pinView} chars={characters} board={hasBoard(camp)} onClose={() => setPinView(null)} />}
+      <Modal open={boardOpen} onClose={() => setBoardOpen(false)} title={boardLabel(camp, L)} wide testid="vtt-board">
         {boardOpen && <Board embedded onShow={master ? (c) => { const h = { id: uid(), name: c.text, image: c.img }; update((p) => ({ handouts: [...p.handouts, h], shown_handout: h.id })); setHandout(h); setBoardOpen(false); } : null} />}
       </Modal>
       {areaJob && <AreaDamage s={s} job={areaJob} characters={characters} monsters={comp.monsters} onHit={onHit} update={update} onClose={() => setAreaJob(null)} />}

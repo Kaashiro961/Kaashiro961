@@ -1,6 +1,7 @@
 import { ExportButton, StoryImport } from "@/components/CampaignIO";
 import { Feather } from "lucide-react";
-import { ActiveBooks } from "@/components/ActiveBooks";
+import { AtmoBanner, CampaignRules } from "@/components/RulesetPicker";
+import { boardLabel, hasBoard } from "@/lib/atmo";
 import { api as xApi, fileUrl as xFile } from "@/lib/api";
 import { toast as xToast } from "sonner";
 
@@ -93,25 +94,22 @@ export default function Overview() {
     ["timeline", History, L("Timeline", "Cronologia"), counts.events, L("Ages, wars and the events of your story.", "Ere, guerre e gli eventi della tua storia.")],
     ["graph", Network, L("Relationships", "Relazioni"), null, L("Who is tied to whom: the web of your world.", "Chi è legato a chi: la rete del tuo mondo.")],
     ["solo", Feather, L("Solo play", "Gioco in solitaria"), null, L("Play your own campaign: the AI is the master.", "Gioca la tua campagna: il master è l'IA.")],
-    ["board", Waypoints, L("Clue board", "Bacheca indizi"), null, L("Clues, suspects and places joined by threads.", "Indizi, sospettati e luoghi collegati dai fili.")],
+    ["board", Waypoints, boardLabel(camp, L), null, L("Clues, suspects and places joined by threads.", "Indizi, sospettati e luoghi collegati dai fili.")],
     ["compendium", Library, L("Compendium", "Compendio"), null, L("Spells, monsters, items, feats and conditions.", "Incantesimi, mostri, oggetti, talenti e condizioni.")],
     ["homebrew", Sparkles, "Homebrew", counts.homebrew, L("Create your own monsters, magic items and gear.", "Crea mostri, oggetti magici ed equipaggiamento tuoi.")],
-  ].filter(([to]) => to !== "solo" || gm).filter(([to]) => to !== "board" || camp?.ruleset === "investigator").filter(([to]) => can(to === "characters" ? "x" : to === "graph" ? "world" : to) || ["characters", "compendium", "board", "solo"].includes(to));
+  ].filter(([to]) => to !== "solo" || gm).filter(([to]) => to !== "board" || hasBoard(camp)).filter(([to]) => can(to === "characters" ? "x" : to === "graph" ? "world" : to) || ["characters", "compendium", "board", "solo"].includes(to));
   return (
     <div className="mx-auto max-w-6xl">
       {camp?.image && <img src={fileUrl(camp.image)} alt="" data-testid="overview-cover" className="mb-8 h-44 w-full rounded-2xl border object-cover sm:h-56" />}
       <PageHead eyebrow={camp?.setting || L("Campaign", "Campagna")} title={camp?.name || "…"} sub={camp?.description} />
       {camp?.role === "master" && <div className="mb-6 flex flex-wrap items-center gap-2" data-testid="export-box"><ExportButton cid={cid} name={camp.name} /><StoryImport cid={cid} /></div>}
-      {camp && <div className="mb-6 flex flex-wrap items-center gap-3 text-sm" data-testid="ruleset-row">
+      {camp && <AtmoBanner camp={camp} gm={gm} />}
+      {camp && !gm && <div className="mb-6 flex flex-wrap items-center gap-3 text-sm" data-testid="ruleset-row">
         <span className="eyebrow">{L("Character creation", "Creazione dei personaggi")}</span>
-        {gm ? <select className="sel h-8 w-64" value={camp.ruleset} disabled={counts.characters > 0} data-testid="ruleset-select"
-          onChange={(e) => api.put(`/campaigns/${camp.id}`, { ...camp, ruleset: e.target.value }).then(() => qc.invalidateQueries({ queryKey: ["campaigns"] }), () => toast.error(L("There are already characters in this campaign", "Ci sono già personaggi in questa campagna")))}>
-          {RULESETS.map(([k, n]) => <option key={k} value={k}>{L(...n)}</option>)}</select>
-          : <span className="chip chip-on" data-testid="ruleset-name">{L(...RULESETS.find((r) => r[0] === camp.ruleset)[1])}</span>}
-        {gm && counts.characters > 0 && <span className="text-xs text-muted-foreground">{L("Locked: the campaign already has characters.", "Bloccata: la campagna ha già dei personaggi.")}</span>}
+        <span className="chip chip-on" data-testid="ruleset-name">{camp.atmo?.name && camp.base_manual ? camp.atmo.name : L(...RULESETS.find((r) => r[0] === camp.ruleset)[1])}</span>
       </div>}
       {gm && camp && <SharePanel camp={camp} />}
-      {gm && camp && <ActiveBooks cid={cid} />}
+      {gm && camp && <CampaignRules camp={camp} characters={counts.characters} />}
       {camp && !gm && <p className="mb-6 text-sm text-muted-foreground" data-testid="player-banner">{L("You are a player in this campaign. Master:", "Sei un giocatore in questa campagna. Master:")} {camp.owner_name}</p>}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map(([to, Icon, label, count, desc], i) => (

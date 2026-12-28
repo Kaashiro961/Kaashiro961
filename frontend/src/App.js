@@ -42,6 +42,7 @@ import Tabletop from "@/pages/Tabletop";
 import TabletopSession from "@/pages/TabletopSession";
 import Compendium from "@/pages/Compendium";
 import Homebrew from "@/pages/Homebrew";
+import { boardLabel, hasBoard, useAtmosphere } from "@/lib/atmo";
 
 export function LangSwitch() {
   const { lang, setLang } = useL();
@@ -61,6 +62,7 @@ function CampaignLayout() {
   const loc = useLocation();
   const [search, setSearch] = useState(false);
   const { camp, me, isError, can, gm } = useCamp(cid);
+  useAtmosphere(camp);
   useCompendium(cid);
   useLive(cid);
   // In a Master's campaign the players get the Master extras too (dice style, custom pointer).
@@ -70,8 +72,8 @@ function CampaignLayout() {
   const nav = [
     ["", Compass, L("Overview", "Panoramica")], ["characters", Users, L("Characters", "Personaggi")], ["tabletop", Dices, L("Tabletop", "Tavolo virtuale")], ["solo", Feather, L("Solo play", "Gioco in solitaria")],
     ["world", BookOpen, L("World codex", "Codex del mondo")], ["maps", MapPin, L("Maps", "Mappe")], ["timeline", History, L("Timeline", "Cronologia")],
-    ["graph", Network, L("Relationships", "Relazioni")], ["board", Waypoints, L("Clue board", "Bacheca indizi")], ["compendium", Library, L("Compendium", "Compendio")], ["homebrew", Sparkles, "Homebrew"],
-  ].filter(([to]) => to !== "board" || camp?.ruleset === "investigator").filter(([to]) => ({ solo: gm, world: can("world"), graph: can("world"), maps: can("maps"), timeline: can("timeline"), tabletop: can("tabletop"), homebrew: can("homebrew") })[to] ?? true);
+    ["graph", Network, L("Relationships", "Relazioni")], ["board", Waypoints, boardLabel(camp, L)], ["compendium", Library, L("Compendium", "Compendio")], ["homebrew", Sparkles, "Homebrew"],
+  ].filter(([to]) => to !== "board" || hasBoard(camp)).filter(([to]) => ({ solo: gm, world: can("world"), graph: can("world"), maps: can("maps"), timeline: can("timeline"), tabletop: can("tabletop"), homebrew: can("homebrew") })[to] ?? true);
   if (isError && !camp) return (
     <div className="flex h-full flex-col items-center justify-center gap-4" data-testid="campaign-missing">
       <p className="text-muted-foreground">{L("This campaign does not exist.", "Questa campagna non esiste.")}</p>

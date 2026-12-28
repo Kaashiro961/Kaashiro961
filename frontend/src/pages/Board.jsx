@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, useCamp, useList } from "@/lib/api";
 import { useL } from "@/lib/i18n";
+import { boardLabel } from "@/lib/atmo";
 
 // One clue board for the whole campaign: master and players see and edit the same cards and threads.
 export default function Board({ embedded, onShow }) {
@@ -32,7 +33,7 @@ export default function Board({ embedded, onShow }) {
   const act = (body, done) => api.post(`/campaigns/${cid}/cases`, body).then(() => { hold.current = 0; api.get(`/campaigns/${cid}/board`).then(setBoard); refresh(); toast.success(done); }, () => toast.error(L("Could not update the case", "Caso non aggiornato")));
   return (
     <div data-testid="shared-board-page">
-      {!embedded && <PageHead title={L("Clue board", "Bacheca degli indizi")} sub={L("Shared by the master and the whole group: everyone sees the same cards and threads.", "Condivisa tra master e gruppo: tutti vedono gli stessi cartellini e gli stessi fili.")} />}
+      {!embedded && <PageHead title={boardLabel(camp, L)} sub={L("Shared by the master and the whole group: everyone sees the same cards and threads.", "Condivisa tra master e gruppo: tutti vedono gli stessi cartellini e gli stessi fili.")} />}
       {board && <CaseHeader board={board} put={put} act={act} L={L} />}
       {board ? <ClueBoard nb={{ board }} put={put} canEdit shared gm={gm} onShow={onShow} faces={faces} entities={entities} cid={cid} /> : <p className="text-sm text-muted-foreground" data-testid="board-locked">{camp?.pro === false ? L("The shared clue board is part of the master's Pro plan.", "La lavagna degli indizi condivisa fa parte del piano Pro del master.") : "…"}</p>}
       {board && cases && <CaseHistory cases={cases} act={act} L={L} />}
