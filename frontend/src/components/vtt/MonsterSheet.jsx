@@ -50,6 +50,7 @@ export function effectOf(text) {
 
 const TYPES = { taglienti: "slashing", perforanti: "piercing", contundenti: "bludgeoning", fuoco: "fire", freddo: "cold", fulmine: "lightning", tuono: "thunder", acido: "acid", veleno: "poison", necrotici: "necrotic", radiosi: "radiant", psichici: "psychic", forza: "force" };
 // 0 = immune, 0.5 = resistant, 1 = normal, for a monster and a damage type (English or Italian).
+export const dmgKey = (type) => TYPES[(type || "").toLowerCase()] || (type || "").toLowerCase();
 export function resistFactor(monster, type, own = {}) {
   const t = TYPES[(type || "").toLowerCase()] || (type || "").toLowerCase();
   if (!t || !Object.values(TYPES).includes(t)) return 1;

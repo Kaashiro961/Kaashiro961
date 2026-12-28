@@ -161,6 +161,7 @@ class Session(Scoped):
     walls: list[dict] = []
     pins: list[dict] = []
     pin_rolls: dict[str, Any] = {}
+    fx: list[dict[str, Any]] = Field(default=[], max_length=20)
     fog_enabled: bool = False
     weather: Literal["none", "rain", "storm", "snow", "fog", "embers", "sand"] = "none"
     weather_level: int = Field(default=2, ge=1, le=3)
@@ -861,6 +862,8 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
             o["pins"] = [{"id": p["id"], "x": p.get("x", 0), "y": p.get("y", 0), "state": pin_state(p, rolls), "solved": pin_open(p, rolls, mine)}
                          for p in o.get("pins") or [] if p.get("id") and pin_state(p, rolls) != "hidden" and cell(p) not in fog and not blind(cell(p))]
             o["pin_rolls"] = {}
+            shown = {t.get("id") for t in o["tokens"]}
+            o["fx"] = [{"id": f.get("id"), "token_id": f.get("token_id"), "n": f.get("n", 0), "type": f.get("type", "")} for f in o.get("fx") or [] if f.get("token_id") in shown]
             o["handouts"] = [h for h in o["handouts"] if h.get("id") == o["shown_handout"]]
             o["notes"], o["inbox"] = "", {}
     return outs
@@ -1160,6 +1163,9 @@ async def pin_to_board(sid: str, pid: str, user: User):
         raise HTTPException(402, "plan_board")
     card_id = f"pin{pid}"[:24]
     note = str(pin.get("desc", "")).strip()
+    rolls = (doc.get("pin_rolls") or {}).get(pid) or {}
+    if pin.get("crit") and any(v.get("ok") and v.get("d20") == 20 for k, v in rolls.items() if ctx["role"] == "master" or k in mine):
+        note = f"{note}\n\u2605 Successo critico: {str(pin['crit']).strip()}".strip()
     card = {"id": card_id, "kind": "clue", "text": (str(pin.get("title", "")).strip() or "Indizio")[:80], **({"note": note[:700]} if note else {}), "at": now_iso()}
     camp = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]}, {"board": 1})
     board = camp.get("board") or {"cards": [], "pos": {}, "links": []}
@@ -1195,6 +1201,7 @@ class AreaIn(BaseModel):
     size: float = Field(ge=0.5, le=60)
     color: str = Field(default="#f59e0b", pattern=r"^#[0-9a-fA-F]{6}$")
     label: str = Field(default="", max_length=80)
+    dmg: str = Field(default="", pattern=r"^[a-z]{0,12}$")
     rot: float = 0
     x: float
     y: float

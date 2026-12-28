@@ -4,6 +4,7 @@ import { fileUrl, uid } from "@/lib/api";
 import { castGeometry, isAlly, litCells, sightOf, tokenLight, tokenVision, viewersOf } from "@/lib/cast";
 import { Weather } from "@/components/vtt/Weather";
 import { PinMarker } from "@/components/vtt/VttPins";
+import { AreaFlash, FxLayer, hpColor, useFresh } from "@/components/vtt/VttFx";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // Square cells as one SVG path, merging horizontal runs.
@@ -29,6 +30,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
   const [view, setView] = useState({ x: 24, y: 24, k: 1 });
   const [drag, setDrag] = useState(null);
   const [cur, setCur] = useState(null);
+  const freshAreas = useFresh(s.areas.map((a) => a.id));
   const g = s.map.grid, W = s.map.cols * g, H = s.map.rows * g;
   const seeing = s.fog_enabled && s.vision && s.vision !== "off";
   const viewers = useMemo(() => viewersOf(s, gm ? null : mine), [s, gm, mine]);
@@ -146,7 +148,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
           {drag?.kind === "draw" && <polyline points={drag.pts.map((q) => q.join(",")).join(" ")} fill="none" stroke={opts.color} strokeWidth={opts.width} strokeLinecap="round" />}
           {s.areas.map((a) => { const [x, y] = at("area", a); return (
             <g key={a.id} transform={`translate(${x},${y}) rotate(${a.rot || 0})`} onPointerDown={(e) => grab(e, "area", a)} data-testid={`vtt-area-${a.id}`} style={{ cursor: tool === "select" ? "move" : undefined }} strokeDasharray={isSel("area", a.id) ? "6 4" : undefined}>
-              <AreaShape a={a} g={g} />{a.label && <text x={6} y={-8} transform={`rotate(${-(a.rot || 0)})`} fontSize="14" fontWeight="600" fill="#fde68a" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke" pointerEvents="none">{a.label}</text>}</g>); })}
+              <AreaShape a={a} g={g} />{a.dmg && freshAreas.has(a.id) && <AreaFlash a={a} g={g} Shape={AreaShape} />}{a.label && <text x={6} y={-8} transform={`rotate(${-(a.rot || 0)})`} fontSize="14" fontWeight="600" fill="#fde68a" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke" pointerEvents="none">{a.label}</text>}</g>); })}
           {gm && seeing && s.tokens.map((t) => { const v = tokenVision(t), size = (t.size || 1) * g, [x, y] = at("token", t); return v > 0 && !t.hidden && <circle key={t.id} cx={x + size / 2} cy={y + size / 2} r={v * g + size / 2} fill="none" stroke="#7dd3fc" strokeOpacity="0.35" strokeDasharray="6 8" pointerEvents="none" data-testid={`vtt-vision-${t.id}`} />; })}
           {s.tokens.map((t) => { const v = tokenLight(t), size = (t.size || 1) * g, [x, y] = at("token", t); return v > 0 && (gm || !t.hidden) && <circle key={`l-${t.id}`} cx={x + size / 2} cy={y + size / 2} r={v * g + size / 2} fill="url(#vtt-light)" pointerEvents="none" data-testid={`vtt-light-${t.id}`} />; })}
           {aim && (() => { const a = s.tokens.find((t) => t.id === aim.tokenId); if (!a) return null; const sz = (a.size || 1) * g, cx = a.x + sz / 2, cy = a.y + sz / 2; return (
@@ -166,7 +168,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
                 <circle cx={size / 2} cy={size / 2} r={r} fill={t.color} stroke={isSel("token", t.id) ? "#fbbf24" : "#0b0f15"} strokeWidth={isSel("token", t.id) ? 4 : 2} />
                 {(charArt?.(t) || t.image || artOf?.(t)) ? <image href={fileUrl(charArt?.(t) || t.image || artOf(t))} width={size} height={size} clipPath={`url(#clip-${t.id})`} preserveAspectRatio="xMidYMid slice" />
                   : <text x={size / 2} y={size / 2 + 6} textAnchor="middle" fontSize={size / 2.6} fontWeight="700" fill="#0b0f15">{t.name.slice(0, 2).toUpperCase()}</text>}
-                {t.hp_max > 0 && (showHp ? showHp(t) : true) && <><rect x={4} y={-7} width={size - 8} height={5} rx={2} fill="#1e293b" /><rect x={4} y={-7} width={(size - 8) * clamp(t.hp / t.hp_max, 0, 1)} height={5} rx={2} fill={t.hp / t.hp_max > 0.5 ? "#10b981" : t.hp / t.hp_max > 0.25 ? "#f59e0b" : "#ef4444"} /></>}
+                {t.hp_max > 0 && (showHp ? showHp(t) : true) && <><rect x={4} y={-7} width={size - 8} height={5} rx={2} fill="#1e293b" /><rect x={4} y={-7} width={(size - 8) * clamp(t.hp / t.hp_max, 0, 1)} height={5} rx={2} fill={hpColor(t.hp / t.hp_max)} /></>}
                 {t.conditions?.length > 0 && <g><circle cx={size - 6} cy={6} r={9} fill="#7c3aed" stroke="#0b0f15" /><text x={size - 6} y={10} textAnchor="middle" fontSize="11" fill="#fff" fontWeight="700">{t.conditions.length}</text><title>{t.conditions.join(", ")}</title></g>}
                 {downOf?.(t) === "down" && <g pointerEvents="none" data-testid={`vtt-down-${t.id}`}><circle cx={size / 2} cy={size / 2} r={r} fill="#7f1d1d" fillOpacity="0.55" /><path d={`M${size * 0.3} ${size * 0.3}L${size * 0.7} ${size * 0.7}M${size * 0.7} ${size * 0.3}L${size * 0.3} ${size * 0.7}`} stroke="#ef4444" strokeWidth={size / 9} strokeLinecap="round" /><title>A terra</title></g>}
                 {downOf?.(t) === "dead" && <g pointerEvents="none" data-testid={`vtt-dead-${t.id}`}><circle cx={size / 2} cy={size / 2} r={r} fill="#020617" fillOpacity="0.75" />
@@ -175,6 +177,7 @@ export function VttCanvas({ artOf, charArt, downOf, showHp, s, update, tool, opt
                 <text x={size / 2} y={size + 13} textAnchor="middle" fontSize="12" fill="#f8fafc" stroke="#0b0f15" strokeWidth="3" paintOrder="stroke">{t.name.length > 14 ? `${t.name.slice(0, 13)}…` : t.name}</text>
               </g>);
           })}
+          <FxLayer fx={s.fx} tokens={s.tokens} g={g} />
           {unlit.length > 0 && <path d={cellsPath(unlit, g)} fill={gm ? "url(#vtt-dark-gm)" : "#05070b"} fillOpacity={gm ? 1 : 0.66} pointerEvents="none" data-testid="vtt-dark" data-cells={unlit.length} />}
           {sight && gm && s.dark?.length > 0 && <path d={cellsPath(s.dark, g)} fill="url(#vtt-dark-gm)" pointerEvents="none" data-testid="vtt-dark" data-cells={s.dark.length} />}
           {sight && !gm && sight.dv.size > 0 && <path d={cellsPath(sight.dv, g)} fill="#7c7c7c" style={{ mixBlendMode: "saturation" }} pointerEvents="none" data-testid="vtt-darkvision" data-cells={sight.dv.size} />}

@@ -18,7 +18,7 @@ import { replayRoll, roll3d } from "@/lib/dice3d";
 import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { CallStrip, useCall } from "@/components/vtt/VttCall";
 import { CastBar, CastPicker } from "@/components/vtt/VttCast";
-import { AreaDamage, CharSheet, MonsterSheet, doubleDice, effectOf, resistFactor } from "@/components/vtt/MonsterSheet";
+import { AreaDamage, CharSheet, MonsterSheet, dmgKey, doubleDice, effectOf, resistFactor } from "@/components/vtt/MonsterSheet";
 import { derive, fmt, mod } from "@/lib/charcalc";
 import { CONDITIONS } from "@/data/catalog";
 import { DMG_TYPES, charResist } from "@/components/ResistChips";
@@ -98,7 +98,7 @@ export default function TabletopSession() {
       latest.current = local; setS(local);
       if (moved) api.post(`/sessions/${sid}/move`, { token_id: moved.id, x: moved.x, y: moved.y }).catch((e) => { hold.current = 0; toast.error(e?.response?.status === 403 ? L("Move not allowed now", "Movimento non consentito ora") : "Move failed"); });
       if (msg) api.post(`/sessions/${sid}/chat`, { text: msg.text, roll: msg.roll }).catch(() => {});
-      if (area) api.post(`/sessions/${sid}/area`, { id: area.id, shape: area.shape, size: area.size, color: area.color, label: area.label, rot: area.rot, x: area.x, y: area.y }).catch(() => {});
+      if (area) api.post(`/sessions/${sid}/area`, { id: area.id, shape: area.shape, size: area.size, color: area.color, label: area.label, rot: area.rot, x: area.x, y: area.y, ...(area.dmg ? { dmg: area.dmg } : {}) }).catch(() => {});
       return;
     }
     const next = { ...latest.current, ...(typeof patch === "function" ? patch(latest.current) : patch) };
@@ -303,9 +303,9 @@ export default function TabletopSession() {
     const conc = isConc(spell) && cast.tokenId, broke = conc && holdsConc(s.tokens, cast.tokenId);
     if (wTok && !master) api.post(`/sessions/${sid}/ward`, { id: wd.id, token_id: wId, spell: wd.spell, by: wd.by, types: wTypes, conc: wd.conc, mark: !!ward.mark, rounds: ward.rounds || null }).catch(() => toast.error(L("Could not apply the resistance", "Resistenza non applicata")));
     const text = (spell.monster ? `${who} ${L("uses", "usa")} ${N(spell.n)}` : castMessage(who, spell, slot === "free" ? "" : slot, law, L, N) + (slot === "free" ? ` (${L("free use", "uso gratuito")})` : "")) + wNote + (master && broke ? ` · ${L("previous concentration ends", "la concentrazione precedente termina")}` : "");
-    const area = geo.area ? { id: uid(), ...geo.area, color: opts.color, label: N(spell.n) } : null;
-    update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", text)].slice(-200), ...(area ? { areas: [...p.areas, area] } : {}), ...(master && (wd || conc) ? { tokens: wd ? addWard(conc ? dropConc(p.tokens, cast.tokenId) : p.tokens, wId, wd) : dropConc(p.tokens, cast.tokenId) } : {}) }));
     const fx = effectOf([].concat(spell.desc).join(" "));
+    const area = geo.area ? { id: uid(), ...geo.area, color: opts.color, label: N(spell.n), ...(fx.dice && dmgKey(fx.type) ? { dmg: dmgKey(fx.type) } : {}) } : null;
+    update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", text)].slice(-200), ...(area ? { areas: [...p.areas, area] } : {}), ...(master && (wd || conc) ? { tokens: wd ? addWard(conc ? dropConc(p.tokens, cast.tokenId) : p.tokens, wId, wd) : dropConc(p.tokens, cast.tokenId) } : {}) }));
     setCast(null);
     if (isAtk) {
       const say = (label, r) => update((p) => ({ chat: [...p.chat, makeMsg(`${who} · ${label}`, "", r)].slice(-200) }));
@@ -396,13 +396,14 @@ export default function TabletopSession() {
   const downState = (t) => { const dz = characters.find((c) => c.id === t.ref)?.extra?.death || {}; return (dz.s || 0) >= 3 || (dz.f || 0) >= 3; };
   const onHit = (list) => { if (master) koFails(list); return applyHit(list); };
   const applyHit = (list) => update((p) => {
-    const lines = [], broken = [];
+    const lines = [], broken = [], fxs = [];
     let tokens = p.tokens.map((t) => {
       const h = list.find((x) => x.id === t.id);
       if (!h) return t;
       const cr = t.kind === "character" ? charResist(characters.find((c) => c.id === t.ref)) : {};
       const f = h.n > 0 ? resistFactor(t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref) : null, h.type, { resist: [...(cr.resist || []), ...(t.resist || []), ...(t.wards || []).flatMap((w) => w.types)], immune: [...(cr.immune || []), ...(t.immune || [])] }) : 1, n = Math.floor(h.n * f);
       const hp = Math.max(0, Math.min(t.hp_max || t.hp - n, t.hp - n));
+      fxs.push({ id: uid(), token_id: t.id, n, type: dmgKey(h.type) });
       lines.push(`${t.name}: ${n >= 0 ? `-${n}` : `+${-n}`} ${L("HP", "PF")}${sideOf(t) === "ally" ? ` (${hp}/${t.hp_max})` : ""}${f === 0 ? ` · ${L("immune to", "immune a")} ${h.type}` : f < 1 ? ` · ${L("resistant to", "resistente a")} ${h.type}` : ""}${hp === 0 ? ` · ${L("down!", "a terra!")}` : ""}`);
       const onlyMark = t.kind === "character" && rangerLv(characters.find((c) => c.id === t.ref)) >= 13 && !p.tokens.some((x) => x.wards?.some((w) => w.conc && w.by === t.id && !w.mark));
       if (n > 0 && holdsConc(p.tokens, t.id) && !(onlyMark && hp > 0)) {
@@ -413,7 +414,7 @@ export default function TabletopSession() {
       return { ...t, hp };
     });
     tokens = broken.reduce(dropConc, tokens);
-    return { tokens, chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) };
+    return { tokens, fx: [...(p.fx || []), ...fxs].slice(-12), chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) };
   });
   onHitRef.current = onHit;
   const selCh = selTok?.kind === "character" ? characters.find((c) => c.id === selTok.ref) : null;
@@ -458,7 +459,7 @@ export default function TabletopSession() {
           {master && <button title={L("Add token", "Aggiungi segnalino")} aria-label="add token" onClick={() => setAdding(true)} data-testid="tool-add-token" className="rounded-md p-2 text-amber-400 hover:bg-accent"><UserPlus className="h-4 w-4" /></button>}
         </div>
         <div className="relative min-w-0 flex-1">
-          <VttCanvas showHp={(t) => master || sideOf(t) === "ally"} downOf={(t) => { if (!t.hp_max || t.hp > 0) return ""; if (t.kind !== "character") return "dead"; const dz = characters.find((c) => c.id === t.ref)?.extra?.death || {}; return (dz.f || 0) >= 3 ? "dead" : "down"; }} artOf={(t) => (t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref)?.image : "")} charArt={(t) => (t.kind === "character" ? characters.find((c) => c.id === t.ref)?.portrait : "") || ""} s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck} aim={aimPick ? { ...aimPick, ok: aimOk } : null} onAimToken={onAimToken}
+          <VttCanvas showHp={() => true} downOf={(t) => { if (!t.hp_max || t.hp > 0) return ""; if (t.kind !== "character") return "dead"; const dz = characters.find((c) => c.id === t.ref)?.extra?.death || {}; return (dz.f || 0) >= 3 ? "dead" : "down"; }} artOf={(t) => (t.kind === "monster" ? comp.monsters.find((m) => m.key === t.ref)?.image : "")} charArt={(t) => (t.kind === "character" ? characters.find((c) => c.id === t.ref)?.portrait : "") || ""} s={s} update={update} tool={tool} opts={opts} gm={gm} selected={selected} setSelected={setSelected} pings={pings} onPing={onPing} active={active} moveCheck={moveCheck} aim={aimPick ? { ...aimPick, ok: aimOk } : null} onAimToken={onAimToken}
             cast={cast} onCastPoint={(pin) => setCast((c) => c && { ...c, pin })}
             canDrag={player ? (kind, item) => kind === "token" && item.kind === "character" && mine.has(item.ref) : null} onPlaced={() => {}} onDropToken={master ? (t, x, y) => spawnToken(s, update, t, [x, y]) : null} mine={mine} onPinPlace={master ? (x, y) => setPinEdit({ x, y }) : null} onPin={openPin} />
           {master && codexOpen && <CodexDrawer cid={cid} onPick={(t) => spawnToken(s, update, t)} onClose={() => setCodexOpen(false)} />}

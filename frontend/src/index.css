@@ -76,3 +76,23 @@
 /* Custom pointer: one golden blade everywhere; a soft white halo appears over clickable things. */
 html, body { cursor: var(--gv-cur, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2l7 22 4-9 9-4z' fill='%23fde68a' stroke='%23b45309' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='21' cy='21' r='4' fill='%23f59e0b' stroke='%230b0f15' stroke-width='1.5'/%3E%3C/svg%3E") 3 2, auto); }
 a, button:not(:disabled), summary, select, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], .chip, .cursor-pointer { cursor: var(--gv-cur-hover, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='15' cy='14' r='13' fill='white' fill-opacity='.28' stroke='white' stroke-opacity='.45'/%3E%3Cg transform='translate(12 12)'%3E%3Cpath d='M3 2l7 22 4-9 9-4z' fill='%23fde68a' stroke='%23b45309' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='21' cy='21' r='4' fill='%23f59e0b' stroke='%230b0f15' stroke-width='1.5'/%3E%3C/g%3E%3C/svg%3E") 15 14, pointer); }
+
+/* Tabletop spell & damage effects (played once on every client). */
+.fx-core, .fx-ring, .fx-spin, .fx-num { transform-box: fill-box; transform-origin: center; }
+.fx-core { animation: fx-pop 0.9s ease-out forwards; }
+.fx-ring { animation: fx-ring 1s ease-out forwards; }
+.fx-ring.d2 { opacity: 0; animation-delay: 0.25s; }
+.fx-spark { animation: fx-spark 0.9s ease-out forwards; }
+.fx-bolt { animation: fx-flicker 0.7s steps(2, jump-none) forwards; }
+.fx-spin { animation: fx-spin 1.2s ease-out forwards; }
+.fx-num { animation: fx-num 2.2s ease-out forwards; }
+.fx-area { animation: fx-area 1.8s ease-out forwards; }
+@keyframes fx-pop { 0% { transform: scale(0.2); opacity: 0.95; } 60% { opacity: 0.7; } 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes fx-ring { 0% { transform: scale(0.3); opacity: 1; } 100% { transform: scale(2.2); opacity: 0; } }
+@keyframes fx-spark { 0% { transform: translate(0, 0); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+@keyframes fx-flicker { 0%, 40% { opacity: 1; } 20%, 60% { opacity: 0.2; } 100% { opacity: 0; } }
+@keyframes fx-spin { 0% { transform: rotate(0deg) scale(0.4); opacity: 1; } 100% { transform: rotate(240deg) scale(1.6); opacity: 0; } }
+@keyframes fx-num { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 15% { transform: translateY(-6px) scale(1.25); opacity: 1; } 100% { transform: translateY(-46px) scale(1); opacity: 0; } }
+@keyframes fx-area { 0% { opacity: 0.95; } 35% { opacity: 0.6; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fx-core, .fx-ring, .fx-spark, .fx-bolt, .fx-spin, .fx-area { animation-duration: 0.01s; } }
+
