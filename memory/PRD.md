@@ -344,3 +344,14 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 
 - Aperti (iteration_13): Dardo incantato 1 solo dardo; Cura Ferite senza modificatore/slot superiore; incantesimi non riconosciuti (Anatema) senza effetto; "tira senza bersaglio" spende lo slot; reazioni Psion/mostri non contate; danni dei giocatori applicati solo col master connesso; Lottatore "For o Des" non riconosciuto; talenti dalla creazione senza +1; Amuleto della Salute non aggiorna PF attuali/manuali; Stivali della Velocità ecc. non gestiti; mosse leggendarie in italiano; sync manuali (R-BUG-247/250/256), ward route (R-BUG-288); revisione traduzioni da fare.
 
+
+## 2026-12-28 — Piani, prova 14 giorni, piano Giocatore, soprannomi per campagna, strumenti IA personaggio, scheda (iteration_16, test INCOMPLETO)
+- Tier "player" (0,99 €/mese, 10 €/anno; pro_plan player_*), LOW=(free,player); inv_master per creare campagne investigative; condivisione Master rimossa (ai_account = chiamante, PDF/dadi/puntatore dal proprio piano).
+- Prova 14 giorni via Stripe subscription_data.trial_period_days sul primo abbonamento (trial_until, trial_started); niente più prova automatica alla prima campagna. setup_stripe.sync() all'avvio crea i prezzi (anche in produzione).
+- PUT /api/campaigns/{cid}/nickname (owner_nick / members.nick), CampNick in Panoramica; ctx["name"] usato in chat/ping/area/rtc.
+- Solitaria per giocatori (codex senza segreti), il master legge le partite dei giocatori (table, sola lettura).
+- /api/ai/character, /api/ai/portrait, /api/ai/build (advice|fight), 402 plan_ai_char per Free; AiCharacter.jsx, BuildTest.
+- Personaggio di prova (extra.test): DicePicker chiede i risultati (scheda, creazione, VTT con token selezionato); spostamento su altro account con il menu proprietario.
+- Scheda personaggio ristrutturata: intestazione, striscia statistiche, colonna caratteristiche/abilità su desktop, schede Combattimento/Incantesimi/Inventario/Privilegi/Storia (Caratteristiche su mobile).
+- Stripe: sandbox gestito Emergent già collegato (webhook /api/stripe/webhook, automatic_tax). Per incassare davvero l'utente deve rivendicare l'account Stripe.
+- Aperti dal test parziale (iteration_16): giocatore può segnarsi personaggio di prova; nuova partita solitaria vista come sola lettura al primo avvio; data rinnovo prova +1 giorno; upgrade durante la prova; prova registrata come pagamento/conversione; bozza IA senza anteprima/annulla; VTT picker anche per i TS dei bersagli; Campaigns.jsx usa me.pro per i dadi; PF tirati in creazione non usano il picker; rimborso ritratto se il salvataggio fallisce; chat master "DM" senza soprannome; upload manuale piano Giocatore dice "letto dall'IA".
