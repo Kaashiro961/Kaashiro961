@@ -309,3 +309,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - session.pin_rolls {pid:{char_id:{d20,mod,total,ok,by,ts}}} scritto solo da POST /api/sessions/{sid}/pins/{pid}/roll (d20 lato server, 1 tentativo per personaggio, tiro in chat). Il testo segreto lo vede solo chi ha superato la prova o tutti dopo la rivelazione GM. /board solo per pin aperti.
 - 2026-12-28: pin con testi di Successo critico (crit, 20 naturale: successo automatico) e Fallimento critico (fumble, 1 naturale: fallimento automatico), mostrati solo al giocatore che ha tirato.
 - 2026-12-28: effetti visivi per tipo di danno (VttFx.jsx, session.fx max 60, area.dmg), numeri dei danni visibili a tutti, barra PF a tonalità continua per tutti i segnalini, testo critico sulla carta della Bacheca (note max 1000).
+
+## 2026-12-28 — Fase 1/3 Importatore manuali e motore regole
+- Import riattivato: PDF/MD/TXT (lettura IA, solo piani adv/pro, 1 credito) e JSON (lettura immediata, senza IA). Nuovi kind: background, skill (hide = nasconde abilità base). Privilegi con type/uses. Anteprima con modifica (keep.edits).
+- Modalità per manuale: data.mode add|replace; una sola Conversione totale attiva (set_replace spegne core e altri sostitutivi; spegnerla riaccende core). PUT /api/campaigns/{cid}/books/{mid}/mode.
+- Frontend: withManuals() in privatePack applica abilità/background dei manuali a rulesOf; inventario e builder rispettano coreOff.
+- Fasi 2 (atmosfere visive) e 3 (barre risorse, tab incantesimi, sync VTT/Solo) da fare.

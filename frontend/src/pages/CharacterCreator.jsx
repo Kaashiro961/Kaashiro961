@@ -75,6 +75,9 @@ export default function CharacterCreator() {
   const SKILL = useMemo(() => new Proxy(Object.fromEntries(R.skills.map(([k, en, it, , tip]) => [k, [en, it, tip]])), { get: (o, k) => o[k] || [String(k), String(k), ""] }), [R]);
   const loaded = useRef("");
   useEffect(() => { if (existing && loaded.current !== existing.id) { loaded.current = existing.id; setCh({ ...BLANK, ...existing, extra: { ...BLANK.extra, ...existing.extra } }); setGroup(rulesOf().SPECIE[existing.species]?.group || "Common"); } }, [existing]);
+  // Total Conversion: a new character never starts as a base-rules species.
+  const firstHbSpecies = comp.coreOff ? R.species.find((s) => s.homebrew) : null;
+  useEffect(() => { if (!id && comp.coreOff && !R.SPECIE[ch.species]?.homebrew) { setCh((c) => ({ ...c, species: firstHbSpecies?.id || "", lineage: "" })); if (firstHbSpecies) setGroup(firstHbSpecies.group); } }, [id, comp.coreOff, firstHbSpecies?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch) => setCh((p) => ({ ...p, ...patch }));
   const setExtra = (patch) => setCh((p) => ({ ...p, extra: { ...p.extra, ...patch } }));
   const toggle = (key, v, limit) => setCh((p) => { const has = p[key].includes(v); if (!has && p[key].length >= limit) return p; return { ...p, [key]: has ? p[key].filter((x) => x !== v) : [...p[key], v] }; });

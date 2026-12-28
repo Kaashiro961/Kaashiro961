@@ -79,7 +79,10 @@ export function withManuals(p) {
   const find = (name) => { const n = slug(name); return skills.find(([k, en, it]) => slug(en) === n || slug(it) === n || k === n)?.[0]; };
   const bgs = HB_RULES.backgrounds.map((b) => ({ ...b, skills: b.skillNames.split(/[,;]| e | and /).map(find).filter(Boolean) }));
   const backgrounds = [...(HB_RULES.coreOff && bgs.length ? [] : p.backgrounds), ...bgs];
-  return { ...p, skills, backgrounds, BACKGROUND: { ...p.BACKGROUND, ...Object.fromEntries(bgs.map((b) => [b.id, b])) } };
+  // Imported classes may train any skill of the campaign (including the manual's, never the hidden ones).
+  const ids = skills.map((s) => s[0]), fix = (c) => (c.homebrew ? { ...c, skills: ids } : c);
+  const classes = p.classes.map(fix);
+  return { ...p, skills, backgrounds, classes, CLASS: { ...p.CLASS, ...Object.fromEntries(classes.filter((c) => c.homebrew).map((c) => [c.id, c])) }, BACKGROUND: { ...p.BACKGROUND, ...Object.fromEntries(bgs.map((b) => [b.id, b])) } };
 }
 // Homebrew spells belong to every list; homebrew caster classes may pick from all spells.
 export const spellFits = (s, classes = []) => !!s.homebrew || classes.some((c) => String(c).startsWith("hb_") || (s.classes || []).includes(c));

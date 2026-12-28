@@ -817,8 +817,12 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
     """Strip what a player may not see from already-visible documents."""
     if ctx["role"] == "master":
         return outs
-    if name == "homebrew" and not await owner_is_pro(ctx["camp"]):  # PDF manuals are shared with the table only on Pro
-        outs = [o for o in outs if o.get("kind") != "manual" and not (o.get("data") or {}).get("manual")]
+    if name == "homebrew":  # manual rules reach the table on Adventurer and Master; the manual file itself only on Pro
+        tier = await owner_tier(ctx["camp"])
+        if tier == "free":
+            outs = [o for o in outs if o.get("kind") != "manual" and not (o.get("data") or {}).get("manual")]
+        elif tier != "pro":
+            outs = [{**o, "data": {k: v for k, v in (o.get("data") or {}).items() if k != "file"}} if o.get("kind") == "manual" else o for o in outs]
     hid = await hidden_entity_ids(ctx) if name in ("entities", "maps", "events") else set()
     mine = {str(c["_id"]) async for c in db.characters.find({"campaign_id": ctx["cid"], "owner_id": ctx["uid"]}, {"_id": 1})} if name == "sessions" else set()
     gone = (lambda eid: True) if hid is None else (lambda eid: eid in hid)
