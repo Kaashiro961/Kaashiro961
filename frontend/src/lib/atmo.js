@@ -10,7 +10,7 @@ export const ATMOS = {
 export const THEMES = ["", "classic", "noir", "epic", "horror"];
 
 export const atmoOf = (camp) => (camp && !camp.atmo_off && ATMOS[camp.atmo?.theme] ? camp.atmo : null);
-export const hasBoard = (camp) => camp?.ruleset === "investigator" || ["noir", "epic", "horror"].includes(camp?.atmo?.theme);
+export const hasBoard = (camp) => camp?.ruleset === "investigator" || (camp?.tier !== "free" && ["noir", "epic", "horror"].includes(camp?.atmo?.theme));
 export const boardLabel = (camp, L) => { const b = ATMOS[atmoOf(camp)?.theme]?.board; return b ? L(...b) : L("Clue board", "Bacheca indizi"); };
 
 const hsl = (hex) => {

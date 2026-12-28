@@ -825,11 +825,9 @@ async def present(name: str, outs: list[dict], ctx: dict) -> list[dict]:
     """Strip what a player may not see from already-visible documents."""
     if ctx["role"] == "master":
         return outs
-    if name == "homebrew":  # manual rules reach the table on Adventurer and Master; the manual file itself only on Pro
+    if name == "homebrew":  # manual rules reach the whole table; the manual file itself only on Pro
         tier = await owner_tier(ctx["camp"])
-        if tier == "free":
-            outs = [o for o in outs if o.get("kind") != "manual" and not (o.get("data") or {}).get("manual")]
-        elif tier != "pro":
+        if tier != "pro":
             outs = [{**o, "data": {k: v for k, v in (o.get("data") or {}).items() if k != "file"}} if o.get("kind") == "manual" else o for o in outs]
     hid = await hidden_entity_ids(ctx) if name in ("entities", "maps", "events") else set()
     mine = {str(c["_id"]) async for c in db.characters.find({"campaign_id": ctx["cid"], "owner_id": ctx["uid"]}, {"_id": 1})} if name == "sessions" else set()
@@ -2629,7 +2627,7 @@ async def read_manual(mid: str, user: User):
     uid = user["user_id"]
     if user["tier"] == "free":
         raise HTTPException(402, "plan_manual_ai")
-    if d["status"] == "running" or d.get("items") or d.get("fmt") == "json":
+    if (d["status"] == "running" and d.get("ts", 0) > time.time() - 1800) or d.get("items") or d.get("fmt") == "json":
         raise HTTPException(409, "Questo manuale è già stato letto")
     if await db.manuals.find_one({"owner_id": uid, "status": "running", "ts": {"$gt": time.time() - 1800}}):
         raise HTTPException(409, "Un'importazione è già in corso")

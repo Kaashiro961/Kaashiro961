@@ -315,3 +315,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Modalità per manuale: data.mode add|replace; una sola Conversione totale attiva (set_replace spegne core e altri sostitutivi; spegnerla riaccende core). PUT /api/campaigns/{cid}/books/{mid}/mode.
 - Frontend: withManuals() in privatePack applica abilità/background dei manuali a rulesOf; inventario e builder rispettano coreOff.
 - Fasi 2 (atmosfere visive) e 3 (barre risorse, tab incantesimi, sync VTT/Solo) da fare.
+
+## 2026-12-28 — Fase 2 Atmosfere + caricamento manuali in un passo
+- Caricamento in un passo (ManualUpload.jsx): titolo, atmosfera (classic/noir/epic/horror + accento), tipo obbligatorio (replace = Regolamento base / add = Espansione). JSON pronto subito; PDF/MD/TXT letti dall'IA in background (adv/pro) e salvati direttamente come ready; free = salvato senza IA. Contenuti modificabili dopo.
+- Campagna: RulesetPicker sezione A (5E, Investigatore, manuali base importati; bloccata con personaggi: PUT /api/campaigns/{cid}/base 409 base_locked) e sezione B espansioni (checkbox). Creazione: CampaignIn.base_manual + manuals.
+- Atmosfera: camp.atmo (refresh_atmo: base sostitutiva o prima espansione con tema; investigator = noir), atmo_off (PUT /atmosphere). html[data-atmo] solo dentro la campagna; AtmoBanner in Panoramica; Bacheca rinominata per epic/horror e disponibile per noir/epic/horror (piani a pagamento).
+- Fase 3 (barre risorse personalizzate, tab incantesimi automatica, sync VTT/Solo) ancora da fare.
