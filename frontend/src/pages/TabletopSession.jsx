@@ -19,6 +19,7 @@ import { VttCanvas } from "@/components/vtt/VttCanvas";
 import { CallStrip, useCall } from "@/components/vtt/VttCall";
 import { CastBar, CastPicker } from "@/components/vtt/VttCast";
 import { AreaDamage, CharSheet, MonsterSheet, dmgKey, doubleDice, effectOf, resistFactor } from "@/components/vtt/MonsterSheet";
+import { FX } from "@/components/vtt/VttFx";
 import { derive, fmt, mod } from "@/lib/charcalc";
 import { CONDITIONS } from "@/data/catalog";
 import { DMG_TYPES, charResist } from "@/components/ResistChips";
@@ -304,7 +305,7 @@ export default function TabletopSession() {
     if (wTok && !master) api.post(`/sessions/${sid}/ward`, { id: wd.id, token_id: wId, spell: wd.spell, by: wd.by, types: wTypes, conc: wd.conc, mark: !!ward.mark, rounds: ward.rounds || null }).catch(() => toast.error(L("Could not apply the resistance", "Resistenza non applicata")));
     const text = (spell.monster ? `${who} ${L("uses", "usa")} ${N(spell.n)}` : castMessage(who, spell, slot === "free" ? "" : slot, law, L, N) + (slot === "free" ? ` (${L("free use", "uso gratuito")})` : "")) + wNote + (master && broke ? ` · ${L("previous concentration ends", "la concentrazione precedente termina")}` : "");
     const fx = effectOf([].concat(spell.desc).join(" "));
-    const area = geo.area ? { id: uid(), ...geo.area, color: opts.color, label: N(spell.n), ...(fx.dice && dmgKey(fx.type) ? { dmg: dmgKey(fx.type) } : {}) } : null;
+    const area = geo.area ? { id: uid(), ...geo.area, color: opts.color, label: N(spell.n), ...(fx.dice && FX[dmgKey(fx.type)] ? { dmg: dmgKey(fx.type) } : {}) } : null;
     update((p) => ({ chat: [...p.chat, makeMsg(master ? "DM" : me?.name || "", text)].slice(-200), ...(area ? { areas: [...p.areas, area] } : {}), ...(master && (wd || conc) ? { tokens: wd ? addWard(conc ? dropConc(p.tokens, cast.tokenId) : p.tokens, wId, wd) : dropConc(p.tokens, cast.tokenId) } : {}) }));
     setCast(null);
     if (isAtk) {
@@ -414,7 +415,7 @@ export default function TabletopSession() {
       return { ...t, hp };
     });
     tokens = broken.reduce(dropConc, tokens);
-    return { tokens, fx: [...(p.fx || []), ...fxs].slice(-12), chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) };
+    return { tokens, fx: [...(p.fx || []).slice(-12), ...fxs].slice(-60), chat: [...p.chat, ...lines.map((x) => makeMsg("DM", x))].slice(-200) };
   });
   onHitRef.current = onHit;
   const selCh = selTok?.kind === "character" ? characters.find((c) => c.id === selTok.ref) : null;

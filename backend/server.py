@@ -161,7 +161,7 @@ class Session(Scoped):
     walls: list[dict] = []
     pins: list[dict] = []
     pin_rolls: dict[str, Any] = {}
-    fx: list[dict[str, Any]] = Field(default=[], max_length=20)
+    fx: list[dict[str, Any]] = Field(default=[], max_length=60)
     fog_enabled: bool = False
     weather: Literal["none", "rain", "storm", "snow", "fog", "embers", "sand"] = "none"
     weather_level: int = Field(default=2, ge=1, le=3)
@@ -564,7 +564,7 @@ async def put_board(cid: str, body: BoardIn, user: User):
     old_cards = {c["id"]: c for c in old.get("cards", [])}
     keep = lambda c: {k: (c if master else old_cards.get(str(c.get("id")), {})).get(k) for k in ("hidden", "secret") if (c if master else old_cards.get(str(c.get("id")), {})).get(k)}  # noqa: E731
     cards = [{"id": str(c.get("id", ""))[:24], "kind": c.get("kind") if c.get("kind") in ("clue", "suspect", "place", "image", "face", "entity", "note") else "clue", "text": str(c.get("text", ""))[:80],
-              **({"note": str(c["note"])[:700]} if c.get("note") else {}), **keep(c), **({"at": old_cards[str(c.get("id"))]["at"]} if old_cards.get(str(c.get("id")), {}).get("at") else {}),
+              **({"note": str(c["note"])[:1000]} if c.get("note") else {}), **keep(c), **({"at": old_cards[str(c.get("id"))]["at"]} if old_cards.get(str(c.get("id")), {}).get("at") else {}),
               **({"img": c["img"][:200]} if isinstance(c.get("img"), str) and c["img"].startswith("/api/files/") else {}),
               **({"ref": c["ref"][:40]} if isinstance(c.get("ref"), str) else {}),
               **({"dead": True} if c.get("dead") is True else {}),
@@ -1166,7 +1166,7 @@ async def pin_to_board(sid: str, pid: str, user: User):
     rolls = (doc.get("pin_rolls") or {}).get(pid) or {}
     if pin.get("crit") and any(v.get("ok") and v.get("d20") == 20 for k, v in rolls.items() if ctx["role"] == "master" or k in mine):
         note = f"{note}\n\u2605 Successo critico: {str(pin['crit']).strip()}".strip()
-    card = {"id": card_id, "kind": "clue", "text": (str(pin.get("title", "")).strip() or "Indizio")[:80], **({"note": note[:700]} if note else {}), "at": now_iso()}
+    card = {"id": card_id, "kind": "clue", "text": (str(pin.get("title", "")).strip() or "Indizio")[:80], **({"note": note[:1000]} if note else {}), "at": now_iso()}
     camp = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]}, {"board": 1})
     board = camp.get("board") or {"cards": [], "pos": {}, "links": []}
     if any(c.get("id") == card_id for c in board.get("cards", [])):
