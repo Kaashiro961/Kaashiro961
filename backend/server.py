@@ -98,6 +98,27 @@ SECTION_OF = {"entities": "world", "maps": "maps", "events": "timeline", "sessio
 
 Theme = Literal["", "classic", "noir", "epic", "horror"]  # visual atmosphere a manual gives its campaigns
 Accent = Annotated[str, Field(pattern=r"^(#[0-9a-fA-F]{6})?$")]
+Font = Literal["", "serif", "typewriter", "gothic", "fell", "clean"]
+
+
+class Palette(BaseModel):
+    bg: Accent = ""
+    panel: Accent = ""
+    text: Accent = ""
+    font: Font = ""
+
+
+class AtmoCustom(BaseModel):
+    theme: Theme = ""
+    accent: Accent = ""
+    palette: Palette = Palette()
+
+
+def camp_atmo(camp: dict) -> dict | None:
+    """The manual's atmosphere, with the master's in-campaign retouch on top."""
+    base = camp.get("atmo") or ({"theme": "noir", "accent": "", "name": ""} if camp.get("ruleset") == "investigator" else None)
+    cu = camp.get("atmo_custom")
+    return {**(base or {"name": ""}), **cu, "custom": True} if cu else base
 
 
 class CampaignIn(BaseModel):
@@ -324,7 +345,7 @@ def campaign_out(camp: dict, ctx: dict) -> dict:
            "created_at": camp.get("created_at", ""), "role": ctx["role"], "player_sections": ctx["sections"] if not gm else camp.get("player_sections", ["characters", "tabletop"]),
            "owner_id": camp.get("owner_id", ""), "owner_name": camp.get("owner_name", ""), "members": members, "ruleset": camp.get("ruleset", "dnd2024"),
            "books_off": camp.get("books_off", []), "books": (["investigator"] if camp.get("ruleset") == "investigator" else ["srd"]) + (["pdf"] if camp.get("has_pdf") else []),
-           "atmo": camp.get("atmo") or ({"theme": "noir", "accent": "", "name": ""} if camp.get("ruleset") == "investigator" else None), "atmo_off": bool(camp.get("atmo_off")), "base_manual": camp.get("base_manual", "")}
+           "atmo": camp_atmo(camp), "atmo_off": bool(camp.get("atmo_off")), "base_manual": camp.get("base_manual", "")}
     if gm:
         out["invite_code"] = camp.get("invite_code", "")
     return out
@@ -1643,7 +1664,7 @@ async def refresh_atmo(cid: str) -> None:
     off = set((camp or {}).get("books_off") or [])
     mans = [d async for d in db.homebrew.find({"campaign_id": cid, "kind": "manual", "data.theme": {"$nin": ["", None]}, **LIVE}).sort("_id", 1) if str(d["_id"]) not in off]
     pick = next((d for d in mans if (d.get("data") or {}).get("mode") == "replace"), mans[0] if mans else None)
-    atmo = {"theme": pick["data"]["theme"], "accent": pick["data"].get("accent", ""), "name": pick["name"]} if pick else None
+    atmo = {"theme": pick["data"]["theme"], "accent": pick["data"].get("accent", ""), "palette": pick["data"].get("palette") or {}, "name": pick["name"]} if pick else None
     await db.campaigns.update_one({"_id": oid(cid)}, {"$set": {"atmo": atmo}})
 
 
@@ -1708,15 +1729,27 @@ async def set_base_ruleset(cid: str, body: BaseIn, user: User):
 
 
 class AtmoIn(BaseModel):
-    off: bool
+    off: bool | None = None
+    custom: AtmoCustom | None = None
+    reset: bool = False
 
 
 @api.put("/campaigns/{cid}/atmosphere")
 async def set_atmosphere(cid: str, body: AtmoIn, user: User):
+    """Master only: switch the atmosphere, retouch it for this campaign, or go back to the manual's own."""
     ctx = await access(cid, user, master=True)
-    await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"atmo_off": body.off}})
-    await bump(ctx["cid"], "campaigns")
-    return {"atmo_off": body.off}
+    patch: dict = {} if body.off is None else {"atmo_off": body.off}
+    if body.reset:
+        patch["atmo_custom"] = None
+    elif body.custom:
+        if not body.custom.theme:
+            raise HTTPException(422, "theme")
+        patch["atmo_custom"] = body.custom.model_dump()
+    if patch:
+        await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": patch})
+        await bump(ctx["cid"], "campaigns")
+    camp = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]})
+    return {"atmo_off": bool(camp.get("atmo_off")), "atmo": camp_atmo(camp)}
 
 
 class ModeIn(BaseModel):
@@ -2062,7 +2095,7 @@ async def export_data(cid: str, user: dict) -> dict:
     return {"grimvault_backup": 2, "exported_at": now_iso(),
             "campaign": {"id": cid, "name": camp.get("name"), "description": camp.get("description", ""), "setting": camp.get("setting", ""), "image": camp.get("image", ""), "ruleset": camp.get("ruleset", ""),
                          "player_sections": camp.get("player_sections", ["characters", "tabletop"]), "books_off": camp.get("books_off", []),
-                         "base_manual": camp.get("base_manual", ""), "atmo": camp.get("atmo"), "atmo_off": bool(camp.get("atmo_off"))},
+                         "base_manual": camp.get("base_manual", ""), "atmo": camp.get("atmo"), "atmo_custom": camp.get("atmo_custom"), "atmo_off": bool(camp.get("atmo_off"))},
             **data, "identikits": faces, "board": camp.get("board") or {"cards": [], "pos": {}, "links": []}, "cases": camp.get("cases") or []}
 
 
@@ -2113,11 +2146,15 @@ async def import_campaign(body: BackupIn, user: User):
     at = src.get("atmo") if isinstance(src.get("atmo"), dict) else None
     atmo = {"theme": at["theme"], "accent": str(at.get("accent") or "")[:7] if re.fullmatch(r"#[0-9a-fA-F]{6}", str(at.get("accent") or "")) else "", "name": str(at.get("name") or "")[:120]} if at and at.get("theme") in ("classic", "noir", "epic", "horror") else None
     base = str(src.get("base_manual") or "")
+    try:
+        custom = AtmoCustom.model_validate(src["atmo_custom"]).model_dump() if isinstance(src.get("atmo_custom"), dict) else None
+    except ValueError:
+        custom = None
     base = base if re.fullmatch(r"[0-9a-f]{24}", base) and await db.manuals.find_one({"_id": oid(base), "owner_id": user["user_id"]}) else ""
     doc = {"_id": camp_id, "name": f"{str(src.get('name') or 'Campagna')[:180]} (importata)", "description": str(src.get("description") or "")[:5000], "setting": str(src.get("setting") or "")[:200],
            "image": str(src.get("image") or "")[:500] if str(src.get("image") or "").startswith("/api/files/") else "", "created_at": now_iso(), "owner_id": user["user_id"], "owner_email": user["email"], "owner_name": user["name"],
            "members": [], "ruleset": ruleset, "player_sections": [s for s in src.get("player_sections") or ["characters", "tabletop"] if s in SECTIONS], "books_off": [str(x) for x in swap(src.get("books_off") or [])][:60],
-           "invite_code": secrets.token_urlsafe(16), "atmo": atmo, "atmo_off": bool(src.get("atmo_off")), "base_manual": base, **({"board": board} if board else {}), **({"cases": cases} if cases else {})}
+           "invite_code": secrets.token_urlsafe(16), "atmo": atmo, "atmo_custom": custom, "atmo_off": bool(src.get("atmo_off")), "base_manual": base, **({"board": board} if board else {}), **({"cases": cases} if cases else {})}
     await db.campaigns.insert_one(doc)
     return {"id": str(camp_id), "name": doc["name"], "made": made}
 
@@ -2662,7 +2699,7 @@ async def sync_copies(mid) -> None:
         return
     async for copy in db.homebrew.find({"kind": "manual", "data.library": str(d["_id"]), **LIVE}):
         cid, hid = copy["campaign_id"], str(copy["_id"])
-        await db.homebrew.update_one({"_id": copy["_id"]}, {"$set": {"name": d["name"], "data.theme": d.get("theme", ""), "data.accent": d.get("accent", "")}})
+        await db.homebrew.update_one({"_id": copy["_id"]}, {"$set": {"name": d["name"], "data.theme": d.get("theme", ""), "data.accent": d.get("accent", ""), "data.palette": d.get("palette") or {}}})
         # same kind + name keeps its id (characters built on it keep their class/species); new entries are added, removed ones retired
         have = {(x["kind"], x["name"].lower()): x async for x in db.homebrew.find({"campaign_id": cid, "data.manual": hid, **LIVE})}
         keep, docs = set(), []
@@ -2689,7 +2726,7 @@ def manual_out(d: dict, full: bool = False) -> dict:
     counts: dict = {}
     for it in items:
         counts[it["kind"]] = counts.get(it["kind"], 0) + 1
-    return {"id": str(d["_id"]), **{k: d.get(k) for k in ("name", "status", "done", "total", "pages", "cut", "error", "file", "size", "category", "description")}, "fmt": d.get("fmt", "pdf"), "mode": d.get("mode", "add"), "theme": d.get("theme", ""), "accent": d.get("accent", ""), "bookmarks": d.get("bookmarks") or [], "shared": d.get("shared") or [], "counts": counts, **({"items": items} if full else {})}
+    return {"id": str(d["_id"]), **{k: d.get(k) for k in ("name", "status", "done", "total", "pages", "cut", "error", "file", "size", "category", "description")}, "fmt": d.get("fmt", "pdf"), "mode": d.get("mode", "add"), "theme": d.get("theme", ""), "accent": d.get("accent", ""), "palette": d.get("palette") or {}, "bookmarks": d.get("bookmarks") or [], "shared": d.get("shared") or [], "counts": counts, **({"items": items} if full else {})}
 
 
 async def my_manual(mid: str, user: dict) -> dict:
@@ -2697,6 +2734,47 @@ async def my_manual(mid: str, user: dict) -> dict:
     if not d:
         raise HTTPException(404, "Manual not found")
     return d
+
+
+STYLE_ASK = ("These are pages of a tabletop RPG manual. Turn its look into a DARK web app theme. Reply ONLY with JSON: "
+             '{"theme": closest mood among "classic","noir","epic","horror", "accent": "#rrggbb" the manual\'s main highlight colour for titles and buttons (bright enough on dark), '
+             '"bg": "#rrggbb" very dark page background tinted like the manual (lightness under 12%), "panel": "#rrggbb" card colour a little lighter than bg, '
+             '"text": "#rrggbb" light readable text colour, "font": the manual\'s title lettering among "serif","typewriter","gothic","fell","clean"}')
+
+
+@api.post("/my/manuals/{mid}/style")
+async def manual_style(mid: str, user: User):
+    """The AI looks at the manual's pages and gives it a matching atmosphere (colours, lettering, closest backdrop)."""
+    d = await my_manual(mid, user)
+    if user["tier"] == "free":
+        raise HTTPException(402, "plan_style")
+    raw = await stored_bytes(d["file"], user["user_id"]) if d.get("fmt", "pdf") == "pdf" else None
+    if not raw or raw[:5] != b"%PDF-":
+        raise HTTPException(415, "pdf_only")
+    import base64
+    import fitz
+    from emergentintegrations.llm.chat import ImageContent, UserMessage
+
+    def shots() -> list[str]:
+        with fitz.open(stream=raw, filetype="pdf") as doc:
+            n = doc.page_count
+            return [base64.b64encode(doc[i].get_pixmap(dpi=45).tobytes("png")).decode() for i in sorted({0, min(1, n - 1), n // 3, n // 2})]
+    imgs = await asyncio.to_thread(shots)
+    account = await ai_account(user, "")
+    await ai_spend(account)
+    try:
+        reply = await solo_chat(f"style-{mid}-{int(time.time())}", "You are a graphic designer.").send_message(UserMessage(text=STYLE_ASK, file_contents=[ImageContent(i) for i in imgs]))
+        js = json.loads(re.search(r"\{.*\}", reply, re.S).group(0))
+        st = AtmoCustom.model_validate({"theme": js.get("theme") if js.get("theme") in ("classic", "noir", "epic", "horror") else "classic", "accent": js.get("accent", ""),
+                                        "palette": {k: js.get(k, "") for k in ("bg", "panel", "text", "font")}})
+    except Exception as e:  # unreadable answer: the manual keeps its current look
+        logger.warning("manual style failed: %s", e)
+        raise HTTPException(502, "style_failed") from e
+    patch = {"theme": st.theme, "accent": st.accent, "palette": st.palette.model_dump()}
+    await db.manuals.update_one({"_id": d["_id"]}, {"$set": patch})
+    await sync_meta(d["_id"])
+    return manual_out({**d, **patch})
+
 
 
 @api.post("/my/manuals")
@@ -2769,6 +2847,7 @@ class ManualEdit(BaseModel):
     mode: Literal["add", "replace"] | None = None
     theme: Theme | None = None
     accent: Accent | None = None
+    palette: Palette | None = None
     bookmarks: list[Bookmark] | None = Field(default=None, max_length=100)
     shared: list[str] | None = Field(default=None, max_length=30)
 
@@ -2783,7 +2862,7 @@ async def edit_manual(mid: str, body: ManualEdit, user: User):
         for cid in patch["shared"]:
             await access(cid, user, master=True)
     await db.manuals.update_one({"_id": d["_id"]}, {"$set": patch})
-    if {"name", "theme", "accent"} & set(patch):
+    if {"name", "theme", "accent", "palette"} & set(patch):
         await sync_meta(d["_id"])
     return manual_out({**d, **patch})
 
@@ -2792,7 +2871,7 @@ async def sync_meta(mid) -> None:
     """Name and atmosphere edits of a library manual reach the campaigns using it (their rules stay untouched)."""
     d = await db.manuals.find_one({"_id": mid})
     async for copy in db.homebrew.find({"kind": "manual", "data.library": str(mid), **LIVE}):
-        await db.homebrew.update_one({"_id": copy["_id"]}, {"$set": {"name": d["name"], "data.theme": d.get("theme", ""), "data.accent": d.get("accent", "")}})
+        await db.homebrew.update_one({"_id": copy["_id"]}, {"$set": {"name": d["name"], "data.theme": d.get("theme", ""), "data.accent": d.get("accent", ""), "data.palette": d.get("palette") or {}}})
         await refresh_atmo(copy["campaign_id"])
         await bump(copy["campaign_id"], "campaigns")
         await bump(copy["campaign_id"], "homebrew")
@@ -2884,7 +2963,7 @@ async def use_manual(mid: str, body: UseIn, user: User):
 
 async def apply_manual(d: dict, cid: str, uid: str) -> int:
     mid = str(d["_id"])
-    man = await db.homebrew.insert_one(Homebrew(kind="manual", name=d["name"], data={"file": d.get("file", ""), "file_name": d["name"], "pages": d.get("pages"), "library": mid, "mode": d.get("mode", "add"), "theme": d.get("theme", ""), "accent": d.get("accent", "")}, campaign_id=cid, owner_id=uid).to_mongo())
+    man = await db.homebrew.insert_one(Homebrew(kind="manual", name=d["name"], data={"file": d.get("file", ""), "file_name": d["name"], "pages": d.get("pages"), "library": mid, "mode": d.get("mode", "add"), "theme": d.get("theme", ""), "accent": d.get("accent", ""), "palette": d.get("palette") or {}}, campaign_id=cid, owner_id=uid).to_mongo())
     docs = [Homebrew(kind=it["kind"], name=it["name"], data={**it["data"], "source": "pdf", "manual": str(man.inserted_id)}, campaign_id=cid, owner_id=uid).to_mongo() for it in d.get("items") or []]
     if docs:
         await db.homebrew.insert_many(docs)

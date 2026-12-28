@@ -22,7 +22,8 @@ export function ManualUpload({ open, onClose, onDone, maxFile, tier }) {
     setPct(0);
     try {
       const up = file.size > 20 * 1048576 ? await api.uploadBig(file, setPct) : await api.upload(file);
-      await api.post("/my/manuals", { file: up.url, ...f, name: f.name.trim() || file.name.replace(/\.(pdf|md|markdown|txt|json)$/i, "").slice(0, 120) });
+      const r = await api.post("/my/manuals", { file: up.url, ...f, theme: f.theme === "auto" ? "" : f.theme, name: f.name.trim() || file.name.replace(/\.(pdf|md|markdown|txt|json)$/i, "").slice(0, 120) });
+      if (f.theme === "auto") api.post(`/my/manuals/${r.id}/style`).then(() => { toast.success(L("Style taken from the manual", "Stile preso dal manuale")); onDone(); }, () => toast.error(L("Could not read the manual's style", "Non sono riuscito a leggere lo stile del manuale")));
       toast.success(/\.json$/i.test(file.name) ? L("Manual saved and ready", "Manuale salvato e pronto") : tier === "free" ? L("Manual saved (AI reading needs Adventurer or Master)", "Manuale salvato (la lettura IA richiede Adventurer o Master)") : L("Manual saved: the AI is reading it in the background", "Manuale salvato: l'IA lo sta leggendo in background"));
       setF({ name: "", theme: "", accent: "", mode: "", category: CATS[0], description: "" }); setFile(null); onDone(); onClose();
     } catch (e) {
@@ -40,9 +41,10 @@ export function ManualUpload({ open, onClose, onDone, maxFile, tier }) {
         <div className="grid grid-cols-[1fr_auto] gap-2">
           <select className="sel h-9" value={f.theme} onChange={(e) => set("theme")(e.target.value)} data-testid="manual-theme">
             {THEMES.map((t) => <option key={t} value={t}>{t ? L(...ATMOS[t].n) : L("No atmosphere (Grimvault default)", "Nessuna atmosfera (stile Grimvault)")}</option>)}
+            {tier !== "free" && /\.pdf$/i.test(file?.name || "") && <option value="auto">{L("From the manual (AI looks at its pages)", "Dal manuale (l'IA ne guarda le pagine)")}</option>}
           </select>
           <label className="flex items-center gap-1 text-xs text-muted-foreground" title={L("Custom accent colour", "Colore d'accento personalizzato")}>
-            <input type="color" className="h-9 w-10 cursor-pointer rounded border bg-transparent" value={f.accent || "#c9a45a"} disabled={!f.theme} onChange={(e) => set("accent")(e.target.value)} data-testid="manual-accent" />
+            <input type="color" className="h-9 w-10 cursor-pointer rounded border bg-transparent" value={f.accent || "#c9a45a"} disabled={!f.theme || f.theme === "auto"} onChange={(e) => set("accent")(e.target.value)} data-testid="manual-accent" />
             {f.accent && <button type="button" className="underline" onClick={() => set("accent")("")} data-testid="manual-accent-reset">{L("reset", "togli")}</button>}
           </label>
         </div>

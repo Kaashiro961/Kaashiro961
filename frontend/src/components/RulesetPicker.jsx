@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookMarked, Cog, Lock, Moon, Mountain, Swords } from "lucide-react";
+import { BookMarked, Cog, Lock, Moon, Mountain, Palette, Swords } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { AtmoEditor } from "@/components/AtmoEditor";
 import { api, useList } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 import { RULESETS } from "@/data/investigator";
@@ -81,8 +83,11 @@ const ICONS = { Swords, Cog, Mountain, Moon };
 export function AtmoBanner({ camp, gm }) {
   const { L } = useL();
   const qc = useQueryClient();
+  const [edit, setEdit] = useState(false);
   const base = camp.atmo && ATMOS[camp.atmo.theme];
-  if (!base) return null;
+  const editor = gm && <AtmoEditor key={String(edit)} camp={camp} open={edit} onClose={() => setEdit(false)} />;
+  const tweak = gm && <Button size="sm" variant="outline" onClick={() => setEdit(true)} data-testid="atmo-customize"><Palette className="mr-1.5 h-4 w-4" />{L("Customise", "Personalizza")}</Button>;
+  if (!base) return gm ? <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed p-4 text-sm text-muted-foreground" data-testid="atmo-banner">{L("No atmosphere: Grimvault's default look.", "Nessuna atmosfera: aspetto standard di Grimvault.")}{tweak}{editor}</div> : null;
   const on = !!atmoOf(camp), Icon = ICONS[base.icon], tint = camp.atmo.accent || base.tint;
   const flip = (v) => api.put(`/campaigns/${camp.id}/atmosphere`, { off: !v }).then(() => qc.invalidateQueries({ queryKey: ["campaigns"] }), () => toast.error(L("Could not save", "Salvataggio non riuscito")));
   return (
@@ -91,8 +96,11 @@ export function AtmoBanner({ camp, gm }) {
       <div className="min-w-0 flex-1">
         <div className="eyebrow">{L("Atmosphere", "Atmosfera")} · {L(...base.n)}</div>
         {camp.atmo.name && <span className="chip chip-on mt-1 normal-case" data-testid="atmo-manual">{camp.atmo.name}</span>}
+        {camp.atmo.custom && <span className="chip mt-1 ml-1 normal-case" data-testid="atmo-custom-badge">{L("Retouched by the Master", "Ritoccato dal Master")}</span>}
       </div>
+      {tweak}
       {gm && <label className="flex items-center gap-2 text-sm">{on ? L("On", "Attiva") : L("Off", "Spenta")}<Switch checked={on} onCheckedChange={flip} data-testid="atmo-switch" /></label>}
+      {editor}
     </div>
   );
 }

@@ -8,6 +8,7 @@ export const ATMOS = {
   horror: { n: ["Eldritch / Gothic Horror", "Orrore gotico e cosmico"], icon: "Moon", tint: "#8b0f1a", board: ["Investigation & Sanity Board", "Bacheca d'Indagine e Sanità"] },
 };
 export const THEMES = ["", "classic", "noir", "epic", "horror"];
+export const FONTS = { "": ["Theme default", "Come lo stile"], serif: ["Engraved serif", "Serif inciso"], typewriter: ["Typewriter", "Macchina da scrivere"], gothic: ["Gothic", "Gotico"], fell: ["Old print", "Stampa antica"], clean: ["Clean", "Moderno"] };
 
 export const atmoOf = (camp) => (camp && !camp.atmo_off && ATMOS[camp.atmo?.theme] ? camp.atmo : null);
 export const hasBoard = (camp) => camp?.ruleset === "investigator" || (camp?.tier !== "free" && ["noir", "epic", "horror"].includes(camp?.atmo?.theme));
@@ -20,13 +21,22 @@ const hsl = (hex) => {
   return `${Math.round(((h * 60) + 360) % 360)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`;
 };
 
+const HEX = /^#[0-9a-f]{6}$/i;
+const VARS = ["--atmo-img", "--primary", "--ring", "--accent-foreground", "--atmo-head", "--background", "--card", "--popover", "--secondary", "--muted", "--foreground"];
+const shade = (hex, dl) => { const [h, s, l] = hsl(hex).split(" "); return `${h} ${s} ${Math.max(0, Math.min(100, parseFloat(l) + dl))}%`; };
+
 // Applies the campaign's atmosphere to the whole page while inside it; leaving the campaign restores Grimvault's default look.
 export function useAtmosphere(camp) {
-  const a = atmoOf(camp), theme = a?.theme || "", accent = a?.accent || "";
+  const a = atmoOf(camp), theme = a?.theme || "", accent = a?.accent || "", p = a?.palette || {}, key = JSON.stringify(p);
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme) root.dataset.atmo = theme; else delete root.dataset.atmo;
-    if (theme && /^#[0-9a-f]{6}$/i.test(accent)) { root.style.setProperty("--primary", hsl(accent)); root.style.setProperty("--ring", hsl(accent)); root.style.setProperty("--accent-foreground", hsl(accent)); root.style.setProperty("--atmo-head", accent); }
-    return () => { delete root.dataset.atmo; ["--primary", "--ring", "--accent-foreground", "--atmo-head"].forEach((k) => root.style.removeProperty(k)); };
-  }, [theme, accent]);
+    const root = document.documentElement, set = (k, v) => root.style.setProperty(k, v);
+    if (theme) { root.dataset.atmo = theme; set("--atmo-img", `url(/atmo/${theme}.webp)`); } else delete root.dataset.atmo;
+    if (theme && p.font) root.dataset.atmoFont = p.font; else delete root.dataset.atmoFont;
+    if (theme && HEX.test(accent)) { set("--primary", hsl(accent)); set("--ring", hsl(accent)); set("--accent-foreground", hsl(accent)); set("--atmo-head", accent); }
+    if (theme && HEX.test(p.bg || "")) { set("--background", hsl(p.bg)); set("--popover", shade(p.bg, 2)); }
+    if (theme && HEX.test(p.panel || "")) { set("--card", hsl(p.panel)); set("--secondary", shade(p.panel, 6)); set("--muted", shade(p.panel, 3)); }
+    if (theme && HEX.test(p.text || "")) set("--foreground", hsl(p.text));
+    return () => { delete root.dataset.atmo; delete root.dataset.atmoFont; VARS.forEach((k) => root.style.removeProperty(k)); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theme, accent, key]);
 }
