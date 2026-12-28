@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookMarked, Cog, Lock, Moon, Mountain, Swords } from "lucide-react";
 import { toast } from "sonner";
@@ -22,7 +23,7 @@ const Opt = ({ on, disabled, onClick, title, sub, testid }) => (
 );
 
 // Section A (one base ruleset) + Section B (supplements). value = { ruleset, base_manual, manuals }.
-export function RulesetPicker({ value, onBase, onSupplement, locked, inCampaign }) {
+export function RulesetPicker({ value, onBase, onSupplement, locked, inCampaign, busy }) {
   const { L } = useL();
   const { bases, supplements } = useLibrary();
   const lockMsg = L("Locked because characters already exist in this campaign", "Bloccato perché in questa campagna esistono già dei personaggi");
@@ -31,15 +32,15 @@ export function RulesetPicker({ value, onBase, onSupplement, locked, inCampaign 
       <div>
         <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-amber-200">{L("A \u00b7 Base ruleset", "A \u00b7 Regolamento base")}{locked && <span title={lockMsg} className="inline-flex items-center gap-1 normal-case text-muted-foreground" data-testid="ruleset-locked"><Lock className="h-3.5 w-3.5" />{lockMsg}</span>}</div>
         <div className="grid gap-2 sm:grid-cols-2" data-testid="campaign-ruleset" title={locked ? lockMsg : undefined}>
-          {RULESETS.map(([k, n, d]) => <Opt key={k} on={!value.base_manual && (value.ruleset || "dnd2024") === k} disabled={locked} onClick={() => onBase({ ruleset: k, manual: "" })} title={L(...n)} sub={L(...d)} testid={`ruleset-${k}`} />)}
-          {bases.map((m) => <Opt key={m.id} on={value.base_manual === m.id} disabled={locked} onClick={() => onBase({ ruleset: "dnd2024", manual: m.id })} title={m.name} sub={`${L("Total Conversion: replaces the base rules", "Conversione totale: sostituisce le regole base")}${ATMOS[m.theme] ? ` \u00b7 ${L(...ATMOS[m.theme].n)}` : ""}`} testid={`ruleset-manual-${m.id}`} />)}
+          {RULESETS.map(([k, n, d]) => <Opt key={k} on={!value.base_manual && (value.ruleset || "dnd2024") === k} disabled={locked || busy} onClick={() => onBase({ ruleset: k, manual: "" })} title={L(...n)} sub={L(...d)} testid={`ruleset-${k}`} />)}
+          {bases.map((m) => <Opt key={m.id} on={value.base_manual === m.id} disabled={locked || busy} onClick={() => onBase({ ruleset: "dnd2024", manual: m.id })} title={m.name} sub={`${L("Total Conversion: replaces the base rules", "Conversione totale: sostituisce le regole base")}${ATMOS[m.theme] ? ` \u00b7 ${L(...ATMOS[m.theme].n)}` : ""}`} testid={`ruleset-manual-${m.id}`} />)}
         </div>
       </div>
       <div>
         <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-200">{L("B \u00b7 Supplements & add-ons", "B \u00b7 Espansioni e supplementi")}</div>
         {supplements.length ? <div className="space-y-1" data-testid="campaign-manuals">{supplements.map((m) => (
           <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-md border p-2 text-sm hover:border-amber-500/40" data-testid={`supplement-${m.id}`}>
-            <input type="checkbox" className="accent-amber-500" checked={(value.manuals || []).includes(m.id)} onChange={(e) => onSupplement(m.id, e.target.checked)} data-testid={`supplement-check-${m.id}`} />
+            <input type="checkbox" className="accent-amber-500" disabled={busy} checked={(value.manuals || []).includes(m.id)} onChange={(e) => onSupplement(m.id, e.target.checked)} data-testid={`supplement-check-${m.id}`} />
             <span className="min-w-0 flex-1 truncate">{m.name}</span><span className="text-xs text-muted-foreground">{m.counts ? Object.values(m.counts).reduce((a, b) => a + b, 0) : 0} {L("entries", "contenuti")}</span>
           </label>))}</div>
           : <p className="text-xs text-muted-foreground" data-testid="supplements-empty">{L("No supplements in My Manuals yet: upload one as \u201cAdd rules\u201d.", "Nessuna espansione nei Miei Manuali: caricane una come \u201cAggiungi regole\u201d.")}</p>}
@@ -59,17 +60,17 @@ export function CampaignRules({ camp, characters }) {
   const manuals = copies.filter((h) => h.data?.library && !off.includes(h.id) && h.data?.mode !== "replace").map((h) => h.data.library);
   const done = () => { qc.invalidateQueries({ queryKey: ["campaigns"] }); qc.invalidateQueries({ queryKey: ["homebrew", "list", camp.id] }); };
   const err = (e) => toast.error(e.response?.data?.detail === "base_locked" ? L("Locked because characters already exist in this campaign", "Bloccato perché in questa campagna esistono già dei personaggi") : e.response?.status === 402 ? L("Your plan does not include it", "Il tuo piano non lo include") : L("Could not save", "Salvataggio non riuscito"));
-  const onBase = (b) => api.put(`/campaigns/${camp.id}/base`, b).then(() => { done(); toast.success(L("Base ruleset updated", "Regolamento base aggiornato")); }, err);
+  const [busy, setBusy] = useState(false);
+  const run = (p) => { setBusy(true); return p.then(done, err).finally(() => setBusy(false)); };
+  const onBase = (b) => run(api.put(`/campaigns/${camp.id}/base`, b).then(() => toast.success(L("Base ruleset updated", "Regolamento base aggiornato"))));
   const onSupplement = (mid, on) => {
     const copy = copies.find((h) => h.data?.library === mid);
-    const req = on && !copy ? api.post(`/my/manuals/${mid}/use`, { campaign_id: camp.id })
-      : api.put(`/campaigns/${camp.id}/books`, { off: on ? off.filter((x) => x !== copy.id) : [...off, copy.id] });
-    req.then(done, err);
+    run(on && !copy ? api.post(`/my/manuals/${mid}/use`, { campaign_id: camp.id }) : api.put(`/campaigns/${camp.id}/books/${copy.id}/on`, { on }));
   };
   return (
     <section className="panel mb-8 p-5" data-testid="campaign-rules">
       <h2 className="mb-3 flex items-center gap-2 text-lg"><BookMarked className="h-5 w-5" />{L("Sourcebooks & manuals", "Manuali e regolamenti")}</h2>
-      <RulesetPicker value={{ ruleset: camp.ruleset, base_manual: camp.base_manual, manuals }} onBase={onBase} onSupplement={onSupplement} locked={characters > 0} inCampaign />
+      <RulesetPicker value={{ ruleset: camp.ruleset, base_manual: camp.base_manual, manuals }} onBase={onBase} onSupplement={onSupplement} locked={characters > 0} busy={busy} inCampaign />
     </section>
   );
 }

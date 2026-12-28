@@ -16,9 +16,10 @@ export function ActiveBooks({ cid }) {
   const rows = [{ id: "core", name: camp.ruleset === "investigator" ? L("Investigator's Handbook", "Manuale dell'Investigatore") : L("5E core rules (SRD 5.2.1)", "Regole base 5E (SRD 5.2.1)"), tag: L("Built-in", "Base") },
     ...manuals.map((m) => ({ id: m.id, name: m.name, tag: L("My manual", "Mio manuale"), mode: m.data?.mode || "add", n: list.filter((h) => h.data?.manual === m.id).length }))];
   const done = () => { qc.invalidateQueries({ queryKey: ["campaigns"] }); qc.invalidateQueries({ queryKey: ["homebrew", "list", cid] }); };
-  const toggle = (id, on) => api.put(`/campaigns/${cid}/books`, { off: on ? off.filter((x) => x !== id) : [...off, id], focus: on ? id : "" })
-    .then(done, (e) => toast.error(e.response?.status === 409 ? L("At least one manual must stay active", "Almeno un manuale deve restare attivo") : L("Could not save", "Salvataggio non riuscito")));
-  const setMode = (id, mode) => api.put(`/campaigns/${cid}/books/${id}/mode`, { mode }).then(() => { done(); toast.success(mode === "replace" ? L("Total Conversion: base rules and other replacing manuals are off", "Conversione totale: regole base e altri manuali sostitutivi spenti") : L("Supplement: its rules join the others", "Espansione: le sue regole si aggiungono alle altre")); }, () => toast.error(L("Could not save", "Salvataggio non riuscito")));
+  const err = (e) => toast.error(e.response?.data?.detail === "base_locked" ? L("Locked because characters already exist in this campaign", "Bloccato perché in questa campagna esistono già dei personaggi") : e.response?.status === 409 ? L("At least one manual must stay active", "Almeno un manuale deve restare attivo") : L("Could not save", "Salvataggio non riuscito"));
+  const toggle = (id, on) => (rows.find((r) => r.id === id)?.mode === "add" ? api.put(`/campaigns/${cid}/books/${id}/on`, { on }) : api.put(`/campaigns/${cid}/books`, { off: on ? off.filter((x) => x !== id) : [...off, id], focus: on ? id : "" }))
+    .then(done, err);
+  const setMode = (id, mode) => api.put(`/campaigns/${cid}/books/${id}/mode`, { mode }).then(() => { done(); toast.success(mode === "replace" ? L("Total Conversion: base rules and other replacing manuals are off", "Conversione totale: regole base e altri manuali sostitutivi spenti") : L("Supplement: its rules join the others", "Espansione: le sue regole si aggiungono alle altre")); }, err);
   const replacing = rows.find((r) => r.mode === "replace" && !off.includes(r.id));
   return (
     <section className="panel mb-8 p-5" data-testid="active-books">

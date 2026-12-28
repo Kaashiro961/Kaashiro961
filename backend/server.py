@@ -107,7 +107,7 @@ class CampaignIn(BaseModel):
     image: str = Field(default="", max_length=500)
     player_sections: list[str] | None = None
     ruleset: Literal["dnd2024", "investigator"] | None = None
-    manuals: list[str] = Field(default=[], max_length=10)
+    manuals: list[str] = Field(default=[], max_length=60)
     base_manual: str = Field(default="", max_length=24)  # a Total Conversion manual of the library as base ruleset
 
 
@@ -403,7 +403,7 @@ async def create_campaign(body: CampaignIn, user: User):
            "invite_code": secrets.token_urlsafe(16), "player_sections": ["characters", "tabletop"], "ruleset": body.ruleset or "dnd2024"}
     res = await db.campaigns.insert_one(doc)
     doc["_id"] = res.inserted_id
-    for mid in [m for m in body.manuals[:10] if m != body.base_manual]:  # supplements of the master's library chosen for the new campaign
+    for mid in [m for m in body.manuals[:60] if m != body.base_manual]:  # supplements of the master's library chosen for the new campaign
         man = await db.manuals.find_one({"_id": oid(mid), "owner_id": user["user_id"], "status": "ready"})
         if man:
             await apply_manual({**man, "mode": "add"}, str(res.inserted_id), user["user_id"])
@@ -1625,14 +1625,25 @@ async def refresh_atmo(cid: str) -> None:
     await db.campaigns.update_one({"_id": oid(cid)}, {"$set": {"atmo": atmo}})
 
 
+CAMP_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def camp_lock(cid: str) -> asyncio.Lock:
+    """Serialises rule changes of one campaign (double clicks, two tabs)."""
+    return CAMP_LOCKS.setdefault(cid, asyncio.Lock())
+
+
+async def has_chars(cid: str) -> bool:
+    return bool(await db.characters.count_documents({"campaign_id": cid, **LIVE}, limit=1))
+
+
 async def set_base(cid: str, mid: str, user: dict) -> None:
-    """Puts a library Total Conversion manual as base ruleset (replacing the previous imported base)."""
+    """Puts a library Total Conversion manual as base ruleset; the previous imported base is only switched off (its edits stay)."""
     camp = await db.campaigns.find_one({"_id": oid(cid)})
     old = camp.get("base_manual") or ""
     if old and old != mid:
         olds = [str(d["_id"]) async for d in db.homebrew.find({"campaign_id": cid, "kind": "manual", "data.library": old, **LIVE}, {"_id": 1})]
-        await db.homebrew.update_many({"campaign_id": cid, "$or": [{"_id": {"$in": [oid(x) for x in olds]}}, {"data.manual": {"$in": olds}}]}, {"$set": {"is_deleted": True, "deleted_at": now_iso()}})
-        await db.campaigns.update_one({"_id": camp["_id"]}, {"$pull": {"books_off": {"$in": olds}}})
+        await db.campaigns.update_one({"_id": camp["_id"]}, {"$addToSet": {"books_off": {"$each": olds}}})
     if mid:
         man = await db.manuals.find_one({"_id": oid(mid), "owner_id": user["user_id"], "status": "ready"})
         if not man:
@@ -1646,7 +1657,9 @@ async def set_base(cid: str, mid: str, user: dict) -> None:
             await apply_manual({**man, "mode": "replace"}, cid, user["user_id"])
         await db.campaigns.update_one({"_id": camp["_id"]}, {"$set": {"base_manual": mid, "ruleset": "dnd2024"}})
     else:
-        await db.campaigns.update_one({"_id": camp["_id"]}, {"$set": {"base_manual": ""}, "$pull": {"books_off": "core"}})
+        repl = [str(d["_id"]) async for d in db.homebrew.find({"campaign_id": cid, "kind": "manual", "data.mode": "replace", **LIVE}, {"_id": 1})]
+        await db.campaigns.update_one({"_id": camp["_id"]}, {"$set": {"base_manual": ""}, "$addToSet": {"books_off": {"$each": repl}}})
+        await db.campaigns.update_one({"_id": camp["_id"]}, {"$pull": {"books_off": "core"}})
     await refresh_atmo(cid)
     await bump(cid, "campaigns")
     await bump(cid, "homebrew")
@@ -1661,13 +1674,14 @@ class BaseIn(BaseModel):
 async def set_base_ruleset(cid: str, body: BaseIn, user: User):
     """Base ruleset (built-in 5E, Investigator, or an imported Total Conversion): free until the first character exists."""
     ctx = await access(cid, user, master=True)
-    if await db.characters.count_documents({"campaign_id": ctx["cid"], **LIVE}):
-        raise HTTPException(409, "base_locked")
-    if not body.manual and body.ruleset == "investigator" and ctx["camp"].get("ruleset") != "investigator" and not user["inv"]:
-        raise HTTPException(402, "plan_investigator")
-    if not body.manual:
-        await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"ruleset": body.ruleset}})
-    await set_base(ctx["cid"], body.manual, user)
+    async with camp_lock(ctx["cid"]):
+        if await has_chars(ctx["cid"]):
+            raise HTTPException(409, "base_locked")
+        if not body.manual and body.ruleset == "investigator" and ctx["camp"].get("ruleset") != "investigator" and not user["inv"]:
+            raise HTTPException(402, "plan_investigator")
+        if not body.manual:
+            await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"ruleset": body.ruleset}})
+        await set_base(ctx["cid"], body.manual, user)
     return campaign_out(await db.campaigns.find_one({"_id": ctx["camp"]["_id"]}), ctx)
 
 
@@ -1689,42 +1703,79 @@ class ModeIn(BaseModel):
 
 @api.put("/campaigns/{cid}/books/{mid}/mode")
 async def set_book_mode(cid: str, mid: str, body: ModeIn, user: User):
-    """Supplement (adds to the rules) or Total Conversion (replaces base rules) for a manual of the campaign."""
+    """Supplement (adds to the rules) or Total Conversion (replaces base rules): a base change, locked once characters exist."""
     ctx = await access(cid, user, master=True)
-    res = await db.homebrew.update_one({"_id": oid(mid), "campaign_id": ctx["cid"], "kind": "manual", **LIVE}, {"$set": {"data.mode": body.mode}})
-    if not res.matched_count:
-        raise HTTPException(404, "Manual not found")
-    off = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]}, {"books_off": 1})
-    off = list((off or {}).get("books_off") or [])
-    if body.mode == "replace":
-        off = await set_replace(ctx["cid"], mid)
-    elif "core" in off and not await db.homebrew.find_one({"campaign_id": ctx["cid"], "kind": "manual", "data.mode": "replace", "_id": {"$nin": [oid(x) for x in off if x != "core"]}, **LIVE}):
-        off = [x for x in off if x != "core"]  # no Total Conversion left on: base rules come back
-        await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"books_off": off}})
+    async with camp_lock(ctx["cid"]):
+        if await has_chars(ctx["cid"]):
+            raise HTTPException(409, "base_locked")
+        res = await db.homebrew.update_one({"_id": oid(mid), "campaign_id": ctx["cid"], "kind": "manual", **LIVE}, {"$set": {"data.mode": body.mode}})
+        if not res.matched_count:
+            raise HTTPException(404, "Manual not found")
+        camp = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]})
+        off = await normalize_books(ctx["cid"], list(camp.get("books_off") or []), set(camp.get("books_off") or []), mid if body.mode == "replace" else "")
     await bump(ctx["cid"], "campaigns")
     await bump(ctx["cid"], "homebrew")
-    await refresh_atmo(ctx["cid"])
     return {"books_off": off}
+
+
+async def normalize_books(cid: str, off: list, was: set, focus: str = "") -> list:
+    """One Total Conversion at a time; while one is on the base rules stay off; base_manual and atmosphere follow."""
+    docs = [d async for d in db.homebrew.find({"campaign_id": cid, "kind": "manual", **LIVE}, {"_id": 1, "data": 1})]
+    ids = {str(d["_id"]) for d in docs}
+    repl = {str(d["_id"]) for d in docs if (d.get("data") or {}).get("mode") == "replace"}
+    off = [x for x in dict.fromkeys(off) if x == "core" or x in ids]
+    if "core" in off and repl - was and not repl - set(off):  # the Total Conversion was switched off: base rules come back
+        off = [x for x in off if x != "core"]
+    active = repl - set(off)
+    if len(active) > 1:
+        keep = focus if focus in active else sorted((repl - was) & active or active)[0]
+        off += [r for r in active if r != keep]
+        active = {keep}
+    if active and "core" not in off:
+        off.append("core")
+    if "core" in off and not ids - set(off):
+        raise HTTPException(409, "Serve almeno un manuale attivo")
+    lib = next(((d.get("data") or {}).get("library", "") for d in docs if str(d["_id"]) in active), "")
+    await db.campaigns.update_one({"_id": oid(cid)}, {"$set": {"books_off": off, "base_manual": lib}})
+    await refresh_atmo(cid)
+    return off
 
 
 @api.put("/campaigns/{cid}/books")
 async def set_books(cid: str, body: BooksIn, user: User):
     """Which manuals are active in the campaign: "core" (built-in rules) and the ids of its manuals."""
     ctx = await access(cid, user, master=True)
-    ids = {str(d["_id"]) async for d in db.homebrew.find({"campaign_id": ctx["cid"], "kind": "manual", **LIVE}, {"_id": 1})}
-    off = [x for x in dict.fromkeys(body.off) if x == "core" or x in ids]
-    repl = {str(d["_id"]) async for d in db.homebrew.find({"campaign_id": ctx["cid"], "kind": "manual", "data.mode": "replace", **LIVE}, {"_id": 1})}
-    was = set(ctx["camp"].get("books_off") or [])
-    if "core" in off and repl - was and not repl - set(off):  # the Total Conversion was switched off: base rules come back
-        off = [x for x in off if x != "core"]
-    if "core" in off and not ids - set(off):
-        raise HTTPException(409, "Serve almeno un manuale attivo")
-    await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"books_off": off}})
-    if body.focus in ids and body.focus not in off:
-        off = await set_replace(ctx["cid"], body.focus)
-    await refresh_atmo(ctx["cid"])
+    async with camp_lock(ctx["cid"]):
+        camp = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]})
+        was = set(camp.get("books_off") or [])
+        repl = {str(d["_id"]) async for d in db.homebrew.find({"campaign_id": ctx["cid"], "kind": "manual", "data.mode": "replace", **LIVE}, {"_id": 1})}
+        changed = set(body.off) ^ was
+        if ("core" in changed or changed & repl) and await has_chars(ctx["cid"]):
+            raise HTTPException(409, "base_locked")
+        off = await normalize_books(ctx["cid"], list(body.off), was, body.focus)
     await bump(ctx["cid"], "campaigns")
     return {"books_off": off}
+
+
+class OnIn(BaseModel):
+    on: bool
+
+
+@api.put("/campaigns/{cid}/books/{mid}/on")
+async def set_book_on(cid: str, mid: str, body: OnIn, user: User):
+    """Switches one supplement on or off without touching the others (safe with quick clicks)."""
+    ctx = await access(cid, user, master=True)
+    async with camp_lock(ctx["cid"]):
+        man = await db.homebrew.find_one({"_id": oid(mid), "campaign_id": ctx["cid"], "kind": "manual", **LIVE})
+        if not man:
+            raise HTTPException(404, "Manual not found")
+        if (man.get("data") or {}).get("mode") == "replace":
+            raise HTTPException(409, "use_base")
+        await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$pull": {"books_off": mid}} if body.on else {"$addToSet": {"books_off": mid}})
+        await refresh_atmo(ctx["cid"])
+        camp = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]}, {"books_off": 1})
+    await bump(ctx["cid"], "campaigns")
+    return {"books_off": camp.get("books_off") or []}
 
 
 # ---- Solo Play: the AI is the game master of the master's own campaign ----
@@ -1985,7 +2036,8 @@ async def export_data(cid: str, user: dict) -> dict:
     faces = [{**f, "character": c["name"]} for c in chars for f in ((c.get("extra") or {}).get("notebook") or {}).get("faces", [])]
     return {"grimvault_backup": 2, "exported_at": now_iso(),
             "campaign": {"id": cid, "name": camp.get("name"), "description": camp.get("description", ""), "setting": camp.get("setting", ""), "image": camp.get("image", ""), "ruleset": camp.get("ruleset", ""),
-                         "player_sections": camp.get("player_sections", ["characters", "tabletop"]), "books_off": camp.get("books_off", [])},
+                         "player_sections": camp.get("player_sections", ["characters", "tabletop"]), "books_off": camp.get("books_off", []),
+                         "base_manual": camp.get("base_manual", ""), "atmo": camp.get("atmo"), "atmo_off": bool(camp.get("atmo_off"))},
             **data, "identikits": faces, "board": camp.get("board") or {"cards": [], "pos": {}, "links": []}, "cases": camp.get("cases") or []}
 
 
@@ -2033,10 +2085,14 @@ async def import_campaign(body: BackupIn, user: User):
         made[name] = len(out)
     board = swap(b.get("board")) if isinstance(b.get("board"), dict) else None
     cases = [x for x in swap(b.get("cases")) if isinstance(x, dict)][:60] if isinstance(b.get("cases"), list) else []
+    at = src.get("atmo") if isinstance(src.get("atmo"), dict) else None
+    atmo = {"theme": at["theme"], "accent": str(at.get("accent") or "")[:7] if re.fullmatch(r"#[0-9a-fA-F]{6}", str(at.get("accent") or "")) else "", "name": str(at.get("name") or "")[:120]} if at and at.get("theme") in ("classic", "noir", "epic", "horror") else None
+    base = str(src.get("base_manual") or "")
+    base = base if re.fullmatch(r"[0-9a-f]{24}", base) and await db.manuals.find_one({"_id": oid(base), "owner_id": user["user_id"]}) else ""
     doc = {"_id": camp_id, "name": f"{str(src.get('name') or 'Campagna')[:180]} (importata)", "description": str(src.get("description") or "")[:5000], "setting": str(src.get("setting") or "")[:200],
            "image": str(src.get("image") or "")[:500] if str(src.get("image") or "").startswith("/api/files/") else "", "created_at": now_iso(), "owner_id": user["user_id"], "owner_email": user["email"], "owner_name": user["name"],
            "members": [], "ruleset": ruleset, "player_sections": [s for s in src.get("player_sections") or ["characters", "tabletop"] if s in SECTIONS], "books_off": [str(x) for x in swap(src.get("books_off") or [])][:60],
-           "invite_code": secrets.token_urlsafe(16), **({"board": board} if board else {}), **({"cases": cases} if cases else {})}
+           "invite_code": secrets.token_urlsafe(16), "atmo": atmo, "atmo_off": bool(src.get("atmo_off")), "base_manual": base, **({"board": board} if board else {}), **({"cases": cases} if cases else {})}
     await db.campaigns.insert_one(doc)
     return {"id": str(camp_id), "name": doc["name"], "made": made}
 
@@ -2541,30 +2597,54 @@ async def run_import(mid, uid: str, account: str, file: str, fmt: str = "pdf"):
                     return "\n".join(page.get_text() for page in doc), doc.page_count
             text, pages = await asyncio.to_thread(read)
         text = re.sub(r"[ \t]+", " ", text).strip()
-        if len(text) < 200:
+        if len(text) < (20 if fmt == "text" else 200):
             raise ValueError("notext")
         chunks = [text[i:i + IMPORT_CHUNK] for i in range(0, len(text), IMPORT_CHUNK)]
         cut = len(chunks) > IMPORT_MAX_CHUNKS
         chunks = chunks[:IMPORT_MAX_CHUNKS]
         await db.manuals.update_one({"_id": mid}, {"$set": {"total": len(chunks), "pages": pages, "cut": cut}})
-        seen, found = set(), []
+        seen, found, failed = set(), [], 0
         for n, chunk in enumerate(chunks):
-            try:
-                out = await asyncio.to_thread(fal_text, IMPORT_PROMPT + chunk)
-                items = json.loads(out[out.index("["):out.rindex("]") + 1])
-            except FalCredits:
-                raise
-            except Exception:
+            items = None
+            for _ in range(2):  # one retry per chunk: a failed chunk must never pass silently
+                try:
+                    out = await asyncio.to_thread(fal_text, IMPORT_PROMPT + chunk)
+                    items = json.loads(out[out.index("["):out.rindex("]") + 1])
+                    break
+                except FalCredits:
+                    raise
+                except Exception as exc:
+                    logger.warning("manual chunk %s failed: %s", n, exc)
+            if not isinstance(items, list):
+                failed += 1
                 items = []
-            collect(items if isinstance(items, list) else [], seen, found)
+            collect(items, seen, found)
             await db.manuals.update_one({"_id": mid}, {"$set": {"done": n + 1, "items": found}})
-        await db.manuals.update_one({"_id": mid}, {"$set": {"status": "ready"}})
+        if failed:
+            raise ValueError("partial")
+        await db.manuals.update_one({"_id": mid}, {"$set": {"status": "ready", "error": None}})
+        await sync_copies(mid)
     except Exception as exc:
         logger.error("manual import failed: %s", exc)
-        got = (await db.manuals.find_one({"_id": mid}) or {}).get("items")
-        if not got:
-            await ai_spend(account, -1)
-        await db.manuals.update_one({"_id": mid}, {"$set": {"status": "ready" if got else "stored", "error": "credits" if isinstance(exc, FalCredits) else str(exc) if str(exc) in ("pdf", "notext") else "failed"}})
+        await ai_spend(account, -1)  # incomplete reading: the credit comes back, the manual waits for a retry
+        await db.manuals.update_one({"_id": mid}, {"$set": {"status": "stored", "error": "credits" if isinstance(exc, FalCredits) else str(exc) if str(exc) in ("pdf", "notext", "partial") else "failed"}})
+
+
+async def sync_copies(mid) -> None:
+    """The library manual is the source: its rules, type and atmosphere reach every campaign that already uses it."""
+    d = await db.manuals.find_one({"_id": oid(str(mid))})
+    if not d:
+        return
+    async for copy in db.homebrew.find({"kind": "manual", "data.library": str(d["_id"]), **LIVE}):
+        cid, hid = copy["campaign_id"], str(copy["_id"])
+        await db.homebrew.update_one({"_id": copy["_id"]}, {"$set": {"name": d["name"], "data.theme": d.get("theme", ""), "data.accent": d.get("accent", "")}})
+        await db.homebrew.update_many({"campaign_id": cid, "data.manual": hid, **LIVE}, {"$set": {"is_deleted": True, "deleted_at": now_iso()}})
+        docs = [Homebrew(kind=it["kind"], name=it["name"], data={**it["data"], "source": "pdf", "manual": hid}, campaign_id=cid, owner_id=copy["owner_id"]).to_mongo() for it in d.get("items") or []]
+        if docs:
+            await db.homebrew.insert_many(docs)
+        await refresh_atmo(cid)
+        await bump(cid, "homebrew")
+        await bump(cid, "campaigns")
 
 
 def manual_out(d: dict, full: bool = False) -> dict:
@@ -2603,18 +2683,23 @@ async def import_manual(body: ImportIn, user: User):
     items = json_items(await stored_bytes(body.file, uid) or b"") if fmt == "json" else []
     if fmt == "json" and not items:
         raise HTTPException(422, "Il JSON non contiene contenuti riconosciuti")
+    ai = fmt != "json" and user["tier"] != "free"
+    account = await ai_account(user, "") if ai else ""
+    if ai:
+        await ai_spend(account)  # charged before saving: with no credits left nothing is stored
     res = await db.manuals.insert_one({"owner_id": uid, "size": rec["size"], "name": body.name.strip()[:120], "category": body.category, "description": body.description.strip(), "file": body.file, "fmt": fmt, "mode": body.mode,
-                                       "theme": body.theme, "accent": body.accent, "status": "ready" if items or user["tier"] == "free" else "stored", "done": 0, "total": 0, "items": items, "bookmarks": [], "shared": [], "ts": time.time()})
-    if fmt != "json" and user["tier"] != "free":  # one step: the AI reads it straight into the library
-        await start_read(await db.manuals.find_one({"_id": res.inserted_id}), user)
+                                       "theme": body.theme, "accent": body.accent, "status": "running" if ai else "ready", "done": 0, "total": 0, "items": items, "bookmarks": [], "shared": [], "ts": time.time()})
+    if ai:  # one step: the AI reads it straight into the library
+        await start_read(await db.manuals.find_one({"_id": res.inserted_id}), user, account)
     return {"id": str(res.inserted_id)}
 
 
-async def start_read(d: dict, user: dict) -> None:
+async def start_read(d: dict, user: dict, account: str = "") -> None:
     uid = user["user_id"]
-    account = await ai_account(user, "")
-    await ai_spend(account)
-    await db.manuals.update_one({"_id": d["_id"]}, {"$set": {"status": "running", "done": 0, "total": 0, "error": None, "ts": time.time()}})
+    if not account:
+        account = await ai_account(user, "")
+        await ai_spend(account)
+    await db.manuals.update_one({"_id": d["_id"]}, {"$set": {"status": "running", "done": 0, "total": 0, "items": [], "error": None, "ts": time.time()}})
     task = asyncio.create_task(run_import(d["_id"], uid, account, d["file"], d.get("fmt", "pdf")))
     import_tasks.add(task)
     task.add_done_callback(import_tasks.discard)
@@ -2627,7 +2712,7 @@ async def read_manual(mid: str, user: User):
     uid = user["user_id"]
     if user["tier"] == "free":
         raise HTTPException(402, "plan_manual_ai")
-    if (d["status"] == "running" and d.get("ts", 0) > time.time() - 1800) or d.get("items") or d.get("fmt") == "json":
+    if (d["status"] == "running" and d.get("ts", 0) > time.time() - 1800) or (d["status"] == "ready" and d.get("items")) or d.get("fmt") == "json":
         raise HTTPException(409, "Questo manuale è già stato letto")
     if await db.manuals.find_one({"owner_id": uid, "status": "running", "ts": {"$gt": time.time() - 1800}}):
         raise HTTPException(409, "Un'importazione è già in corso")
@@ -2661,7 +2746,19 @@ async def edit_manual(mid: str, body: ManualEdit, user: User):
         for cid in patch["shared"]:
             await access(cid, user, master=True)
     await db.manuals.update_one({"_id": d["_id"]}, {"$set": patch})
+    if {"name", "theme", "accent"} & set(patch):
+        await sync_meta(d["_id"])
     return manual_out({**d, **patch})
+
+
+async def sync_meta(mid) -> None:
+    """Name and atmosphere edits of a library manual reach the campaigns using it (their rules stay untouched)."""
+    d = await db.manuals.find_one({"_id": mid})
+    async for copy in db.homebrew.find({"kind": "manual", "data.library": str(mid), **LIVE}):
+        await db.homebrew.update_one({"_id": copy["_id"]}, {"$set": {"name": d["name"], "data.theme": d.get("theme", ""), "data.accent": d.get("accent", "")}})
+        await refresh_atmo(copy["campaign_id"])
+        await bump(copy["campaign_id"], "campaigns")
+        await bump(copy["campaign_id"], "homebrew")
 
 
 @api.get("/campaigns/{cid}/manuals")
@@ -2720,6 +2817,7 @@ async def keep_manual(mid: str, body: KeepIn, user: User):
         data = clean_item(ed["data"]) if isinstance(ed.get("data"), dict) else it["data"]
         items.append({"kind": it["kind"], "name": name, "data": data})
     await db.manuals.update_one({"_id": d["_id"]}, {"$set": {"items": items, "status": "ready"}})
+    await sync_copies(d["_id"])
     return manual_out({**d, "items": items, "status": "ready"})
 
 
@@ -2734,9 +2832,14 @@ async def use_manual(mid: str, body: UseIn, user: User):
     await access(body.campaign_id, user, master=True)
     if d["status"] != "ready":
         raise HTTPException(409, "Rivedi prima i contenuti del manuale")
-    if await db.homebrew.find_one({"campaign_id": body.campaign_id, "kind": "manual", "data.library": mid, **LIVE}):
-        raise HTTPException(409, "Questo manuale è già in questa campagna")
-    added = await apply_manual(d, body.campaign_id, user["user_id"])
+    async with camp_lock(body.campaign_id):
+        if await db.homebrew.find_one({"campaign_id": body.campaign_id, "kind": "manual", "data.library": mid, **LIVE}):
+            raise HTTPException(409, "Questo manuale è già in questa campagna")
+        if d.get("mode") == "replace" and await has_chars(body.campaign_id):
+            raise HTTPException(409, "base_locked")
+        added = await apply_manual(d, body.campaign_id, user["user_id"])
+        if d.get("mode") == "replace":
+            await db.campaigns.update_one({"_id": oid(body.campaign_id)}, {"$set": {"base_manual": mid}})
     await bump(body.campaign_id, "campaigns")
     await bump(body.campaign_id, "homebrew")
     return {"ok": True, "added": added}

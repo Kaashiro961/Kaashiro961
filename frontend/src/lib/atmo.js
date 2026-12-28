@@ -26,7 +26,7 @@ export function useAtmosphere(camp) {
   useEffect(() => {
     const root = document.documentElement;
     if (theme) root.dataset.atmo = theme; else delete root.dataset.atmo;
-    if (theme && /^#[0-9a-f]{6}$/i.test(accent)) { root.style.setProperty("--primary", hsl(accent)); root.style.setProperty("--ring", hsl(accent)); root.style.setProperty("--atmo-head", accent); }
-    return () => { delete root.dataset.atmo; ["--primary", "--ring", "--atmo-head"].forEach((k) => root.style.removeProperty(k)); };
+    if (theme && /^#[0-9a-f]{6}$/i.test(accent)) { root.style.setProperty("--primary", hsl(accent)); root.style.setProperty("--ring", hsl(accent)); root.style.setProperty("--accent-foreground", hsl(accent)); root.style.setProperty("--atmo-head", accent); }
+    return () => { delete root.dataset.atmo; ["--primary", "--ring", "--accent-foreground", "--atmo-head"].forEach((k) => root.style.removeProperty(k)); };
   }, [theme, accent]);
 }

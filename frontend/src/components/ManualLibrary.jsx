@@ -16,7 +16,7 @@ import { useL } from "@/lib/i18n";
 // Manuals can be imported again (PDF, Markdown, TXT or JSON); the AI reading needs the Adventurer or Master plan.
 export const MANUAL_IMPORT = true;
 const NAMES = { monster: "Mostri", spell: "Incantesimi", class: "Classi", subclass: "Sottoclassi", species: "Specie e culture", background: "Background", skill: "Abilità", rule: "Regole", magic_item: "Oggetti magici", equipment: "Equipaggiamento" };
-const ERR = { pdf: "Il file non è un PDF valido.", notext: "Il file non contiene testo leggibile (forse è una scansione).", credits: "I crediti IA vanno ricaricati.", failed: "Lettura IA non riuscita: riprova." };
+const ERR = { pdf: "Il file non è un PDF valido.", notext: "Il file non contiene testo leggibile (forse è una scansione).", credits: "I crediti IA vanno ricaricati.", partial: "Lettura IA interrotta a metà: il credito è stato restituito, riprova.", failed: "Lettura IA non riuscita: riprova." };
 const FMT = { pdf: "PDF", text: "Testo", json: "JSON" };
 const lvLines = (levels = []) => levels.map((x) => [x.level, x.name, x.type || "", x.uses || "", x.text].join(" | ")).join("\n");
 const parseLv = (t) => t.split("\n").map((r) => r.split("|").map((x) => x.trim())).filter((r) => r[1]).map(([level, name, type, uses, ...rest]) => ({ level: Number(level) || 1, name, type, uses, text: rest.join(" | ") }));

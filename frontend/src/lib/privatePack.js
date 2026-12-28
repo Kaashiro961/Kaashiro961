@@ -79,8 +79,15 @@ export function withManuals(p) {
   const find = (name) => { const n = slug(name); return skills.find(([k, en, it]) => slug(en) === n || slug(it) === n || k === n)?.[0]; };
   const bgs = HB_RULES.backgrounds.map((b) => ({ ...b, skills: b.skillNames.split(/[,;]| e | and /).map(find).filter(Boolean) }));
   const backgrounds = [...(HB_RULES.coreOff && bgs.length ? [] : p.backgrounds), ...bgs];
-  // Imported classes may train any skill of the campaign (including the manual's, never the hidden ones).
-  const ids = skills.map((s) => s[0]), fix = (c) => (c.homebrew ? { ...c, skills: ids } : c);
+  // Imported classes: the skills named in their proficiencies ("choose two from ..."), else any skill of the campaign; never the hidden ones.
+  const ids = skills.map((s) => s[0]), WORDS = { un: 1, una: 1, one: 1, due: 2, two: 2, tre: 3, three: 3, quattro: 4, four: 4, cinque: 5, five: 5 };
+  const fix = (c) => {
+    if (!c.homebrew) return c;
+    const t = String(c.train || ""), low = slug(t), named = ids.filter((k) => { const s = skills.find((x) => x[0] === k); return [s[1], s[2]].some((n) => slug(n).length > 3 && low.includes(slug(n))); });
+    const m = t.match(/(?:scegli(?:ne)?|choose|any|a scelta|pick)\s*(\d|un[ao]?|one|due|two|tre|three|quattro|four|cinque|five)/i) || t.match(/(\d|due|two|tre|three|quattro|four)\s*(?:abilit|skill)/i);
+    const n = m ? Number(m[1]) || WORDS[m[1].toLowerCase()] || 2 : 2;
+    return { ...c, skills: named.length >= n ? named : ids, nSkills: n };
+  };
   const classes = p.classes.map(fix);
   return { ...p, skills, backgrounds, classes, CLASS: { ...p.CLASS, ...Object.fromEntries(classes.filter((c) => c.homebrew).map((c) => [c.id, c])) }, BACKGROUND: { ...p.BACKGROUND, ...Object.fromEntries(bgs.map((b) => [b.id, b])) } };
 }

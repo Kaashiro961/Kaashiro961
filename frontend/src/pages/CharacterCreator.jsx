@@ -77,7 +77,7 @@ export default function CharacterCreator() {
   useEffect(() => { if (existing && loaded.current !== existing.id) { loaded.current = existing.id; setCh({ ...BLANK, ...existing, extra: { ...BLANK.extra, ...existing.extra } }); setGroup(rulesOf().SPECIE[existing.species]?.group || "Common"); } }, [existing]);
   // Total Conversion: a new character never starts as a base-rules species.
   const firstHbSpecies = comp.coreOff ? R.species.find((s) => s.homebrew) : null;
-  useEffect(() => { if (!id && comp.coreOff && !R.SPECIE[ch.species]?.homebrew) { setCh((c) => ({ ...c, species: firstHbSpecies?.id || "", lineage: "" })); if (firstHbSpecies) setGroup(firstHbSpecies.group); } }, [id, comp.coreOff, firstHbSpecies?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!id && firstHbSpecies && !R.SPECIE[ch.species]?.homebrew) { setCh((c) => ({ ...c, species: firstHbSpecies.id, lineage: "" })); setGroup(firstHbSpecies.group); } }, [id, comp.coreOff, firstHbSpecies?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch) => setCh((p) => ({ ...p, ...patch }));
   const setExtra = (patch) => setCh((p) => ({ ...p, extra: { ...p.extra, ...patch } }));
   const toggle = (key, v, limit) => setCh((p) => { const has = p[key].includes(v); if (!has && p[key].length >= limit) return p; return { ...p, [key]: has ? p[key].filter((x) => x !== v) : [...p[key], v] }; });
@@ -122,6 +122,8 @@ export default function CharacterCreator() {
   const finish = async () => {
     if (!ch.name.trim()) { goto(inv ? "c" : 0); return toast.error(L("Give your character a name", "Dai un nome al personaggio")); }
     if (!cls) { goto(1); return toast.error(L("Choose a class", "Scegli una classe")); }
+    if (!R.SPECIE[ch.species] || (comp.coreOff && R.species.some((s) => s.homebrew) && !R.SPECIE[ch.species]?.homebrew)) { goto(inv ? "c" : 0); return toast.error(L("Choose a species", "Scegli una specie")); }
+    if (comp.coreOff && mc.some((m) => !R.CLASS[m.cls]?.homebrew)) { goto(1); return toast.error(L("Remove the base-rules classes from the multiclass", "Togli dal multiclasse le classi delle regole base")); }
     const body = { ...chR, name: ch.name.trim(), level: Math.max(1, Number(ch.level) || 1), abilities: Object.fromEntries(Object.entries(ch.abilities).map(([k, v]) => [k, Math.max(1, Number(v) || 1)])) };
     if (!id && inv) {
       const packA = ch.extra.equipCls === "pack";
@@ -138,7 +140,7 @@ export default function CharacterCreator() {
     catch { toast.error(L("Could not save", "Salvataggio non riuscito")); }
   };
 
-  const coreOff = !!comp.coreOff, badge = (x) => <span className="ml-1 rounded bg-slate-700/70 px-1 align-middle text-[9px] font-normal uppercase tracking-wide text-slate-300" data-testid="source-badge">{x.homebrew ? x.book || "Homebrew" : L("Core", "Base")}</span>;
+  const coreOff = !!comp.coreOff, spOff = coreOff && R.species.some((s) => s.homebrew), badge = (x) => <span className="ml-1 rounded bg-slate-700/70 px-1 align-middle text-[9px] font-normal uppercase tracking-wide text-slate-300" data-testid="source-badge">{x.homebrew ? x.book || "Homebrew" : L("Core", "Base")}</span>;
   const spellList = d.spell ? comp.spells.filter((s) => (!coreOff || s.homebrew) && spellFits(s, d.spell?.classes || []) && s.level <= d.spell.maxLevel).sort((a, b) => a.level - b.level || N(a.n).localeCompare(N(b.n))) : [];
   const body = [
     <div className="space-y-5" key="0">
@@ -149,8 +151,8 @@ export default function CharacterCreator() {
       </div>
       <div>
         <div className="eyebrow mb-2">{L("Species", "Specie")}</div>
-        <div className="mb-3 flex flex-wrap gap-1.5">{R.groups.filter((g) => !coreOff || R.species.some((s) => s.group === g && s.homebrew)).map((g) => <button type="button" key={g} onClick={() => setGroup(g)} data-testid={`species-group-${g}`} className={`chip ${group === g ? "chip-on" : ""}`}>{g}</button>)}</div>
-        <div className="grid gap-2 sm:grid-cols-3">{R.species.filter((s) => s.group === group && (!coreOff || s.homebrew)).map((s) => <Pick key={s.id} on={ch.species === s.id} onClick={() => set({ species: s.id, lineage: "" })} data-testid={`species-${s.id}`}>{N(s.n)}{badge(s)}</Pick>)}</div>
+        <div className="mb-3 flex flex-wrap gap-1.5">{R.groups.filter((g) => !spOff || R.species.some((s) => s.group === g && s.homebrew)).map((g) => <button type="button" key={g} onClick={() => setGroup(g)} data-testid={`species-group-${g}`} className={`chip ${group === g ? "chip-on" : ""}`}>{g}</button>)}</div>
+        <div className="grid gap-2 sm:grid-cols-3">{R.species.filter((s) => s.group === group && (!spOff || s.homebrew)).map((s) => <Pick key={s.id} on={ch.species === s.id} onClick={() => set({ species: s.id, lineage: "" })} data-testid={`species-${s.id}`}>{N(s.n)}{badge(s)}</Pick>)}</div>
         {sp && <p className="mt-3 text-sm text-muted-foreground" data-testid="species-desc">{sp.note && <span className="mb-1 block text-slate-200">{Array.isArray(sp.note) ? N(sp.note) : sp.note}</span>}{sp.desc}</p>}
         {sp?.lin.length > 0 && <Field label={L("Lineage / ancestry", "Lignaggio / ascendenza")} className="mt-3 max-w-xs"><select className="sel" value={ch.lineage} onChange={(e) => set({ lineage: e.target.value })} data-testid="char-lineage-select"><option value="">—</option>{sp.lin.map((l) => <option key={l}>{l}</option>)}</select></Field>}
       </div>
@@ -171,10 +173,10 @@ export default function CharacterCreator() {
         <div className="space-y-0.5 text-sm text-muted-foreground" data-testid="class-training">{d.train.map((t, i) => <p key={t.id}>{i > 0 && <b className="text-amber-200">+ {N(R.CLASS[t.id].n)}: </b>}{t.text}</p>)}{mcs.n > 0 && <p className="text-xs text-amber-200/80">{L(`Multiclass: +${mcs.n} skill of your choice (below).`, `Multiclasse: +${mcs.n} abilità a scelta (qui sotto).`)}</p>}</div>
         <div className="space-y-2 rounded-md border border-dashed p-3" data-testid="multiclass-box">
           <div className="flex items-center justify-between"><span className="eyebrow">{L("Multiclass", "Multiclasse")} · {N(cls.n)} {d.parts[0].level}{d.parts.slice(1).map((c) => ` / ${N((R.CLASS[c.id] || CLASS_ALL[c.id] || { n: [c.id, c.id] }).n)} ${c.level}`).join("")}</span>
-            <button type="button" className="chip normal-case hover:text-amber-300" data-testid="multiclass-add" onClick={() => setExtra({ multiclass: [...mc, { cls: R.classes.find((c) => c.id !== ch.cls && !mc.some((m) => m.cls === c.id)).id, level: 1, subclass: "" }] })}>+ {L("Add class", "Aggiungi classe")}</button></div>
+            <button type="button" className="chip normal-case hover:text-amber-300" data-testid="multiclass-add" onClick={() => { const nx = R.classes.filter((c) => !coreOff || c.homebrew).find((c) => c.id !== ch.cls && !mc.some((m) => m.cls === c.id)); if (nx) setExtra({ multiclass: [...mc, { cls: nx.id, level: 1, subclass: "" }] }); }}>+ {L("Add class", "Aggiungi classe")}</button></div>
           {mc.map((m, i) => { const upd = (p) => setExtra({ multiclass: mc.map((x, j) => (j === i ? { ...x, ...p } : x)) }); return (
             <div key={i} className="grid grid-cols-[1fr_5rem_1fr_auto] items-center gap-2" data-testid={`multiclass-row-${i}`}>
-              <select className="sel h-9" value={m.cls} onChange={(e) => upd({ cls: e.target.value, subclass: "" })} data-testid={`multiclass-cls-${i}`}>{R.classes.filter((c) => c.id !== ch.cls).map((c) => <option key={c.id} value={c.id}>{N(c.n)}</option>)}</select>
+              <select className="sel h-9" value={m.cls} onChange={(e) => upd({ cls: e.target.value, subclass: "" })} data-testid={`multiclass-cls-${i}`}>{R.classes.filter((c) => c.id !== ch.cls && (!coreOff || c.homebrew || c.id === m.cls)).map((c) => <option key={c.id} value={c.id}>{N(c.n)}</option>)}</select>
               <Input type="number" className="h-9" value={m.level} onChange={(e) => upd({ level: e.target.value === "" ? "" : Math.max(0, Math.floor(Number(e.target.value) || 0)) })} data-testid={`multiclass-level-${i}`} />
               <select className="sel h-9" value={m.subclass || ""} onChange={(e) => upd({ subclass: e.target.value })} data-testid={`multiclass-sub-${i}`}><option value="">{L("Subclass —", "Sottoclasse —")}</option>{(R.CLASS[m.cls]?.subs || []).map((x) => <option key={x} value={x}>{R.CLASS[m.cls].hbSubs?.[x]?.n ? N(R.CLASS[m.cls].hbSubs[x].n) : x}</option>)}</select>
               <button type="button" className="text-muted-foreground hover:text-red-400" onClick={() => setExtra({ multiclass: mc.filter((_, j) => j !== i) })} data-testid={`multiclass-remove-${i}`} aria-label="remove">✕</button>
