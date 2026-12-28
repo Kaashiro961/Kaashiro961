@@ -1,7 +1,7 @@
 import { ABILITIES, CLASS, FULL_SLOTS, PACT_SLOTS, PREPARED } from "@/data/rules";
 import { WEAPONS } from "@/data/catalog";
 import { rulesOf } from "@/data/investigator";
-import { ARMOR, EQUIPMENT } from "@/data/catalog";
+import { ARMOR, EQUIPMENT, MAGIC_ITEMS } from "@/data/catalog";
 import { uid } from "@/lib/api";
 import { ORGANIC, ORGANIC_SUB } from "@/data/psion";
 import { martialDie, monkSpeed } from "@/data/features";
@@ -70,12 +70,29 @@ export function featSlots(ch) {
   return n;
 }
 
+// Mechanical bonuses of equipped magic items, read from their description.
+export function magicFx(ch) {
+  const out = { ac: 0, acBare: 0, save: 0, set: {}, items: [] };
+  (ch.inventory || []).filter((i) => i.equipped).forEach((i) => {
+    const m = MAGIC_ITEMS.find((x) => x.id === i.name || x.id === i.ref || (x.n || []).includes(i.name));
+    if (!m) return;
+    const t = [].concat(m.desc || "").join(" "), plus = t.match(/\+(\d)\s*(?:bonus\s*)?(?:alla|to|a)?\s*(?:la\s)?(?:CA|AC|Armor Class|Classe Armatura)\b/i) || ((/armor|armatura|shield|scudo/i.test(m.category || "") || /^(Armor|Armatura|Shield|Scudo)\b/i.test(m.id)) && m.id.match(/\+(\d)/));
+    if (plus) { if (/senza armatura|no armor|not wearing armor|without armor/i.test(t)) out.acBare += Number(plus[1]); else out.ac += Number(plus[1]); }
+    const sv = t.match(/\+(\d)[^.]*?(?:tiri salvezza|saving throws)/i);
+    if (sv) out.save += Number(sv[1]);
+    ABILITIES.forEach(([k, en, itn]) => { const s = t.match(new RegExp(`(?:${en}|${itn})[^.]{0,25}?(?:diventa|score is|score becomes|becomes|changes to)(?: da)? (\\d+)`, "i")); if (s) out.set[k] = Math.max(out.set[k] || 0, Number(s[1])); });
+    if (plus || sv || ABILITIES.some(([k]) => out.set[k])) out.items.push(m.id);
+  });
+  return out;
+}
+
 export function derive(ch) {
   const R = rulesOf(ch.extra?.ruleset);
   const cls = R.CLASS[ch.cls], sp = R.SPECIE[ch.species], bg = R.BACKGROUND[ch.background];
   const lvl = Number(ch.level) || 1, pb = profBonus(lvl);
   const scores = {}, mods = {};
-  ABILITIES.forEach(([k]) => { scores[k] = Math.min(20, (Number(ch.abilities?.[k] ?? 10) || 0) + (ch.bg_bonus?.[k] ?? 0)); mods[k] = mod(scores[k]); });
+  const mf = magicFx(ch);
+  ABILITIES.forEach(([k]) => { scores[k] = Math.min(20, (Number(ch.abilities?.[k] ?? 10) || 0) + (ch.bg_bonus?.[k] ?? 0)); if (mf.set[k] > scores[k]) scores[k] = mf.set[k]; mods[k] = mod(scores[k]); });
   const feats = [...(bg ? [ch.extra?.bg_feat || bg.feat] : []), ...(ch.feats || [])];
   const parts = classesOf(ch);
   let hp = cls ? cls.hd + mods.con + (parts[0].level - 1) * (cls.hd / 2 + 1 + mods.con) : 0;
@@ -92,6 +109,7 @@ export function derive(ch) {
   else if (ch.cls === "barbarian") ac = 10 + mods.dex + mods.con;
   else if (ch.cls === "monk" && !shield) ac = 10 + mods.dex + mods.wis;
   if (shield) ac += 2;
+  ac += mf.ac + (!body && !shield ? mf.acBare : 0);
   const features = [], always = [];
   if (cls) parts.forEach((c) => { const k = c.main ? cls : CLASS[c.id]; if (!k) return; for (let l = 1; l <= c.level; l++) (k.features?.[l] || []).filter((f) => typeof f === "string" && f).forEach((f) => features.push({ level: l, cls: c.id, key: f, text: k.hbText?.[f], fx: k.fx?.[f], name: c.main ? f : `${f === "Subclass" && c.subclass ? c.subclass : f} (${k.n[1]})` }));
     const sn = c.main ? ch.subclass : c.subclass, sub = k.hbSubs?.[sn], label = sub?.n || [sn, sn];
@@ -103,7 +121,7 @@ export function derive(ch) {
   const alt = (k) => fx.flatMap((e) => e.abil?.[k] || []);
   const skills = R.skills.map(([k, en, it, ab]) => { const use = [ab, ...alt(k)].reduce((b, a) => (mods[a] > mods[b] ? a : b)), prof = skillSet.has(k), exp = prof && expert.has(k); return { k, n: [en, it], ab: use, prof, exp, bonus: mods[use] + (prof ? pb : 0) + (exp ? pb : 0) }; });
   const saveProf = new Set([...(cls?.saves || []), ...fx.flatMap((e) => e.saves || [])]);
-  const saves = ABILITIES.map(([k]) => ({ k, prof: saveProf.has(k), bonus: mods[k] + (saveProf.has(k) ? pb : 0) }));
+  const saves = ABILITIES.map(([k]) => ({ k, prof: saveProf.has(k), bonus: mods[k] + (saveProf.has(k) ? pb : 0) + mf.save }));
   const sl = spellLimits(ch), lvlOf = (id) => parts.find((p) => p.id === id)?.level || 0;
   return {
     cls, sp, bg, lvl, pb, parts, scores, mods, hp, hpAuto, ac, always: [...new Set(always)],

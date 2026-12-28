@@ -69,12 +69,16 @@ export function LevelUp({ ch, open, onClose, onApply, spells = [] }) {
   const picked = picks.map((id) => pool.find((x) => x.id === id)).filter(Boolean), nC = picked.filter((x) => x.level === 0).length, nS = picked.length - nC;
   const toggle = (x) => { setSeen(x); setPicks((p) => (p.includes(x.id) ? p.filter((i) => i !== x.id) : (x.level === 0 ? nC < room.c : nS < room.s) ? [...p, x.id] : p)); };
   const featId = feat || options[0]?.id;
+  const fTxt = [].concat(options.find((f) => f.id === featId)?.desc || "").map((x) => N(x)).join(" ");
+  const incr = featId && featId !== "Ability Score Improvement" && /\+1|increase|aumenta/i.test(fTxt) ? (ABILITIES.filter(([, en, itn]) => fTxt.includes(en) || fTxt.includes(itn)).length ? ABILITIES.filter(([, en, itn]) => fTxt.includes(en) || fTxt.includes(itn)) : /choice|scelta/i.test(fTxt) ? ABILITIES : []) : [];
+  const incAb = incr.some(([k]) => k === a1) ? a1 : incr[0]?.[0];
   const needSub = main && clsLvl >= 3 && !ch.subclass;
   const hpDie = mode === "roll" ? rolled : avg;
   const apply = () => {
     const abilities = { ...ch.abilities };
     if (featId === "Ability Score Improvement") [a1, a2].forEach((a) => { abilities[a] = Math.min(20, abilities[a] + 1); });
-    const body = { ...ch, cantrips: [...(ch.cantrips || []).filter((i) => i !== swap), ...picked.filter((x) => x.level === 0).map((x) => x.id)], spells: [...(ch.spells || []).filter((i) => i !== swap), ...picked.filter((x) => x.level > 0).map((x) => x.id)], level: lvl, subclass, abilities, feats: choice ? [...ch.feats, featId] : ch.feats, extra: { ...ch.extra, multiclass, ...(Number(ch.extra?.hp_manual) > 0 ? { hp_manual: Number(ch.extra.hp_manual) + Math.max(1, hpDie + d.mods.con) + (ch.species === "Dwarf" ? 1 : 0) + (d.feats.includes("Tough") ? 2 : 0) } : { hp_bonus: (ch.extra?.hp_bonus || 0) + (hpDie - avg) }) } };
+    else if (choice && incAb) abilities[incAb] = Math.min(20, (abilities[incAb] ?? 10) + 1);
+    const body = { ...ch, cantrips: [...(ch.cantrips || []).filter((i) => i !== swap), ...picked.filter((x) => x.level === 0).map((x) => x.id)], spells: [...(ch.spells || []).filter((i) => i !== swap), ...picked.filter((x) => x.level > 0).map((x) => x.id)], level: lvl, subclass, abilities, feats: choice ? [...(ch.feats || []), featId] : ch.feats || [], extra: { ...ch.extra, multiclass, ...(Number(ch.extra?.hp_manual) > 0 ? { hp_manual: Number(ch.extra.hp_manual) + Math.max(1, hpDie + d.mods.con) + (ch.species === "Dwarf" ? 1 : 0) + (d.feats.includes("Tough") ? 2 : 0) } : { hp_bonus: (ch.extra?.hp_bonus || 0) + (hpDie - avg) }) } };
     body.hp_current = (ch.hp_current ?? d.hp) + (derive(body).hp - d.hp);
     onApply(body);
   };
@@ -97,6 +101,7 @@ export function LevelUp({ ch, open, onClose, onApply, spells = [] }) {
           <Field label={L("Feat", "Talento")}><select className="sel" value={featId} onChange={(e) => setFeat(e.target.value)} data-testid="levelup-feat">{options.map((f) => <option key={f.id} value={f.id}>{N(f.n)}</option>)}</select></Field>
           <p className="text-xs text-muted-foreground">{options.find((f) => f.id === featId)?.desc}</p>
           {featId === "Ability Score Improvement" && <div className="grid grid-cols-2 gap-3">{[[a1, setA1, "a1"], [a2, setA2, "a2"]].map(([v, fn, k]) => <Field key={k} label="+1"><select className="sel" value={v} onChange={(e) => fn(e.target.value)} data-testid={`levelup-asi-${k}`}>{ABILITIES.map(([a, en, it]) => <option key={a} value={a}>{L(en, it)}</option>)}</select></Field>)}</div>}
+          {incr.length > 0 && <Field label={L("Feat ability +1", "Caratteristica del talento +1")}><select className="sel" value={incAb} onChange={(e) => setA1(e.target.value)} data-testid="levelup-feat-ability">{incr.map(([a, en, it]) => <option key={a} value={a}>{L(en, it)}</option>)}</select></Field>}
         </section>}
         {lim && <section className="space-y-2" data-testid="levelup-spells">
           <div className="eyebrow">{L("Spells", "Incantesimi")} · {L("up to level", "fino al livello")} {lim.maxLevel}</div>

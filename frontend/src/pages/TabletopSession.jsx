@@ -287,7 +287,8 @@ export default function TabletopSession() {
       if (!got?.token) return undefined;
       markTgt = got.token;
     }
-    if (isAtk) { const r = spellRange(spell), cells = r > 0 ? r : 1; const got = await pickTarget({ tokenId: cast.tokenId, name: N(spell.n), norm: cells, long: cells }); if (got === undefined) return undefined; tgt = got?.token || null; }
+    const pre = effectOf([].concat(spell.desc).join(" ")), single = !isAtk && !geo.area && !spell.monster && ((pre.dice && (FX[dmgKey(pre.type)] || /regains?|recupera|riacquista/i.test([].concat(spell.desc).map((x) => N(x)).join(" ")))) || /(\d+)\s*(?:hit points|punti ferita|pf)\s*(?:or fewer|or less|o meno|o inferiori)/i.test([].concat(spell.desc).map((x) => N(x)).join(" ")));
+    if (isAtk || single) { const r = spellRange(spell), cells = r > 0 ? r : 1; const got = await pickTarget({ tokenId: cast.tokenId, name: N(spell.n), norm: cells, long: cells }); if (got === undefined) return undefined; tgt = got?.token || null; }
     onAct(cast.tokenId, kind);
     if (myTurn && slotSpell) setAct("spell", true);
     const who = ch?.name || s.tokens.find((t) => t.id === cast.tokenId)?.name || me?.name || "DM";
@@ -325,6 +326,32 @@ export default function TabletopSession() {
         if (x) { say(`${L("Hunter's Mark", "Marchio del Cacciatore")} · ${L("force damage", "danni da forza")}`, x); if (master) onHit([{ id: tgt.id, n: x.total, type: "force", ko: 0 }]); else sendHit(cast.tokenId, tgt.id, { n: x.total, type: "force", ko: 0 }); }
       }
       if (tgt) { const ko = r.crit ? 2 : 1; if (master) onHit([{ id: tgt.id, n: d.total, type: fx.type, ko }]); else sendHit(cast.tokenId, tgt.id, { n: d.total, type: fx.type, ko }); }
+      return undefined;
+    }
+    // Spells that hit one target without an attack roll: automatic damage (Magic Missile), "dies under N HP" (Power Word Kill), or a target's save.
+    const descTxt = [].concat(spell.desc).map((x) => N(x)).join(" ");
+    const kill = descTxt.match(/(\d+)\s*(?:hit points|punti ferita|pf)\s*(?:or fewer|or less|o meno|o inferiori)/i);
+    if (tgt && (fx.dice || kill) && !(master && area)) {
+      const tell = (label, r) => update((p) => ({ chat: [...p.chat, makeMsg(`${who} · ${label}`, "", r)].slice(-200) }));
+      const apply = (n, type) => (master ? onHit([{ id: tgt.id, n, type, ko: 0 }]) : n < 0 ? undefined : sendHit(cast.tokenId, tgt.id, { n, type, ko: 0 }));
+      if (kill && tgt.hp != null && tgt.hp <= Number(kill[1])) { tell(`${N(spell.n)} → ${tgt.name} · ${L("drops dead", "muore all'istante")}`); apply(tgt.hp, fx.type || "psychic"); return undefined; }
+      const heal = /regains?|recupera|riacquista/i.test(descTxt);
+      if (!fx.dice || (!heal && !FX[dmgKey(fx.type)])) { if (kill) tell(`${N(spell.n)} → ${tgt.name} · ${L("no effect: too many hit points", "nessun effetto: troppi punti ferita")}`); return undefined; }
+      if (heal) { const hd = await roll3d(fx.dice); if (hd) { tell(`${N(spell.n)} → ${tgt.name} · ${L("healing", "cura")}`, hd); apply(-hd.total, ""); } return undefined; }
+      let half = false;
+      if (fx.ability) {
+        const dc = fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10, sv = await roll3d(`1d20${fmt(saveBonus(tgt, fx.ability))}`);
+        if (!sv) return undefined;
+        const ok = sv.total >= dc;
+        tell(`${tgt.name} · ${L("save", "tiro salvezza")} ${fx.ability.toUpperCase()} ${L("DC", "CD")} ${dc} · ${ok ? L("success", "riuscito") : L("failure", "fallito")}`, sv);
+        if (ok && !/half|met[aà]/i.test(descTxt)) return undefined;
+        half = ok;
+      }
+      const d = await roll3d(fx.dice);
+      if (!d) return undefined;
+      const n = half ? Math.floor(d.total / 2) : d.total;
+      tell(`${N(spell.n)} → ${tgt.name} · ${L("damage", "danni")} ${fx.type || ""}${half ? ` · ${L("halved", "dimezzati")}` : ""}`, { ...d, total: n });
+      apply(n, fx.type);
       return undefined;
     }
     if (master && ((area && fx.dice) || (fx.ability && fx.cond))) setAreaJob({ area, range: area ? 0 : spellRange(spell) || 0, name: N(spell.n), casterId: cast.tokenId, fx: { ...fx, dc: fx.dc || (ch ? derive(ch).spell?.dc : 0) || 10 } });

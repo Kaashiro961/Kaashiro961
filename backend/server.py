@@ -311,6 +311,8 @@ def visible(name: str, ctx: dict) -> dict | None:
         return {}
     if name == "characters":
         return {"$or": [{"hidden": {"$ne": True}}, {"owner_id": ctx["uid"]}]} if "characters" in ctx["sections"] else {"owner_id": ctx["uid"]}
+    if name == "homebrew" and SECTION_OF[name] not in ctx["sections"]:  # building rules (manuals, classes, species, items) stay readable for character creation
+        return {"hidden": {"$ne": True}, "kind": {"$in": ["manual", "class", "subclass", "species", "background", "skill", "spell", "equipment", "magic_item"]}}
     return {"hidden": {"$ne": True}} if SECTION_OF[name] in ctx["sections"] else None
 
 
@@ -1712,7 +1714,10 @@ async def set_book_mode(cid: str, mid: str, body: ModeIn, user: User):
         if not res.matched_count:
             raise HTTPException(404, "Manual not found")
         camp = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]})
-        off = await normalize_books(ctx["cid"], list(camp.get("books_off") or []), set(camp.get("books_off") or []), mid if body.mode == "replace" else "")
+        off0 = list(camp.get("books_off") or [])
+        if body.mode == "add" and mid not in off0 and "core" in off0:  # the active Total Conversion becomes a supplement: base rules come back
+            off0 = [x for x in off0 if x != "core"]
+        off = await normalize_books(ctx["cid"], off0, set(camp.get("books_off") or []) - ({"core"} if body.mode == "add" else set()), mid if body.mode == "replace" else "")
     await bump(ctx["cid"], "campaigns")
     await bump(ctx["cid"], "homebrew")
     return {"books_off": off}
@@ -2638,8 +2643,20 @@ async def sync_copies(mid) -> None:
     async for copy in db.homebrew.find({"kind": "manual", "data.library": str(d["_id"]), **LIVE}):
         cid, hid = copy["campaign_id"], str(copy["_id"])
         await db.homebrew.update_one({"_id": copy["_id"]}, {"$set": {"name": d["name"], "data.theme": d.get("theme", ""), "data.accent": d.get("accent", "")}})
-        await db.homebrew.update_many({"campaign_id": cid, "data.manual": hid, **LIVE}, {"$set": {"is_deleted": True, "deleted_at": now_iso()}})
-        docs = [Homebrew(kind=it["kind"], name=it["name"], data={**it["data"], "source": "pdf", "manual": hid}, campaign_id=cid, owner_id=copy["owner_id"]).to_mongo() for it in d.get("items") or []]
+        # same kind + name keeps its id (characters built on it keep their class/species); new entries are added, removed ones retired
+        have = {(x["kind"], x["name"].lower()): x async for x in db.homebrew.find({"campaign_id": cid, "data.manual": hid, **LIVE})}
+        keep, docs = set(), []
+        for it in d.get("items") or []:
+            data = {**it["data"], "source": "pdf", "manual": hid}
+            old = have.get((it["kind"], it["name"].lower()))
+            if old:
+                keep.add(old["_id"])
+                await db.homebrew.update_one({"_id": old["_id"]}, {"$set": {"name": it["name"], "data": data}})
+            else:
+                docs.append(Homebrew(kind=it["kind"], name=it["name"], data=data, campaign_id=cid, owner_id=copy["owner_id"]).to_mongo())
+        gone = [x["_id"] for x in have.values() if x["_id"] not in keep]
+        if gone:
+            await db.homebrew.update_many({"_id": {"$in": gone}}, {"$set": {"is_deleted": True, "deleted_at": now_iso()}})
         if docs:
             await db.homebrew.insert_many(docs)
         await refresh_atmo(cid)

@@ -165,6 +165,8 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
   const NUM = { two: 2, three: 3, four: 4, five: 5, due: 2, tre: 3, quattro: 4, cinque: 5 };
   const mm = String(N(monster.raw.actions) || "").match(/(?:Multiattack|Multiattacco)[^\n;]*?\b(two|three|four|five|due|tre|quattro|cinque)\b/i), multi = mm ? NUM[mm[1].toLowerCase()] : 1;
   const blocks = [["traits", L("Traits", "Tratti")], ["actions", L("Actions", "Azioni")], ["bonus", L("Bonus actions", "Azioni bonus")], ["reactions", L("Reactions", "Reazioni")], ["legendary", L("Legendary actions", "Azioni leggendarie")]];
+  const acts = parseActions(N(monster.raw.actions)).filter((x) => x.hit !== null);
+  const refOf = (a, key) => (key !== "actions" && a.hit === null ? acts.find((x) => a.text.toLowerCase().includes(x.name.toLowerCase().replace(/\s*\(.*\)$/, ""))) : null);
   return (
     <div className="space-y-4" data-testid="monster-sheet">
       <div className="flex gap-3">
@@ -186,8 +188,9 @@ export function MonsterSheet({ token, monster, update, tokens = [], onArea, onHi
             <li key={`${a.name}${i}`} className="rounded-md border bg-background/50 p-2 text-sm" data-testid={`monster-action-${key}-${i}`}>
               <div className="font-medium text-slate-100">{a.name}</div>
               <p className="mt-0.5 whitespace-pre-line text-xs leading-relaxed text-muted-foreground">{a.text}</p>
-              {(a.hit !== null || a.dmg.length > 0 || a.save || areaSpell(a)) && <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {(a.hit !== null || a.dmg.length > 0 || a.save || areaSpell(a) || refOf(a, key)) && <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {a.hit !== null && <Button size="sm" className="h-7 px-2 text-xs" data-testid={`monster-hit-${key}-${i}`} disabled={aim.busy} onClick={() => aim.strike(a.name, a.hit, a.dmg, effectOf(a.text), attackRange({ text: a.text }), { want: { bonus: "bonus", reactions: "reaction", legendary: "free" }[key] || "attack", n: multi })}>{L("Attack", "Attacca")} {fmt(a.hit)}</Button>}
+                {refOf(a, key) && (() => { const r = refOf(a, key); return <Button size="sm" className="h-7 px-2 text-xs" data-testid={`monster-ref-${key}-${i}`} disabled={aim.busy} onClick={() => aim.strike(`${a.name} · ${r.name}`, r.hit, r.dmg, effectOf(r.text), attackRange({ text: r.text }), { want: { bonus: "bonus", reactions: "reaction", legendary: "free" }[key] || "attack", n: 1 })}>{r.name} {fmt(r.hit)}</Button>; })()}
                 {a.dmg.map(([dice, type], j) => <Button key={j} size="sm" variant="outline" className="h-7 px-2 font-mono text-xs" data-testid={`monster-dmg-${key}-${i}-${j}`} onClick={async () => { const r = await roll3d(dice); say(`${a.name} · ${L("damage", "danni")} ${type}`, r); if (r) setLast({ total: r.total, label: `${a.name} ${type}`, type, fx: effectOf(a.text) }); }}>{dice} {type}</Button>)}
                 {onArea && areaSpell(a) && <Button size="sm" variant="secondary" className="h-7 px-2 text-xs" data-testid={`monster-area-${key}-${i}`} onClick={() => onArea(areaSpell(a))}>{L("Show area", "Mostra area")}</Button>}
                 {a.save && <span className="chip border-violet-400/50 text-violet-200" data-testid={`monster-save-${key}-${i}`}>{L("Save", "TS")} {a.save[0].slice(0, 3)} · CD {a.save[1]}</span>}
