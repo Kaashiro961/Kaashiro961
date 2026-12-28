@@ -65,7 +65,7 @@ export default function CharacterSheet() {
   const lookup = (section, name) => comp[section].find((i) => i.id === name);
   const setInv = (inventory) => save({ inventory });
   const t = q.trim().toLowerCase();
-  const addable = (invTab === "magic" ? comp.magic : comp.equipment).filter((i) => !t || i.n.some((n) => n.toLowerCase().includes(t))).slice(0, 60);
+  const addable = (invTab === "magic" ? comp.magic : comp.equipment).filter((i) => !comp.coreOff || i.homebrew || !(invTab === "magic" ? comp.magic : comp.equipment).some((x) => x.homebrew)).filter((i) => !t || i.n.some((n) => n.toLowerCase().includes(t))).slice(0, 60);
 
   return (
     <div className="mx-auto max-w-6xl space-y-5" data-testid="character-sheet">

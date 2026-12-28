@@ -196,7 +196,7 @@ class Event(Scoped):
 
 
 class Homebrew(Scoped):
-    kind: Literal["monster", "magic_item", "equipment", "spell", "class", "subclass", "species", "rule", "manual"]
+    kind: Literal["monster", "magic_item", "equipment", "spell", "class", "subclass", "species", "rule", "manual", "background", "skill"]
     data: dict[str, Any] = {}
 
 
@@ -1591,6 +1591,41 @@ async def ai_generate(body: AiIn, user: User):
 
 class BooksIn(BaseModel):
     off: list[str] = Field(default=[], max_length=60)
+    focus: str = Field(default="", max_length=24)  # the manual just switched on: wins over other Replace manuals
+
+
+async def set_replace(cid: str, focus: str) -> list:
+    """One Total Conversion manual at a time: when it is on, base rules and other Replace manuals switch off."""
+    camp = await db.campaigns.find_one({"_id": oid(cid)}, {"books_off": 1})
+    off = list((camp or {}).get("books_off") or [])
+    repl = [str(d["_id"]) async for d in db.homebrew.find({"campaign_id": cid, "kind": "manual", "data.mode": "replace", **LIVE}, {"_id": 1})]
+    if focus in repl and focus not in off:
+        off = list(dict.fromkeys([*off, "core", *[r for r in repl if r != focus]]))
+    await db.campaigns.update_one({"_id": oid(cid)}, {"$set": {"books_off": off}})
+    return off
+
+
+class ModeIn(BaseModel):
+    mode: Literal["add", "replace"]
+
+
+@api.put("/campaigns/{cid}/books/{mid}/mode")
+async def set_book_mode(cid: str, mid: str, body: ModeIn, user: User):
+    """Supplement (adds to the rules) or Total Conversion (replaces base rules) for a manual of the campaign."""
+    ctx = await access(cid, user, master=True)
+    res = await db.homebrew.update_one({"_id": oid(mid), "campaign_id": ctx["cid"], "kind": "manual", **LIVE}, {"$set": {"data.mode": body.mode}})
+    if not res.matched_count:
+        raise HTTPException(404, "Manual not found")
+    off = await db.campaigns.find_one({"_id": ctx["camp"]["_id"]}, {"books_off": 1})
+    off = list((off or {}).get("books_off") or [])
+    if body.mode == "replace":
+        off = await set_replace(ctx["cid"], mid)
+    elif "core" in off and not await db.homebrew.find_one({"campaign_id": ctx["cid"], "kind": "manual", "data.mode": "replace", "_id": {"$nin": [oid(x) for x in off if x != "core"]}, **LIVE}):
+        off = [x for x in off if x != "core"]  # no Total Conversion left on: base rules come back
+        await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"books_off": off}})
+    await bump(ctx["cid"], "campaigns")
+    await bump(ctx["cid"], "homebrew")
+    return {"books_off": off}
 
 
 @api.put("/campaigns/{cid}/books")
@@ -1599,9 +1634,15 @@ async def set_books(cid: str, body: BooksIn, user: User):
     ctx = await access(cid, user, master=True)
     ids = {str(d["_id"]) async for d in db.homebrew.find({"campaign_id": ctx["cid"], "kind": "manual", **LIVE}, {"_id": 1})}
     off = [x for x in dict.fromkeys(body.off) if x == "core" or x in ids]
+    repl = {str(d["_id"]) async for d in db.homebrew.find({"campaign_id": ctx["cid"], "kind": "manual", "data.mode": "replace", **LIVE}, {"_id": 1})}
+    was = set(ctx["camp"].get("books_off") or [])
+    if "core" in off and repl - was and not repl - set(off):  # the Total Conversion was switched off: base rules come back
+        off = [x for x in off if x != "core"]
     if "core" in off and not ids - set(off):
         raise HTTPException(409, "Serve almeno un manuale attivo")
     await db.campaigns.update_one({"_id": ctx["camp"]["_id"]}, {"$set": {"books_off": off}})
+    if body.focus in ids and body.focus not in off:
+        off = await set_replace(ctx["cid"], body.focus)
     await bump(ctx["cid"], "campaigns")
     return {"books_off": off}
 
@@ -1648,7 +1689,7 @@ async def solo_codex(camp: dict, cid: str, entity_id: str = "") -> str:
     off = set(camp.get("books_off") or [])
     books = ([] if "core" in off else ["Manuale dell'Investigatore" if camp.get("ruleset") == "investigator" else "Regole base 5E (SRD 5.2.1)"])
     books += [d["name"] async for d in db.homebrew.find({"campaign_id": cid, "kind": "manual", **LIVE}, {"name": 1}) if str(d["_id"]) not in off]
-    out.append("Manuali attivi (usa solo le loro regole e opzioni): " + ", ".join(books))
+    out.append("Manuali attivi (usa solo le loro regole e opzioni" + ("; conversione totale: non proporre classi, specie, abilità o oggetti della 5E base" if "core" in off else "") + "): " + ", ".join(books))
     out.append("CODEX DEL MONDO:")
     async for e in db.entities.find({"campaign_id": cid, **LIVE}).sort("_id", 1).limit(80):
         sec = plain((e.get("fields") or {}).get("Secret"))
@@ -2287,11 +2328,19 @@ async def identikit_status(tid: str, user: User):
 @api.post("/files")
 async def upload_file(user: User, file: UploadFile = File(...)):
     ctype = file.content_type or ""
-    if not (ctype.startswith("image/") or ctype.startswith("audio/") or ctype == "application/pdf"):
+    text_type = {"md": "text/markdown", "markdown": "text/markdown", "txt": "text/plain", "json": "application/json"}.get((file.filename or "").rpartition(".")[2].lower())
+    if text_type:  # manuals as Markdown, plain text or JSON
+        ctype = text_type
+    if not (ctype.startswith("image/") or ctype.startswith("audio/") or ctype == "application/pdf" or text_type):
         raise HTTPException(415, "Sono ammessi solo immagini o audio")
     data = await file.read()
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "File troppo grande (massimo 25 MB)")
+    if text_type:
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise HTTPException(415, "Il file di testo deve essere in UTF-8")
     if ctype == "application/pdf" and data[:5] != b"%PDF-":
         raise HTTPException(415, "PDF non valido")
     if ctype.startswith("image/"):
@@ -2327,17 +2376,19 @@ async def stored_bytes(url: str, owner_id: str) -> bytes | None:
 
 
 IMPORT_CHUNK, IMPORT_MAX_CHUNKS = 12000, 25
-HB_KINDS = ("monster", "spell", "class", "subclass", "species", "rule", "magic_item", "equipment")
-IMPORT_PROMPT = """Sei un archivista di manuali per giochi di ruolo compatibili con la 5a edizione. Dal testo qui sotto estrai SOLO i contenuti di gioco completi che vi compaiono: mostri, incantesimi, classi, sottoclassi, specie (razze), regole, oggetti magici, equipaggiamento.
-Rispondi SOLO con un array JSON (anche vuoto: []). Ogni elemento: {"kind": "monster"|"spell"|"class"|"subclass"|"species"|"rule"|"magic_item"|"equipment", "name": "...", "data": {...}}. Mantieni la lingua del testo. Campi di data (stringhe salvo indicazione):
+HB_KINDS = ("monster", "spell", "class", "subclass", "species", "rule", "magic_item", "equipment", "background", "skill")
+IMPORT_PROMPT = """Sei un archivista di manuali per giochi di ruolo compatibili con la 5a edizione. Dal testo qui sotto estrai SOLO i contenuti di gioco completi che vi compaiono: mostri, incantesimi, classi (o archetipi), sottoclassi, specie o culture, background, abilità, regole, oggetti magici, equipaggiamento (armi, armature, oggetti).
+Rispondi SOLO con un array JSON (anche vuoto: []). Ogni elemento: {"kind": "monster"|"spell"|"class"|"subclass"|"species"|"background"|"skill"|"rule"|"magic_item"|"equipment", "name": "...", "data": {...}}. Mantieni la lingua del testo. Campi di data (stringhe salvo indicazione):
 - monster: type, cr, ac (numero), hp (numero), speed, str, dex, con, int, wis, cha (numeri), traits, actions, desc
-- spell: level (numero, 0 = trucchetto), school, cast, range, duration, comp, desc
-- class: hd, prim, saves, train, caster ("Nessuno", "Completo" o "Mezzo"), abil (caratteristica da incantatore: "int", "wis" o "cha"), desc, levels (array di {"level": numero, "name": "nome del privilegio", "text": "cosa fa"} per ogni privilegio di classe)
-- subclass: class (nome della classe a cui appartiene), desc, levels (array di {"level": numero, "name": "...", "text": "..."} per ogni privilegio della sottoclasse)
-- species: size, speed, desc (tratti)
+- spell: level (numero, 0 = trucchetto), school, cast, range, duration, comp, classes (classi che lo hanno, separate da virgola), desc
+- class: hd, prim, saves, train (competenze in armi, armature, strumenti e abilità), caster ("Nessuno", "Completo" o "Mezzo"), abil (caratteristica da incantatore: "int", "wis" o "cha"), spells (incantesimi della lista di classe, separati da virgola, se ci sono), desc, levels (array di {"level": numero, "name": "nome del privilegio", "text": "cosa fa", "type": "azione"|"azione bonus"|"reazione"|"passivo", "uses": "es. 1/riposo breve, oppure vuoto"} per ogni privilegio di classe)
+- subclass: class (nome della classe a cui appartiene), desc, levels (come per class)
+- species (anche culture o popoli giocabili): size, speed, traits (tratti e virtù culturali, uno per riga come "Nome: effetto"), desc
+- background: skills (abilità concesse, separate da virgola), tool, abil (caratteristiche che aumenta, separate da virgola), feat, equip, desc
+- skill: abil (caratteristica: "str", "dex", "con", "int", "wis" o "cha"), desc, hide (true SOLO se il manuale dice di non usare un'abilità standard: allora name è il nome di quell'abilità)
 - rule: desc
 - magic_item: category, rarity, attunement (true/false), desc
-- equipment: category, cost, damage, properties, ac, desc
+- equipment: category ("Arma", "Armatura" o "Equipaggiamento"), cost, damage (es. "1d8"), damage_type (es. "taglienti"), properties, ac (formula, es. "12 + Des (max 2)"), weight, desc
 Non inventare nulla che non sia nel testo. Ignora indici, crediti e narrativa.
 
 TESTO:
@@ -2350,30 +2401,63 @@ class ImportIn(BaseModel):
     campaign_id: str = Field(default="", max_length=24)
     category: Literal["Regolamento", "Ambientazione", "Avventura", "Homebrew"] = "Regolamento"
     description: str = Field(default="", max_length=500)
+    mode: Literal["add", "replace"] = "add"
     file: str = Field(max_length=200, pattern=r"^/api/files/[a-f0-9]{24}\?k=[A-Za-z0-9_\-]+$")
+
+
+MANUAL_TYPES = {"application/pdf": "pdf", "text/markdown": "text", "text/plain": "text", "application/json": "json"}
+
+
+def json_items(raw: bytes) -> list:
+    """A JSON manual: [{kind, name, data}] or {"items": [...]}; no AI needed."""
+    try:
+        got = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(422, "JSON non valido")
+    got = got.get("items") if isinstance(got, dict) else got
+    return collect(got if isinstance(got, list) else [], set(), [])
+
+
+def collect(items: list, seen: set, found: list) -> list:
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        kind, name, data = it.get("kind"), str(it.get("name") or "").strip()[:120], it.get("data")
+        if kind not in HB_KINDS or not name or not isinstance(data, dict) or (kind, name.lower()) in seen or len(found) >= 400:
+            continue
+        seen.add((kind, name.lower()))
+        found.append({"kind": kind, "name": name, "data": clean_item(data)})
+    return found
 
 
 def clean_item(data: dict) -> dict:
     out = {}
     for k, v in list(data.items())[:20]:
         if k == "levels" and isinstance(v, list):
-            out[k] = [{"level": max(1, min(20, int(x.get("level") or 1))), "name": str(x.get("name") or "")[:80], "text": str(x.get("text") or "")[:3000]} for x in v[:60] if isinstance(x, dict) and str(x.get("level") or "1").isdigit() and x.get("name")]
+            out[k] = [{"level": max(1, min(20, int(x.get("level") or 1))), "name": str(x.get("name") or "")[:80], "text": str(x.get("text") or "")[:3000],
+                       **({"type": str(x["type"])[:20]} if x.get("type") else {}), **({"uses": str(x["uses"])[:40]} if x.get("uses") else {})}
+                      for x in v[:60] if isinstance(x, dict) and str(x.get("level") or "1").isdigit() and x.get("name")]
+        elif isinstance(v, list):
+            out[str(k)[:30]] = ("\n" if k == "traits" else ", ").join(str(x)[:400] for x in v[:40])[:8000]
         else:
             out[str(k)[:30]] = v if isinstance(v, (int, float, bool)) else str(v)[:8000]
     return out
 
 
-async def run_import(mid, uid: str, account: str, file: str):
-    """Reads the PDF into a list of found entries; the owner then reviews what to keep."""
+async def run_import(mid, uid: str, account: str, file: str, fmt: str = "pdf"):
+    """Reads the PDF or text manual into a list of found entries; the owner then reviews what to keep."""
     try:
         raw = await stored_bytes(file, uid)
-        if not raw or raw[:5] != b"%PDF-":
-            raise ValueError("pdf")
-        import fitz
-        def read():
-            with fitz.open(stream=raw, filetype="pdf") as doc:
-                return "\n".join(page.get_text() for page in doc), doc.page_count
-        text, pages = await asyncio.to_thread(read)
+        if fmt == "text":
+            text, pages = (raw or b"").decode("utf-8", "replace"), None
+        else:
+            if not raw or raw[:5] != b"%PDF-":
+                raise ValueError("pdf")
+            import fitz
+            def read():
+                with fitz.open(stream=raw, filetype="pdf") as doc:
+                    return "\n".join(page.get_text() for page in doc), doc.page_count
+            text, pages = await asyncio.to_thread(read)
         text = re.sub(r"[ \t]+", " ", text).strip()
         if len(text) < 200:
             raise ValueError("notext")
@@ -2390,12 +2474,7 @@ async def run_import(mid, uid: str, account: str, file: str):
                 raise
             except Exception:
                 items = []
-            for it in items if isinstance(items, list) else []:
-                kind, name, data = it.get("kind"), str(it.get("name") or "").strip()[:120], it.get("data")
-                if kind not in HB_KINDS or not name or not isinstance(data, dict) or (kind, name.lower()) in seen or len(found) >= 400:
-                    continue
-                seen.add((kind, name.lower()))
-                found.append({"kind": kind, "name": name, "data": clean_item(data)})
+            collect(items if isinstance(items, list) else [], seen, found)
             await db.manuals.update_one({"_id": mid}, {"$set": {"done": n + 1, "items": found}})
         await db.manuals.update_one({"_id": mid}, {"$set": {"status": "review"}})
     except Exception as exc:
@@ -2411,7 +2490,7 @@ def manual_out(d: dict, full: bool = False) -> dict:
     counts: dict = {}
     for it in items:
         counts[it["kind"]] = counts.get(it["kind"], 0) + 1
-    return {"id": str(d["_id"]), **{k: d.get(k) for k in ("name", "status", "done", "total", "pages", "cut", "error", "file", "size", "category", "description")}, "bookmarks": d.get("bookmarks") or [], "shared": d.get("shared") or [], "counts": counts, **({"items": items} if full else {})}
+    return {"id": str(d["_id"]), **{k: d.get(k) for k in ("name", "status", "done", "total", "pages", "cut", "error", "file", "size", "category", "description")}, "fmt": d.get("fmt", "pdf"), "mode": d.get("mode", "add"), "bookmarks": d.get("bookmarks") or [], "shared": d.get("shared") or [], "counts": counts, **({"items": items} if full else {})}
 
 
 async def my_manual(mid: str, user: dict) -> dict:
@@ -2436,17 +2515,24 @@ async def import_manual(body: ImportIn, user: User):
     mine = [m async for m in db.manuals.find({"owner_id": uid, "status": {"$ne": "error"}}, {"size": 1})]
     if (count is not None and len(mine) >= count) or rec["size"] > per_file * 1024 * 1024 or sum(m.get("size", 0) for m in mine) + rec["size"] > total * 1024 * 1024:
         raise HTTPException(402, "plan_manuals")
-    if rec["content_type"] != "application/pdf":
-        raise HTTPException(415, "Serve un file PDF")
-    res = await db.manuals.insert_one({"owner_id": uid, "size": rec["size"], "name": body.name.strip()[:120], "category": body.category, "description": body.description.strip(), "file": body.file, "status": "stored", "done": 0, "total": 0, "items": [], "bookmarks": [], "shared": [], "ts": time.time()})
+    fmt = MANUAL_TYPES.get(rec["content_type"])
+    if not fmt:
+        raise HTTPException(415, "Serve un file PDF, Markdown, TXT o JSON")
+    items = json_items(await stored_bytes(body.file, uid) or b"") if fmt == "json" else []
+    if fmt == "json" and not items:
+        raise HTTPException(422, "Il JSON non contiene contenuti riconosciuti")
+    res = await db.manuals.insert_one({"owner_id": uid, "size": rec["size"], "name": body.name.strip()[:120], "category": body.category, "description": body.description.strip(), "file": body.file, "fmt": fmt, "mode": body.mode,
+                                       "status": "review" if items else "stored", "done": 0, "total": 0, "items": items, "bookmarks": [], "shared": [], "ts": time.time()})
     return {"id": str(res.inserted_id)}
 
 
 @api.post("/my/manuals/{mid}/read")
 async def read_manual(mid: str, user: User):
-    """Optional: the AI reads the stored PDF into playable homebrew (one AI credit)."""
+    """Optional: the AI reads the stored PDF or text into playable homebrew (Adventurer or Master plan, one AI credit)."""
     d = await my_manual(mid, user)
     uid = user["user_id"]
+    if user["tier"] == "free":
+        raise HTTPException(402, "plan_manual_ai")
     if d["status"] != "stored":
         raise HTTPException(409, "Questo manuale è già stato letto")
     if await db.manuals.find_one({"owner_id": uid, "status": "running", "ts": {"$gt": time.time() - 1800}}):
@@ -2454,7 +2540,7 @@ async def read_manual(mid: str, user: User):
     account = await ai_account(user, "")
     await ai_spend(account)
     await db.manuals.update_one({"_id": d["_id"]}, {"$set": {"status": "running", "done": 0, "total": 0, "error": None, "ts": time.time()}})
-    task = asyncio.create_task(run_import(d["_id"], uid, account, d["file"]))
+    task = asyncio.create_task(run_import(d["_id"], uid, account, d["file"], d.get("fmt", "pdf")))
     import_tasks.add(task)
     task.add_done_callback(import_tasks.discard)
     return {"ok": True}
@@ -2469,6 +2555,7 @@ class ManualEdit(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     category: Literal["Regolamento", "Ambientazione", "Avventura", "Homebrew"] | None = None
     description: str | None = Field(default=None, max_length=500)
+    mode: Literal["add", "replace"] | None = None
     bookmarks: list[Bookmark] | None = Field(default=None, max_length=100)
     shared: list[str] | None = Field(default=None, max_length=30)
 
@@ -2523,16 +2610,24 @@ async def get_manual(mid: str, user: User):
 
 class KeepIn(BaseModel):
     keep: list[int] = Field(max_length=400)
+    edits: dict[str, dict[str, Any]] = Field(default={}, max_length=400)  # index -> {name, data} changed in the preview
 
 
 @api.post("/my/manuals/{mid}/keep")
 async def keep_manual(mid: str, body: KeepIn, user: User):
-    """The owner's review: only the ticked entries stay in the manual."""
+    """The owner's review: only the ticked entries stay in the manual, with the owner's edits."""
     d = await my_manual(mid, user)
     if d["status"] in ("running", "stored"):
         raise HTTPException(409, "Importazione non ancora completata")
     keep = set(body.keep)
-    items = [it for i, it in enumerate(d.get("items") or []) if i in keep]
+    items = []
+    for i, it in enumerate(d.get("items") or []):
+        if i not in keep:
+            continue
+        ed = body.edits.get(str(i)) or {}
+        name = str(ed.get("name") or it["name"]).strip()[:120] or it["name"]
+        data = clean_item(ed["data"]) if isinstance(ed.get("data"), dict) else it["data"]
+        items.append({"kind": it["kind"], "name": name, "data": data})
     await db.manuals.update_one({"_id": d["_id"]}, {"$set": {"items": items, "status": "ready"}})
     return manual_out({**d, "items": items, "status": "ready"})
 
@@ -2555,11 +2650,13 @@ async def use_manual(mid: str, body: UseIn, user: User):
 
 async def apply_manual(d: dict, cid: str, uid: str) -> int:
     mid = str(d["_id"])
-    man = await db.homebrew.insert_one(Homebrew(kind="manual", name=d["name"], data={"file": d.get("file", ""), "file_name": d["name"], "pages": d.get("pages"), "library": mid}, campaign_id=cid, owner_id=uid).to_mongo())
+    man = await db.homebrew.insert_one(Homebrew(kind="manual", name=d["name"], data={"file": d.get("file", ""), "file_name": d["name"], "pages": d.get("pages"), "library": mid, "mode": d.get("mode", "add")}, campaign_id=cid, owner_id=uid).to_mongo())
     docs = [Homebrew(kind=it["kind"], name=it["name"], data={**it["data"], "source": "pdf", "manual": str(man.inserted_id)}, campaign_id=cid, owner_id=uid).to_mongo() for it in d.get("items") or []]
     if docs:
         await db.homebrew.insert_many(docs)
     await db.campaigns.update_one({"_id": oid(cid)}, {"$set": {"has_pdf": True}})
+    if d.get("mode") == "replace":
+        await set_replace(cid, str(man.inserted_id))
     return len(docs)
 
 

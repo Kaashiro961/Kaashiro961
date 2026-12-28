@@ -27,9 +27,9 @@ export function applyPack(pack) {
 const ABK = [["str", /\b(str|for|forza|strength)/], ["dex", /\b(dex|des|destrezza|dexterity)/], ["con", /\b(con|cos|costituzione|constitution)/], ["int", /\b(int|intelligenza|intelligence)/], ["wis", /\b(wis|sag|saggezza|wisdom)/], ["cha", /\b(cha|car|carisma|charisma)/]];
 const abil = (t) => { const x = String(t || "").toLowerCase(); return ABK.filter(([, re]) => re.test(x)).map(([k]) => k); };
 let hbKey = "", hbUndo = [];
-export function applyHomebrew(list) {
-  const rows = (list || []).filter((h) => h.kind === "class" || h.kind === "species" || h.kind === "subclass");
-  const key = rows.map((h) => `${h.id}:${JSON.stringify(h.data || {}).length}:${h.name}`).join("|");
+export function applyHomebrew(list, coreOff = false) {
+  const rows = (list || []).filter((h) => ["class", "species", "subclass", "background", "skill"].includes(h.kind));
+  const key = `${coreOff}|` + rows.map((h) => `${h.id}:${JSON.stringify(h.data || {}).length}:${h.name}`).join("|");
   if (key === hbKey) return;
   hbUndo.reverse().forEach((f) => f()); hbUndo = []; hbKey = key; version += 1;
   const add = (arr, items, map) => { arr.push(...items); items.forEach((x) => { if (map) map[x.id] = x; }); hbUndo.push(() => { items.forEach((x) => { const i = arr.indexOf(x); if (i >= 0) arr.splice(i, 1); if (map) delete map[x.id]; }); }); };
@@ -53,9 +53,33 @@ export function applyHomebrew(list) {
     if (added) cls.features[at] = [...(cls.features[at] || []), "Subclass"];
     hbUndo.push(() => { const i = cls.subs.indexOf(h.name); if (i >= 0) cls.subs.splice(i, 1); cls.hbSubs = had; if (added) cls.features[at] = cls.features[at].filter((f) => f !== "Subclass"); });
   });
-  const sp = rows.filter((h) => h.kind === "species").map((h) => { const d = h.data || {}, m = parseFloat(String(d.speed || "").replace(",", ".")); return { id: `hb_${h.id}`, group: "Homebrew", n: [h.name, h.name], homebrew: true, book: bookOf(h), desc: d.desc || "", lin: [], size: /piccol|small/i.test(d.size || "") ? "S" : "M", speed: m > 0 && m < 40 ? m : 9 }; });
+  const sp = rows.filter((h) => h.kind === "species").map((h) => { const d = h.data || {}, m = parseFloat(String(d.speed || "").replace(",", ".")); return { id: `hb_${h.id}`, group: "Homebrew", n: [h.name, h.name], homebrew: true, book: bookOf(h), desc: [d.traits, d.desc].filter(Boolean).join("\n\n"), lin: [], size: /piccol|small/i.test(d.size || "") ? "S" : "M", speed: m > 0 && m < 40 ? m : 9 }; });
   add(SPECIES, sp, SPECIE);
   if (sp.length && !SPECIES_GROUPS.includes("Homebrew")) add(SPECIES_GROUPS, ["Homebrew"]);
+  // Skills and backgrounds of the manuals: read by rulesOf() through HB_RULES.
+  const slug = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "");
+  const sk = rows.filter((h) => h.kind === "skill");
+  HB_RULES.hide = new Set(sk.filter((h) => h.data?.hide).map((h) => slug(h.name)));
+  HB_RULES.skills = sk.filter((h) => !h.data?.hide).map((h) => [`hbk_${slug(h.name).slice(0, 24) || h.id}`, h.name, h.name, abil(h.data?.abil)[0] || "int", h.data?.desc || "", true]);
+  HB_RULES.only = coreOff && HB_RULES.skills.length >= 6;  // a Total Conversion with its own full skill list
+  HB_RULES.backgrounds = rows.filter((h) => h.kind === "background").map((h) => {
+    const d = h.data || {}, ab = abil(d.abil);
+    return { id: `hb_${h.id}`, n: [h.name, h.name], homebrew: true, book: bookOf(h), note: [d.desc, d.equip && `• ${d.equip}`].filter(Boolean).join("\n"), skillNames: String(d.skills || ""),
+      abil: [...new Set([...ab, "str", "dex", "con", "int", "wis", "cha"])].slice(0, Math.max(3, ab.length)), feat: d.feat || "", tool: d.tool || "", equip: "", gold: 0 };
+  });
+  HB_RULES.coreOff = coreOff;
+  hbUndo.push(() => { Object.assign(HB_RULES, { skills: [], hide: new Set(), backgrounds: [], only: false, coreOff: false }); });
+}
+export const HB_RULES = { skills: [], hide: new Set(), backgrounds: [], only: false, coreOff: false };
+// The rules of a campaign: its manuals' skills and backgrounds join (or, in Total Conversion, replace) the base ones.
+export function withManuals(p) {
+  const slug = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "");
+  const base = HB_RULES.only ? p.skills.filter(([k]) => k === "perception") : p.skills.filter(([k, en, it]) => k === "perception" || !(HB_RULES.hide.has(slug(en)) || HB_RULES.hide.has(slug(it)) || HB_RULES.hide.has(k)));
+  const skills = [...base, ...HB_RULES.skills.filter(([k]) => !base.some((s) => s[0] === k))];
+  const find = (name) => { const n = slug(name); return skills.find(([k, en, it]) => slug(en) === n || slug(it) === n || k === n)?.[0]; };
+  const bgs = HB_RULES.backgrounds.map((b) => ({ ...b, skills: b.skillNames.split(/[,;]| e | and /).map(find).filter(Boolean) }));
+  const backgrounds = [...(HB_RULES.coreOff && bgs.length ? [] : p.backgrounds), ...bgs];
+  return { ...p, skills, backgrounds, BACKGROUND: { ...p.BACKGROUND, ...Object.fromEntries(bgs.map((b) => [b.id, b])) } };
 }
 // Homebrew spells belong to every list; homebrew caster classes may pick from all spells.
 export const spellFits = (s, classes = []) => !!s.homebrew || classes.some((c) => String(c).startsWith("hb_") || (s.classes || []).includes(c));

@@ -1,6 +1,6 @@
 import { BACKGROUND, BACKGROUNDS, CLASS, CLASSES, SKILLS, SPECIE, SPECIES, SPECIES_GROUPS } from "@/data/rules";
 import { uid } from "@/lib/api";
-import { packVersion } from "@/lib/privatePack";
+import { packVersion, withManuals } from "@/lib/privatePack";
 import { INV_FEATURES, INV_SUBCLASSES } from "@/data/invClasses";
 
 export const RULESETS = [
@@ -137,4 +137,4 @@ return { STD, INV };
 };
 // Rebuilt when the private content pack is loaded or removed.
 let built = null, builtFor = -1;
-export const rulesOf = (ruleset) => { if (builtFor !== packVersion()) { built = build(); builtFor = packVersion(); } return ruleset === "investigator" ? built.INV : built.STD; };
+export const rulesOf = (ruleset) => { if (builtFor !== packVersion()) { const b = build(); built = { STD: withManuals(b.STD), INV: withManuals(b.INV) }; builtFor = packVersion(); } return ruleset === "investigator" ? built.INV : built.STD; };

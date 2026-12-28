@@ -70,7 +70,9 @@ export function buildCompendium(homebrew = [], srd = null) {
     if (h.kind === "class") out.classes.push(it("classes", `hbc-${h.id}`, n, "Homebrew", `Homebrew${d.hd ? ` · ${d.hd}` : ""}`, [R("Hit die", "Dado vita", d.hd), R("Primary ability", "Caratteristica primaria", d.prim), R("Saving throws", "Tiri salvezza", d.saves), R("Training", "Addestramento", d.train)], d.desc || "", { homebrew: true }));
     if (h.kind === "species") out.species.push(it("species", `hbs-${h.id}`, n, "Homebrew", "Homebrew", [R("Size", "Taglia", d.size), R("Speed", "Velocità", d.speed)], d.desc || "", { homebrew: true }));
     if (h.kind === "rule") out.rules.push(it("rules", h.id, n, "Homebrew", L2("Rule", "Regola"), [], d.desc || "", { homebrew: true }));
-    if (h.kind === "equipment") out.equipment.push(it("equipment", h.id, n, d.category || "Gear", d.category || "Gear", [R("Cost", "Costo", d.cost), R("Damage", "Danni", d.damage), R("Properties", "Proprietà", d.properties), R("Armor Class", "Classe Armatura", d.ac)], d.desc || "", { homebrew: true }));
+    if (h.kind === "equipment") out.equipment.push(it("equipment", h.id, n, d.category || "Gear", d.category || "Gear", [R("Cost", "Costo", d.cost), R("Damage", "Danni", [d.damage, d.damage_type].filter(Boolean).join(" ")), R("Properties", "Proprietà", d.properties), R("Armor Class", "Classe Armatura", d.ac), R("Weight", "Peso", d.weight)], d.desc || "", { homebrew: true }));
+    if (h.kind === "background") out.backgrounds.push(it("backgrounds", `hb_${h.id}`, n, "Homebrew", "Background", [R("Skills", "Abilità", d.skills), R("Ability scores", "Caratteristiche", d.abil), R("Feat", "Talento", d.feat), R("Tool", "Strumento", d.tool), R("Equipment", "Equipaggiamento", d.equip)], d.desc || "", { homebrew: true }));
+    if (h.kind === "skill" && !d.hide) out.skills.push(it("skills", `hbk_${h.id}`, n, "Homebrew", "Homebrew", [R("Ability", "Caratteristica", d.abil)], d.desc || "", { homebrew: true }));
   });
   return out;
 }
@@ -84,7 +86,7 @@ export function useCompendium(cid) {
   const offKey = (camp?.books_off || []).join(",");
   // Manuals switched off for the campaign give nothing to builders, pickers and lists.
   const active = useMemo(() => { const off = offKey ? offKey.split(",") : []; return homebrew && homebrew.filter((h) => !off.includes(h.kind === "manual" ? h.id : h.data?.manual)); }, [homebrew, offKey]);
-  applyHomebrew(active);
+  applyHomebrew(active, offKey.split(",").includes("core"));
   return useMemo(() => {
     const out = buildCompendium(active || [], srd || null);
     out.coreOff = offKey.split(",").includes("core");
