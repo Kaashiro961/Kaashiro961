@@ -11,7 +11,7 @@ import { reportConversion } from "@/lib/googleAds";
 import { PayModal } from "@/components/PayPalCheckout";
 
 // [base, handbook-owner price, intro price for the first 3 months]
-const PRICES = { player_monthly: ["0,99"], player_yearly: ["10"], adv_monthly: ["2,99", "1,99", "1,49"], adv_yearly: ["29", "19"], pro_monthly: ["5,99", "3,99", "2,49"], pro_yearly: ["59", "39"] };
+const PRICES = { player_monthly: ["0,99"], player_yearly: ["10"], adv_monthly: ["2,99", "1,99", "1,49"], adv_yearly: ["29", "19", "25,50"], pro_monthly: ["5,99", "4,99", "2,99"], pro_yearly: ["59", "49", "50"] };
 const ORDER = ["free", "player", "adv", "pro"];
 
 const CARDS = {
@@ -68,12 +68,14 @@ function Compare({ L, tier }) {
 
 function usePayment(ret, qc) {
   const [paying, setPaying] = useState(ret ? "wait" : "");
+  const [starts, setStarts] = useState(0);
   useEffect(() => {
     if (paying !== "wait" || !ret) return undefined;
     let stop = false, n = 0;
     const tick = async () => {
       const r = await api.post("/paypal/confirm", ret).catch((e) => (e.response?.status === 404 ? { status: "failed" } : null));
       if (stop) return;
+      if (r?.status === "paid" && r.queued) { setPaying("queued"); setStarts(r.starts); qc.invalidateQueries({ queryKey: ["me"] }); return; }
       if (r?.status === "paid") {
         const key = `ads_conv_${ret.id}`;
         if (!sessionStorage.getItem(key)) { reportConversion("PURCHASE", { value: Number(r.amount) || 0, currency: "EUR", transaction_id: ret.id }); sessionStorage.setItem(key, "1"); }
@@ -85,7 +87,7 @@ function usePayment(ret, qc) {
     tick();
     return () => { stop = true; };
   }, [paying, ret, qc]);
-  return paying;
+  return [paying, starts];
 }
 
 function Card({ t, me, L, busy, buy }) {
@@ -94,7 +96,7 @@ function Card({ t, me, L, busy, buy }) {
   const yearly = PRICES[`${t}_yearly`];
   const canBuy = me && t !== "free" && !me.pro_forever && !cur;
   const lower = paid && ORDER.indexOf(t) < ORDER.indexOf(me.tier);
-  const until = me?.pro_until ? new Date(me.pro_until * 1000).toLocaleDateString() : "";
+  const until = me?.pro_until ? new Date((me.pro_mode === "auto" && !me.pro_cancelled && me.next_charge ? me.next_charge : me.pro_until) * 1000).toLocaleDateString() : "";
   return (
     <section className={`panel flex flex-col p-6 ${cur ? "border-amber-500/60" : ""}`} data-testid={`plan-${t}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -122,13 +124,14 @@ function Card({ t, me, L, busy, buy }) {
 function Notices({ paying, me, L, pathname }) {
   return <>
     {paying === "wait" && <p className="mt-6 rounded-md border border-amber-500/40 p-3 text-sm" data-testid="payment-wait">{L("Checking the payment with PayPal…", "Sto verificando il pagamento con PayPal…")}</p>}
+    {paying === "queued" && <p className="mt-6 rounded-md border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm text-emerald-200" data-testid="payment-queued">{L(`Payment confirmed: your new plan is booked and starts on ${new Date(starts * 1000).toLocaleDateString()}, when the current one ends.`, `Pagamento confermato: il nuovo piano è prenotato e parte il ${new Date(starts * 1000).toLocaleDateString()}, alla scadenza di quello attuale.`)}</p>}
     {paying === "scheduled" && <p className="mt-6 rounded-md border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm text-emerald-200" data-testid="payment-scheduled">{me?.trial ? L("Automatic renewal active: your 14 free days have started, PayPal charges only when they end.", "Rinnovo automatico attivo: i tuoi 14 giorni gratis sono partiti, PayPal addebita solo alla loro fine.") : L("Automatic renewal active: PayPal charges at the end of the period you already paid.", "Rinnovo automatico attivo: PayPal addebita alla fine del periodo che hai già pagato.")}</p>}
     {paying === "paid" && <p className="mt-6 rounded-md border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm text-emerald-200" data-testid="payment-ok">{L("Payment confirmed by PayPal: your plan is active. Thank you!", "Pagamento confermato da PayPal: il tuo piano è attivo. Grazie!")}</p>}
     {paying === "failed" && <p className="mt-6 rounded-md border border-red-500/50 p-3 text-sm text-red-200" data-testid="payment-failed">{L("PayPal has not confirmed the payment. If you were charged, reload this page in a minute.", "PayPal non ha confermato il pagamento. Se ti è stato addebitato, ricarica questa pagina tra un minuto.")}</p>}
     {(pathname.endsWith("/cancel") || paying === "cancelled") && <p className="mt-6 rounded-md border p-3 text-sm text-muted-foreground" data-testid="payment-cancelled">{L("Payment cancelled, nothing was charged.", "Pagamento annullato, non è stato addebitato nulla.")}</p>}
     {me?.pro_status === "past_due" && <p className="mt-6 rounded-md border border-red-500/50 p-3 text-sm text-red-200" data-testid="payment-past-due">{L("PayPal could not charge your renewal: the plan stays active while PayPal retries.", "PayPal non è riuscito ad addebitare il rinnovo: il piano resta attivo mentre PayPal riprova.")} {me.paypal_manage && <a href={me.paypal_manage} target="_blank" rel="noreferrer" className="underline">{L("Fix it on PayPal", "Sistemalo su PayPal")}</a>}</p>}
     {me && !me.pro_forever && !me.trial_used && me.tier === "free" && <p className="mt-6 flex gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100" data-testid="plan-trial-offer"><Gift className="h-5 w-5 shrink-0" />{L("14 days free on any plan: with automatic renewal PayPal charges only after 14 days (cancel before and you pay nothing); with manual payment you start right away without paying.", "14 giorni gratis su qualsiasi piano: con il rinnovo automatico PayPal addebita solo dopo 14 giorni (se annulli prima non paghi nulla); con il pagamento manuale parti subito senza pagare.")}</p>}
-    {me && <p className="mt-3 flex gap-2 rounded-md border border-amber-400/50 bg-amber-400/10 p-3 text-sm text-amber-100" data-testid="plan-pack-discount"><BookOpen className="h-5 w-5 shrink-0" /><span>{L("With the Investigator's Handbook (lifetime pack) Adventurer costs 1,99 €/month or 19 €/year and Master 3,99 €/month or 39 €/year, forever. In the 30 days after buying it, the first 3 months are half price (1,49 € and 2,49 €).", "Con il Manuale dell'Investigatore (pacchetto a vita) Avventuriero costa 1,99 €/mese o 19 €/anno e Master 3,99 €/mese o 39 €/anno, per sempre. Nei 30 giorni dopo l'acquisto i primi 3 mesi sono a metà prezzo (1,49 € e 2,49 €).")} {!me.inv_pack && <Link to="/manuali" className="underline" data-testid="plan-pack-link">{L("See the handbook", "Vedi il manuale")}</Link>}</span></p>}
+    {me && <p className="mt-3 flex gap-2 rounded-md border border-amber-400/50 bg-amber-400/10 p-3 text-sm text-amber-100" data-testid="plan-pack-discount"><BookOpen className="h-5 w-5 shrink-0" /><span>{L("With the Investigator's Handbook (lifetime pack), for 30 days after buying it: half price for the first 3 months (Adventurer 1,49 € and Master 2,99 € a month) or a discounted first year (Adventurer 25,50 €, Master 50 €). After that, or if you subscribe later, 1 € less every month forever: Adventurer 1,99 €/month or 19 €/year, Master 4,99 €/month or 49 €/year.", "Con il Manuale dell'Investigatore (pacchetto a vita), nei 30 giorni dopo l'acquisto: metà prezzo per i primi 3 mesi (Avventuriero 1,49 € e Master 2,99 € al mese) oppure il primo anno scontato (Avventuriero 25,50 €, Master 50 €). Dopo, o se ti abboni più tardi, 1 € in meno ogni mese per sempre: Avventuriero 1,99 €/mese o 19 €/anno, Master 4,99 €/mese o 49 €/anno.")} {!me.inv_pack && <Link to="/manuali" className="underline" data-testid="plan-pack-link">{L("See the handbook", "Vedi il manuale")}</Link>}</span></p>}
     {me && !me.pro_forever && <p className="mt-3 rounded-md border p-3 text-sm text-muted-foreground" data-testid="plan-change-info">{L("You can change plan whenever you want, to a more expensive or a cheaper one: a higher plan starts right away, a cheaper one starts when your current plan ends, so you never lose days you paid for.", "Puoi cambiare piano quando vuoi, sia verso uno più costoso sia verso uno meno costoso: il piano superiore parte subito, quello meno costoso parte alla scadenza del piano attuale, così non perdi mai giorni già pagati.")}</p>}
     {me?.inv_pack && me.pack_offer_days > 0 && !me.plus && <p className="mt-6 rounded-md border border-amber-400/60 bg-amber-400/10 p-3 text-sm text-amber-100" data-testid="plan-pack-offer">{L(`Welcome offer: start an Adventurer or Master subscription within ${me.pack_offer_days} days to get 50% off the first 3 months, plus the handbook-owner price forever!`, `Offerta di benvenuto: attiva un abbonamento Avventuriero o Master entro ${me.pack_offer_days} giorni per avere il 50% di sconto sui primi 3 mesi, più il prezzo ridotto da possessore del Manuale per sempre!`)}</p>}
   </>;
@@ -143,7 +146,7 @@ export default function Plan() {
   const sessionId = ret?.id;
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
   const [pay, setPay] = useState(null);
-  const paying = usePayment(ret, qc);
+  const [paying, starts] = usePayment(ret, qc);
   const buy = (tier, period) => setPay({ tier, period });
   const busy = "";
   const cancel = async () => {
@@ -165,7 +168,7 @@ export default function Plan() {
       <p className="mt-10 text-sm text-muted-foreground" data-testid="plan-manuals-link">{L("Looking for the Investigator's Handbook and its Lifetime Pack?", "Cerchi il Manuale dell'Investigatore e il suo Pacchetto a Vita?")} <Link to="/manuali" className="text-amber-300 underline">{L("Open the Manuals page", "Apri la pagina Manuali")}</Link></p>
       <Modal open={welcome} onClose={() => setWelcome(false)} title={L("Welcome to the investigation, Detective!", "Benvenuto nell'indagine, Detective!")} testid="pack-welcome">
         <div className="space-y-3 text-sm"><p>{L("The Investigator's Handbook and the Clue Board are now unlocked forever on your account.", "Il Manuale dell'Investigatore e la Clue Board sono ora sbloccati per sempre sul tuo account.")}</p>
-          <p className="rounded-md border border-amber-400/50 bg-amber-400/10 p-3 text-amber-100">{L("Exclusive offer: 50% off your first 3 months on Adventurer (€1.49/mo) or Master (€2.49/mo) if activated within 30 days, then the handbook-owner price forever (Adventurer €1.99/mo or €19/yr, Master €3.99/mo or €39/yr).", "Offerta esclusiva: 50% di sconto sui primi 3 mesi di Avventuriero (1,49 €/mese) o Master (2,49 €/mese) se ti abboni entro 30 giorni, poi il prezzo da possessore del Manuale per sempre (Avventuriero 1,99 €/mese o 19 €/anno, Master 3,99 €/mese o 39 €/anno).")}</p>
+          <p className="rounded-md border border-amber-400/50 bg-amber-400/10 p-3 text-amber-100">{L("Exclusive offer: within 30 days, 50% off your first 3 months on Adventurer (€1.49/mo) or Master (€2.99/mo), or the first year at €25.50 / €50; then the handbook-owner price forever (Adventurer €1.99/mo or €19/yr, Master €4.99/mo or €49/yr).", "Offerta esclusiva: entro 30 giorni, 50% di sconto sui primi 3 mesi di Avventuriero (1,49 €/mese) o Master (2,99 €/mese), oppure il primo anno a 25,50 € / 50 €; poi il prezzo da possessore del Manuale per sempre (Avventuriero 1,99 €/mese o 19 €/anno, Master 4,99 €/mese o 49 €/anno).")}</p>
           <div className="flex flex-wrap gap-2"><Link to="/manuali" className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" data-testid="pack-welcome-pdf">{L("Read your Handbook", "Leggi il tuo Manuale")}</Link><Button variant="secondary" onClick={() => setWelcome(false)} data-testid="pack-welcome-claim">{L("Claim 50% off", "Richiedi il 50% di sconto")}</Button></div></div>
       </Modal>
       {me?.plus && me.has_subscription && !me.pro_forever && !me.pro_cancelled && <div className="mt-6"><Button size="sm" variant="outline" onClick={cancel} data-testid="plan-cancel">{me.trial ? L("Cancel before the trial ends", "Annulla prima della fine della prova") : L("Cancel renewal", "Annulla il rinnovo")}</Button></div>}

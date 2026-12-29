@@ -44,8 +44,10 @@ SCOPED = ["entities", "characters", "sessions", "maps", "events", "homebrew"]
 INDEXES: dict[str, list[IndexModel]] = {
     **{name: [IndexModel([("campaign_id", ASCENDING)], name="campaign_id")] for name in SCOPED},
     "campaigns": [IndexModel([("owner_id", ASCENDING)], name="owner_id"), IndexModel([("members.user_id", ASCENDING)], name="member_id"), IndexModel([("invite_code", ASCENDING)], name="invite_code")],
-    "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True), IndexModel([("stripe_subscription_id", ASCENDING)], name="stripe_sub"), IndexModel([("paypal_subscription_id", ASCENDING)], name="paypal_sub")],
-    "payment_transactions": [IndexModel([("session_id", ASCENDING)], name="session_id"), IndexModel([("capture_id", ASCENDING)], name="capture_id", sparse=True)],
+    "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True), IndexModel([("stripe_subscription_id", ASCENDING)], name="stripe_sub"), IndexModel([("paypal_subscription_id", ASCENDING)], name="paypal_sub"), IndexModel([("paypal_cancel_pending", ASCENDING)], name="pp_cancel_pending", sparse=True)],
+    "payment_transactions": [IndexModel([("session_id", ASCENDING)], name="session_id"), IndexModel([("capture_id", ASCENDING)], name="capture_id", sparse=True),
+                             IndexModel([("user_id", ASCENDING), ("provider", ASCENDING), ("lookup_key", ASCENDING), ("payment_status", ASCENDING), ("created_ts", ASCENDING)], name="pp_recent")],
+    "paypal_events": [IndexModel([("status", ASCENDING), ("lock", ASCENDING)], name="status_lock")],
     "rtc_signals": [IndexModel([("at", ASCENDING)], name="ttl", expireAfterSeconds=120), IndexModel([("sid", ASCENDING), ("to", ASCENDING)], name="sid_to")],
     "rtc_peers": [IndexModel([("at", ASCENDING)], name="ttl", expireAfterSeconds=120), IndexModel([("sid", ASCENDING)], name="sid")],
 }
@@ -268,9 +270,9 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
                 await pp_sync_sub(doc["paypal_subscription_id"])
         doc = await db.users.find_one({"user_id": uid}) or doc
     if (doc.get("pro_until") or 0) <= time.time() and doc.get("pro_next_plan") and (doc.get("pro_next_until") or 0) > time.time():
-        # The current plan ended: the cheaper plan bought in advance starts now.
-        await db.users.update_one({"user_id": uid, "pro_next_plan": doc["pro_next_plan"]}, {"$set": {"pro_plan": doc["pro_next_plan"], "pro_until": doc["pro_next_until"], "pro_status": "active"},
-                                                                                         "$unset": {"pro_next_plan": "", "pro_next_until": ""}})
+        # The current plan ended: the cheaper plan bought in advance starts now (only if nothing changed in the meantime).
+        await db.users.update_one({"user_id": uid, "pro_next_plan": doc["pro_next_plan"], "pro_next_until": doc["pro_next_until"], "pro_until": {"$lte": time.time()}},
+                                  {"$set": {"pro_plan": doc["pro_next_plan"], "pro_until": doc["pro_next_until"], "pro_status": "active"}, "$unset": {"pro_next_plan": "", "pro_next_until": "", "pro_next_paid": ""}})
         doc = await db.users.find_one({"user_id": uid}) or doc
     until = doc.get("pro_until") or 0
     tier = tier_of(doc)
@@ -280,7 +282,7 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
             "pro_until": until, "pro_cancelled": bool(doc.get("pro_cancelled")), "pro_plan": doc.get("pro_plan") or "",
             "has_subscription": bool(doc.get("stripe_subscription_id") or doc.get("paypal_subscription_id")), "pro_mode": doc.get("pro_mode") or ("stripe" if doc.get("stripe_subscription_id") else ""),
             "pro_status": doc.get("pro_status") or "", "paypal_manage": pp.manage_url(doc.get("pp_mode")) if doc.get("paypal_subscription_id") else "",
-            "next_plan": doc.get("pro_next_plan") or "", "next_charge": doc.get("pp_next_billing") or 0,
+            "next_plan": doc.get("pro_next_plan") or "", "next_until": doc.get("pro_next_until") if doc.get("pro_next_paid") else 0, "next_charge": doc.get("pp_next_billing") or 0,
             "trial": not forever and until > time.time() and (doc.get("pro_plan") == "trial" or (doc.get("trial_until") or 0) > time.time()), "trial_used": bool(doc.get("trial_started"))}
 
 
@@ -3583,10 +3585,10 @@ async def pp_price(user: dict, key: str, mode: str) -> tuple[str, str, bool]:
     """(amount in EUR, PayPal plan key, welcome offer) for this user; only the server decides the price."""
     loyal = user["inv_pack"] and key != PACK and FAM(key) != "player"
     price_key = f"{key}_pack" if loyal else key
-    intro = loyal and key.endswith("monthly") and user["pack_offer_days"] > 0 and key in pp.INTRO
-    if intro and mode == "manual":
-        used = await db.payment_transactions.count_documents({"user_id": user["user_id"], "provider": "paypal", "kind": "order", "intro": True, "payment_status": "paid"})
-        intro = used < 3
+    intro = loyal and user["pack_offer_days"] > 0 and key in pp.INTRO
+    if intro and mode == "manual":  # paid one by one: the offer covers the first 3 monthly payments or the first yearly one
+        used = await db.payment_transactions.count_documents({"user_id": user["user_id"], "provider": "paypal", "kind": "order", "intro": True, "payment_status": "paid", "lookup_key": key})
+        intro = used < (3 if key.endswith("monthly") else 1)
     amount = pp.INTRO[key] if intro else pp.PRICES[price_key]
     return amount, (f"{key}_intro" if intro and mode == "auto" else price_key), intro
 
@@ -3607,7 +3609,7 @@ async def paypal_quote(body: PayPalIn, user: User):
 
 def pp_lower(user: dict, u: dict, key: str) -> bool:
     """A cheaper plan while a higher one is still paid: it starts when the current one ends."""
-    return key != PACK and not user["trial"] and user["tier"] != "free" and RANK[FAM(key)] < RANK[user["tier"]] and (u.get("pro_until") or 0) > time.time() + 3600
+    return key != PACK and not user["trial"] and user["tier"] != "free" and RANK[FAM(key)] < RANK[user["tier"]] and (u.get("pro_until") or 0) > time.time()
 
 
 def trial_free(user: dict) -> bool:
@@ -3619,9 +3621,17 @@ def pp_start(user: dict, u: dict, key: str) -> tuple[float, bool]:
     same plan is already paid (manual to automatic, trial, old Stripe), otherwise now (0)."""
     if trial_free(user):
         return 0, True  # the 14 free days are a trial cycle of the PayPal plan: they start when the buyer approves
-    if (FAM(u.get("pro_plan")) == FAM(key) or pp_lower(user, u, key)) and (u.get("pro_until") or 0) > time.time() + 3600 and not user["pro_forever"]:
-        return float(u["pro_until"]), False
+    if (FAM(u.get("pro_plan")) == FAM(key) or pp_lower(user, u, key)) and (u.get("pro_until") or 0) > time.time() and not user["pro_forever"]:
+        return max(float(u["pro_until"]), time.time() + 600), False  # PayPal needs a start a little in the future
     return 0, False
+
+
+_pp_locks: dict = {}
+
+
+def pp_lock(uid: str) -> asyncio.Lock:
+    """One payment update at a time per account (return page, webhooks and retries can arrive together)."""
+    return _pp_locks.setdefault(uid, asyncio.Lock())
 
 
 class TrialIn(BaseModel):
@@ -3645,7 +3655,9 @@ async def paypal_trial(body: TrialIn, user: User):
 @api.post("/paypal/checkout")
 async def paypal_checkout(body: PayPalIn, request: Request, user: User):
     hosts = {request.headers.get(h, "").split(",")[0].strip() for h in ("host", "x-forwarded-host", "x-original-host")} - {""}
-    if body.origin_url.removeprefix("https://") not in hosts:
+    allowed = {h.strip() for h in os.environ.get("PAYPAL_SITE_HOSTS", "").split(",") if h.strip()}
+    site = body.origin_url.removeprefix("https://")
+    if site not in hosts or (allowed and site not in allowed):
         logger.warning("paypal checkout refused origin %s (hosts %s)", body.origin_url, hosts)
         raise HTTPException(400, "bad_origin")  # the webhook and return pages are only ever registered on this site's own address
     u = await db.users.find_one({"user_id": user["user_id"]}) or {}
@@ -3669,7 +3681,7 @@ async def paypal_checkout(body: PayPalIn, request: Request, user: User):
         if mode == "auto" and not (cfg.get("webhooks") or {}).get(f"{body.origin_url}/api/paypal/webhook".replace(".", "_")):
             raise HTTPException(502, "paypal_webhook")  # renewals arrive by webhook: no automatic renewal without it
         amount, plan_key, intro = await pp_price(user, body.lookup_key, mode)
-        ref = f"{user['user_id']}-{body.lookup_key}-{mode}-{int(time.time() // 600)}"  # a double click inside 10 minutes reuses the same PayPal checkout
+        ref = f"{user['user_id']}-{body.lookup_key}-{mode}-{uuid.uuid4().hex}"  # repeated clicks are caught above by the pending checkout lookup
         back = f"{body.origin_url}/payment/paypal"
         if mode == "auto":
             start, trial = pp_start(user, u, body.lookup_key)
@@ -3727,6 +3739,11 @@ async def pp_grant_order(rec: dict, capture: dict):
     amt = capture.get("amount") or {}
     if capture.get("status") != "COMPLETED" or amt.get("currency_code") != "EUR" or amt.get("value") not in rec["amounts"]:
         return False
+    async with pp_lock(rec["user_id"]):
+        return await _pp_grant_order(rec, capture)
+
+
+async def _pp_grant_order(rec: dict, capture: dict):
     cur = await db.payment_transactions.find_one({"_id": rec["_id"]}) or rec
     if cur.get("payment_status") == "paid":
         return True
@@ -3738,7 +3755,7 @@ async def pp_grant_order(rec: dict, capture: dict):
         else:
             days = PLANS[rec["lookup_key"]] * 86400
             same = FAM(u.get("pro_plan")) == FAM(rec["lookup_key"]) and (u.get("pro_until") or 0) > now
-            lower = (u.get("pro_until") or 0) > now + 3600 and RANK[FAM(rec["lookup_key"])] < RANK[tier_of(u)] and not (u.get("trial_until") or 0) > now
+            lower = (u.get("pro_until") or 0) > now and RANK[FAM(rec["lookup_key"])] < RANK[tier_of(u)] and not (u.get("trial_until") or 0) > now
             if lower:  # cheaper plan: queued after the current one, whose days stay untouched
                 base = u.get("pro_next_until") if FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) and (u.get("pro_next_until") or 0) > u["pro_until"] else u["pro_until"]
                 patch = {"pro_next_plan": rec["lookup_key"], "pro_next_until": base + days, "pro_next_paid": True, "pro_mode": "manual", "pro_cancelled": True, "paypal_subscription_id": None}
@@ -3747,6 +3764,8 @@ async def pp_grant_order(rec: dict, capture: dict):
                 patch = {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "manual", "pro_status": "active", "pro_cancelled": True, "paypal_subscription_id": None, "trial_until": 0}
                 if not same:  # a higher plan replaces any cheaper plan that was waiting for the old expiry
                     patch.update(pro_next_plan="", pro_next_until=0, pro_next_paid=False)
+                elif u.get("pro_next_paid") and (u.get("pro_next_until") or 0) > (u.get("pro_until") or 0):
+                    patch["pro_next_until"] = u["pro_next_until"] + (until - u["pro_until"])  # the cheaper plan paid in advance moves after the renewal
         old = u.get("paypal_subscription_id") if rec["lookup_key"] != PACK and not u.get("pro_cancelled") else None
         await db.payment_transactions.update_one({"_id": rec["_id"], "grant": {"$exists": False}},
                                                  {"$set": {"grant": patch, "grant_at": now, "cancel_old": old, "capture_id": capture.get("id"), "prev_until": u.get("pro_until") or 0,
@@ -3755,11 +3774,14 @@ async def pp_grant_order(rec: dict, capture: dict):
     u = await db.users.find_one({"user_id": rec["user_id"]}) or {}
     grant, mark = dict(cur["grant"]), {"pp_last_grant": str(rec["_id"]), "pp_granted_at": time.time()}
     if u.get("pp_last_grant") != str(rec["_id"]) and (u.get("pp_granted_at") or 0) > (cur.get("grant_at") or 0) and rec["lookup_key"] != PACK:
-        # Retry after a newer grant: add this payment's days on top instead of overwriting the newer state.
+        # Retry after a newer grant: only this payment's days are added where the same plan still is, nothing else is overwritten.
         days = PLANS[rec["lookup_key"]] * 86400
-        field = "pro_next_until" if "pro_next_until" in grant else "pro_until"
-        grant = {k: v for k, v in grant.items() if k not in ("pro_until", "pro_next_until")}
-        await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {**grant, **mark}, "$inc": {field: days}})
+        field = "pro_until" if FAM(u.get("pro_plan")) == FAM(rec["lookup_key"]) else "pro_next_until" if FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) else ""
+        if field:
+            await db.users.update_one({"user_id": rec["user_id"]}, {"$set": mark, "$inc": {field: days}})
+        else:
+            logger.error("paypal payment %s granted late on a replaced plan: check it for a refund", rec["session_id"])
+            await db.users.update_one({"user_id": rec["user_id"]}, {"$set": mark})
     else:
         await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {**grant, **mark}})
     if cur.get("cancel_old"):
@@ -3780,21 +3802,49 @@ async def pp_sync_sub(sub_id: str) -> str:
     if sub.get("custom_id") != rec["user_id"]:
         return "mismatch"
     st, bi = sub.get("status"), sub.get("billing_info") or {}
+    async with pp_lock(rec["user_id"]):
+        return await _pp_sync_sub(sub_id, sub, st, bi)
+
+
+async def _pp_sync_sub(sub_id: str, sub: dict, st: str, bi: dict) -> str:
+    rec = await db.payment_transactions.find_one({"session_id": sub_id, "provider": "paypal"})
     last = bi.get("last_payment") or {}
     ts = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() if s else 0  # noqa: E731
     u = await db.users.find_one({"user_id": rec["user_id"]}) or {}
     mine = u.get("paypal_subscription_id") == sub_id
+    # Approved after a newer purchase (by another checkout): it must never replace that newer plan.
+    stale = not mine and rec.get("payment_status") not in ("paid", "scheduled") and u.get("pp_last_grant") != str(rec["_id"]) and (u.get("pp_granted_at") or 0) > (rec.get("created_ts") or 0)
+    days = PLANS[rec["lookup_key"]] * 86400
     if st == "ACTIVE" and last and (last.get("amount") or {}).get("currency_code") == "EUR" and (last.get("amount") or {}).get("value") in rec["amounts"]:
-        end = ts(bi.get("next_billing_time")) or ts(last.get("time")) + PLANS[rec["lookup_key"]] * 86400
+        end = ts(bi.get("next_billing_time")) or ts(last.get("time")) + days
         unpaid = rec.get("payment_status") != "paid"
+        if stale:  # already charged: the money counts as days on top (or after) the current plan, and this renewal stops
+            now = time.time()
+            if FAM(u.get("pro_plan")) == FAM(rec["lookup_key"]) or RANK[FAM(rec["lookup_key"])] > RANK[tier_of(u)]:
+                same = FAM(u.get("pro_plan")) == FAM(rec["lookup_key"])
+                extra = {"pro_until": (max(now, u.get("pro_until") or 0) if same else now) + days, "pro_plan": rec["lookup_key"]}
+            else:
+                base = max(u.get("pro_until") or 0, u.get("pro_next_until") or 0) if FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) else (u.get("pro_until") or 0)
+                extra = {"pro_next_plan": rec["lookup_key"], "pro_next_until": base + days, "pro_next_paid": True}
+            await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {**extra, "pp_last_grant": str(rec["_id"]), "pp_granted_at": now}})
+            await pp_cancel_old(rec["user_id"], sub_id)
+            await db.payment_transactions.update_one({"_id": rec["_id"]}, {"$set": {"status": "superseded", "payment_status": "paid", "updated_at": now_iso()}})
+            return "paid"
         keep = (u.get("pro_until") or 0) if mine or (unpaid and FAM(u.get("pro_plan")) == FAM(rec["lookup_key"])) else 0  # days already paid on the same plan are kept
         until = max(end + 2 * 86400, keep)
         if unpaid or mine:  # account first, then the transaction: a crash in between is redone by the next sync
             old = u.get("paypal_subscription_id")
-            done = {"pro_next_plan": "", "pro_next_until": "", "pro_next_paid": ""} if FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) or (unpaid and RANK[FAM(rec["lookup_key"])] >= RANK[FAM(u.get("pro_plan"))]) else {}
+            done = {"pro_next_plan": "", "pro_next_until": "", "pro_next_paid": ""} if FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) or (unpaid and RANK[FAM(rec["lookup_key"])] > RANK[FAM(u.get("pro_plan"))]) else {}
+            extra = {}
+            if not done and u.get("pro_next_paid") and (u.get("pro_next_until") or 0) > (u.get("pro_until") or 0) and until > (u.get("pro_until") or 0):
+                extra["pro_next_until"] = u["pro_next_until"] + (until - u["pro_until"])  # a cheaper plan paid in advance moves after the renewal
+            if rec.get("trial") and not u.get("trial_started"):
+                extra["trial_started"] = time.time()
+            if unpaid:
+                extra.update(pp_granted_at=time.time(), pp_last_grant=str(rec["_id"]))
             await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "auto", "pro_status": "active", "pp_mode": rec.get("pp_mode"),
-                                                                             "pro_cancelled": False, "paypal_subscription_id": sub_id, "pp_synced": time.time(), "trial_until": 0, "pp_next_billing": end,
-                                                                             **({"pp_granted_at": time.time()} if unpaid else {})}, **({"$unset": done} if done else {})})
+                                                                             "pro_cancelled": False, "paypal_subscription_id": sub_id, "pp_synced": time.time(), "trial_until": 0, "pp_next_billing": end, **extra},
+                                                                    **({"$unset": done} if done else {})})
             if unpaid and old and old != sub_id:
                 await pp_cancel_old(rec["user_id"], old)
             await db.payment_transactions.update_one({"_id": rec["_id"], "payment_status": {"$ne": "paid"}}, {"$set": {"status": "completed", "payment_status": "paid", "updated_at": now_iso()}})
@@ -3803,13 +3853,14 @@ async def pp_sync_sub(sub_id: str) -> str:
         # Approved with a later first charge (free trial, switch at expiry, cheaper plan): nothing paid yet, the access already granted stays.
         nb = ts(bi.get("next_billing_time")) or rec.get("start") or 0
         if rec.get("payment_status") != "scheduled":
-            if (u.get("pp_granted_at") or 0) > (rec.get("created_ts") or 0) or (rec.get("trial") and u.get("trial_started")):
+            if stale or (rec.get("trial") and u.get("trial_started")):
                 # An old checkout approved after a newer purchase (or a second trial): it is stopped, the newer plan stays.
                 await pp_cancel_old(rec["user_id"], sub_id)
                 await db.payment_transactions.update_one({"_id": rec["_id"]}, {"$set": {"status": "superseded", "payment_status": "superseded", "updated_at": now_iso()}})
                 return "cancelled"
             old = u.get("paypal_subscription_id")
-            patch = {"pro_mode": "auto", "pro_cancelled": False, "paypal_subscription_id": sub_id, "pp_synced": time.time(), "pp_mode": rec.get("pp_mode"), "pp_next_billing": nb, "pp_granted_at": time.time()}
+            patch = {"pro_mode": "auto", "pro_cancelled": False, "paypal_subscription_id": sub_id, "pp_synced": time.time(), "pp_mode": rec.get("pp_mode"), "pp_next_billing": nb,
+                     "pp_granted_at": time.time(), "pp_last_grant": str(rec["_id"])}
             if rec.get("trial"):
                 patch.update(pro_plan=rec["lookup_key"], pro_status="trial", trial_started=time.time(), trial_until=nb, pro_until=nb)
             elif RANK[FAM(rec["lookup_key"])] < RANK[tier_of(u)] and (u.get("pro_until") or 0) > time.time():
@@ -3863,7 +3914,9 @@ async def paypal_confirm(body: PayPalConfirmIn, user: User):
         if exc.status == 422:
             return {"status": "failed"}
         raise HTTPException(502, "paypal_unavailable")
-    return {"status": status, "amount": rec["amount"], "lookup_key": rec["lookup_key"]}
+    u = await db.users.find_one({"user_id": user["user_id"]}) or {}
+    queued = status == "paid" and FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) and (u.get("pro_until") or 0) > time.time()
+    return {"status": status, "amount": rec["amount"], "lookup_key": rec["lookup_key"], "queued": queued, "starts": u.get("pro_until") if queued else 0}
 
 
 async def pp_failed_email(rec: dict):
@@ -3891,9 +3944,9 @@ async def pp_refund(capture_id: str = "", sale_id: str = ""):
         await db.payment_transactions.update_one({"_id": rec["_id"]}, {"$set": {"status": "refunded" if full else "partially_refunded", "updated_at": now_iso()}})
         if not full or rec.get("refunded"):
             return
-        await db.payment_transactions.update_one({"_id": rec["_id"]}, {"$set": {"refunded": True}})
         if rec["lookup_key"] == PACK:
             await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"has_investigator_pack": False}})
+            await db.payment_transactions.update_one({"_id": rec["_id"]}, {"$set": {"refunded": True}})
             return
         u = await db.users.find_one({"user_id": rec["user_id"]}) or {}
         days, now = PLANS[rec["lookup_key"]] * 86400, time.time()
@@ -3904,25 +3957,32 @@ async def pp_refund(capture_id: str = "", sale_id: str = ""):
         if field == "pro_until" and rec.get("granted_until") and abs((u.get("pro_until") or 0) - rec["granted_until"]) < 5 and (rec.get("prev_until") or 0) > now:
             patch = {"pro_until": rec["prev_until"], "pro_plan": rec.get("prev_plan")}
         elif field == "pro_next_until" and FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]):
-            patch = {"pro_next_until": max(u.get("pro_until") or 0, (u.get("pro_next_until") or 0) - unused)}
+            left = (u.get("pro_next_until") or 0) - unused
+            # nothing of the booked cheaper plan left: the booking goes away, so it never blocks a new choice
+            patch = {"pro_next_until": left} if left > (u.get("pro_until") or 0) else {"pro_next_plan": "", "pro_next_until": 0, "pro_next_paid": False}
+        elif field == "pro_next_until" and FAM(u.get("pro_plan")) == FAM(rec["lookup_key"]) and unused:  # the booked plan already started
+            patch = {"pro_until": max(now, (u.get("pro_until") or 0) - unused)}
         elif field == "pro_until" and FAM(u.get("pro_plan")) == FAM(rec["lookup_key"]) and unused:
             patch = {"pro_until": max(now, (u.get("pro_until") or 0) - unused)}
         else:  # period already used, or a plan already replaced: the current plan is not touched
+            await db.payment_transactions.update_one({"_id": rec["_id"]}, {"$set": {"refunded": True}})
             return
         await db.users.update_one({"user_id": rec["user_id"]}, {"$set": patch})
+        await db.payment_transactions.update_one({"_id": rec["_id"]}, {"$set": {"refunded": True}})  # marked only after the access change
         return
     sale = await pp.call("GET", f"/v1/payments/sale/{sale_id}")
     rec = await db.payment_transactions.find_one({"session_id": sale.get("billing_agreement_id"), "provider": "paypal"})
     if not rec:
         return
     full = sale.get("state") == "refunded"
-    done = await db.paypal_refunds.update_one({"_id": sale_id}, {"$setOnInsert": {"full": full, "user_id": rec["user_id"], "at": now_iso()}}, upsert=True)
-    if full and done.upserted_id:
-        u = await db.users.find_one({"user_id": rec["user_id"]}) or {}
-        paid_at = datetime.fromisoformat(str(sale.get("create_time") or "1970-01-01T00:00:00Z").replace("Z", "+00:00")).timestamp()
-        unused = max(0, paid_at + PLANS[rec["lookup_key"]] * 86400 - time.time())  # a period already used up is not taken back
-        if unused and u.get("paypal_subscription_id") == rec["session_id"]:
-            await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_until": max(time.time(), (u.get("pro_until") or 0) - unused)}})
+    if not full or await db.paypal_refunds.find_one({"_id": f"{sale_id}:full"}):
+        return  # partial refunds are only recorded by PayPal; a full one is applied once
+    u = await db.users.find_one({"user_id": rec["user_id"]}) or {}
+    paid_at = datetime.fromisoformat(str(sale.get("create_time") or "1970-01-01T00:00:00Z").replace("Z", "+00:00")).timestamp()
+    unused = max(0, paid_at + PLANS[rec["lookup_key"]] * 86400 - time.time())  # a period already used up is not taken back
+    if unused and u.get("paypal_subscription_id") == rec["session_id"]:
+        await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_until": max(time.time(), (u.get("pro_until") or 0) - unused)}})
+    await db.paypal_refunds.update_one({"_id": f"{sale_id}:full"}, {"$setOnInsert": {"user_id": rec["user_id"], "at": now_iso()}}, upsert=True)
 
 
 async def pp_handle(event: dict):

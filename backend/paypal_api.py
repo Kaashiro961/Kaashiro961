@@ -7,8 +7,10 @@ import httpx
 
 # Prices in EUR, VAT included, decided only here. Keys match the plan lookup keys of the app.
 PRICES = {"player_monthly": "0.99", "player_yearly": "10.00", "adv_monthly": "2.99", "adv_yearly": "29.00", "pro_monthly": "5.99", "pro_yearly": "59.00",
-          "adv_monthly_pack": "1.99", "adv_yearly_pack": "19.00", "pro_monthly_pack": "3.99", "pro_yearly_pack": "39.00", "inv_pack": "9.99"}
-INTRO = {"adv_monthly": "1.49", "pro_monthly": "2.49"}  # welcome offer for handbook owners: first 3 months
+          "adv_monthly_pack": "1.99", "adv_yearly_pack": "19.00", "pro_monthly_pack": "4.99", "pro_yearly_pack": "49.00", "inv_pack": "9.99"}
+# Welcome offer for handbook owners (30 days after buying it): half price for 3 months; yearly = 3 half months + 7 full months.
+INTRO = {"adv_monthly": "1.49", "pro_monthly": "2.99", "adv_yearly": "25.50", "pro_yearly": "50.00"}
+CATALOG = "v2"  # bump when prices change: new PayPal plans are created, existing subscriptions keep theirs
 NAMES = {"player": "Grimvault Giocatore", "adv": "Grimvault Avventuriero", "pro": "Grimvault Master", "inv": "Pacchetto Investigatore a Vita"}
 EVENTS = ["PAYMENT.SALE.COMPLETED", "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED", "BILLING.SUBSCRIPTION.ACTIVATED", "BILLING.SUBSCRIPTION.CANCELLED",
           "BILLING.SUBSCRIPTION.SUSPENDED", "BILLING.SUBSCRIPTION.EXPIRED", "BILLING.SUBSCRIPTION.PAYMENT.FAILED", "BILLING.SUBSCRIPTION.UPDATED",
@@ -86,8 +88,8 @@ def plan_body(product_id: str, key: str, intro: bool, trial: bool = False) -> di
     regular = PRICES[f"{key}_pack"] if intro else PRICES[key]
     cycles = [{"frequency": {"interval_unit": "DAY", "interval_count": 14}, "tenure_type": "TRIAL", "sequence": 1, "total_cycles": 1,
                "pricing_scheme": {"fixed_price": {"currency_code": "EUR", "value": "0"}}}] if trial else []
-    if intro:
-        cycles.append({"frequency": {"interval_unit": unit, "interval_count": 1}, "tenure_type": "TRIAL", "sequence": len(cycles) + 1, "total_cycles": 3,
+    if intro:  # monthly: 3 discounted months; yearly: the first discounted year
+        cycles.append({"frequency": {"interval_unit": unit, "interval_count": 1}, "tenure_type": "TRIAL", "sequence": len(cycles) + 1, "total_cycles": 3 if unit == "MONTH" else 1,
                        "pricing_scheme": {"fixed_price": {"currency_code": "EUR", "value": INTRO[key]}}})
     cycles.append({"frequency": {"interval_unit": unit, "interval_count": 1}, "tenure_type": "REGULAR", "sequence": len(cycles) + 1, "total_cycles": 0,
                    "pricing_scheme": {"fixed_price": {"currency_code": "EUR", "value": regular}}})
@@ -105,7 +107,7 @@ def plan_keys() -> list[tuple[str, str, bool, bool]]:
 
 async def ensure_catalog(cfg: dict) -> dict:
     """Creates the missing products and plans (idempotent by request id); returns the updated config."""
-    prods, plans = dict(cfg.get("products") or {}), dict(cfg.get("plans") or {})
+    prods, plans = dict(cfg.get("products") or {}), dict(cfg.get("plans") or {}) if cfg.get("catalog") == CATALOG else {}
     for fam in ("player", "adv", "pro"):
         if fam not in prods:
             p = await call("POST", "/v1/catalogs/products", {"name": NAMES[fam], "description": "Abbonamento Grimvault, prezzi IVA inclusa", "type": "SERVICE", "category": "SOFTWARE"},
@@ -114,9 +116,9 @@ async def ensure_catalog(cfg: dict) -> dict:
     for pid, key, intro, trial in plan_keys():
         if pid not in plans:
             body = plan_body(prods[key.split("_")[0]], key, intro, trial)
-            p = await call("POST", "/v1/billing/plans", body, request_id=f"gv-plan-{pid}-{mode()}-v1")
+            p = await call("POST", "/v1/billing/plans", body, request_id=f"gv-plan-{pid}-{mode()}-{CATALOG}")
             plans[pid] = p["id"]
-    return {**cfg, "products": prods, "plans": plans}
+    return {**cfg, "products": prods, "plans": plans, "catalog": CATALOG}
 
 
 async def ensure_webhook(url: str, known: dict) -> str:

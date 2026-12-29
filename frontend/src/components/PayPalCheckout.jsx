@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { useL } from "@/lib/i18n";
 
 // Display prices only: the server decides and checks the real amount.
-export const PP_PRICES = { player_monthly: ["0,99"], player_yearly: ["10"], adv_monthly: ["2,99", "1,99", "1,49"], adv_yearly: ["29", "19"], pro_monthly: ["5,99", "3,99", "2,49"], pro_yearly: ["59", "39"] };
+export const PP_PRICES = { player_monthly: ["0,99"], player_yearly: ["10"], adv_monthly: ["2,99", "1,99", "1,49"], adv_yearly: ["29", "19", "25,50"], pro_monthly: ["5,99", "4,99", "2,99"], pro_yearly: ["59", "49", "50"] };
 const NAMES = { player: ["Player", "Giocatore"], adv: ["Adventurer", "Avventuriero"], pro: ["Master", "Master"] };
 
 export async function startPayPal(lookup_key, mode, L) {
@@ -77,7 +77,7 @@ export function PayModal({ tier, me, onClose, initial = "monthly", initialMode =
           {quote?.lower && <div className="mt-1 text-xs text-amber-200" data-testid="pay-summary-lower">{L(`Cheaper plan: it starts on ${day(quote.start || me.pro_until)}, when your current plan ends; until then you keep your current plan.`, `Piano meno costoso: parte il ${day(quote.start || me.pro_until)}, alla scadenza del piano attuale; fino ad allora tieni il piano attuale.`)}</div>}
           {quote?.trial && <div className="mt-1 text-xs text-emerald-300" data-testid="pay-summary-trial">{L(`14 days free: the first charge is on ${day(quote.start)}. Cancel before then and you pay nothing.`, `14 giorni gratis: il primo addebito è il ${day(quote.start)}. Se annulli prima non paghi nulla.`)}</div>}
           {quote?.start > 0 && !quote.trial && !quote.lower && <div className="mt-1 text-xs text-emerald-300" data-testid="pay-summary-start">{L(`No double payment: the first charge is on ${day(quote.start)}, when your current plan ends.`, `Nessun doppio pagamento: il primo addebito è il ${day(quote.start)}, alla scadenza del piano attuale.`)}</div>}
-          {intro && <div className="mt-1 text-xs text-emerald-300" data-testid="pay-summary-offer">{mode === "auto" ? L(`Welcome offer: ${price} € for the first 3 months, then ${p[1]} €.`, `Offerta di benvenuto: ${price} € per i primi 3 mesi, poi ${p[1]} €.`) : L("Welcome offer: valid on your first 3 monthly payments.", "Offerta di benvenuto: vale sui tuoi primi 3 pagamenti mensili.")}</div>}
+          {intro && <div className="mt-1 text-xs text-emerald-300" data-testid="pay-summary-offer">{period === "yearly" ? L(`Welcome offer: the first year at ${price} €, then ${p[1]} € a year.`, `Offerta di benvenuto: il primo anno a ${price} €, poi ${p[1]} € all'anno.`) : mode === "auto" ? L(`Welcome offer: ${price} € for the first 3 months, then ${p[1]} €.`, `Offerta di benvenuto: ${price} € per i primi 3 mesi, poi ${p[1]} €.`) : L("Welcome offer: valid on your first 3 monthly payments.", "Offerta di benvenuto: vale sui tuoi primi 3 pagamenti mensili.")}</div>}
           <div className="mt-1 text-xs text-muted-foreground">{L("VAT included. You can pay with your PayPal account or a card through PayPal.", "IVA inclusa. Puoi pagare con il conto PayPal o con una carta tramite PayPal.")}</div>
         </div>
         <PayPalButton busy={busy || !quote?.amount} onClick={go} testid="pay-paypal">{L("Pay with", "Paga con")}</PayPalButton>
