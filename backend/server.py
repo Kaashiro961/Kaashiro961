@@ -3585,10 +3585,11 @@ async def pp_price(user: dict, key: str, mode: str) -> tuple[str, str, bool]:
     """(amount in EUR, PayPal plan key, welcome offer) for this user; only the server decides the price."""
     loyal = user["inv_pack"] and key != PACK and FAM(key) != "player"
     price_key = f"{key}_pack" if loyal else key
-    intro = loyal and user["pack_offer_days"] > 0 and key in pp.INTRO
+    intro = loyal and key in pp.INTRO and (user["pack_offer_days"] > 0 or mode == "manual")
     if intro and mode == "manual":  # paid one by one: the offer covers the first 3 monthly payments or the first yearly one
         used = await db.payment_transactions.count_documents({"user_id": user["user_id"], "provider": "paypal", "kind": "order", "intro": True, "payment_status": "paid", "lookup_key": key})
-        intro = used < (3 if key.endswith("monthly") else 1)
+        # started inside the 30 days: the remaining discounted payments stay valid after the window
+        intro = used < (3 if key.endswith("monthly") else 1) and (user["pack_offer_days"] > 0 or used > 0)
     amount = pp.INTRO[key] if intro else pp.PRICES[price_key]
     return amount, (f"{key}_intro" if intro and mode == "auto" else price_key), intro
 
@@ -3834,7 +3835,7 @@ async def _pp_sync_sub(sub_id: str, sub: dict, st: str, bi: dict) -> str:
         until = max(end + 2 * 86400, keep)
         if unpaid or mine:  # account first, then the transaction: a crash in between is redone by the next sync
             old = u.get("paypal_subscription_id")
-            done = {"pro_next_plan": "", "pro_next_until": "", "pro_next_paid": ""} if FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) or (unpaid and RANK[FAM(rec["lookup_key"])] > RANK[FAM(u.get("pro_plan"))]) else {}
+            done = {"pro_next_plan": "", "pro_next_until": "", "pro_next_paid": ""} if FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) or (unpaid and RANK[FAM(rec["lookup_key"])] > RANK.get(FAM(u.get("pro_plan")), 0)) else {}
             extra = {}
             if not done and u.get("pro_next_paid") and (u.get("pro_next_until") or 0) > (u.get("pro_until") or 0) and until > (u.get("pro_until") or 0):
                 extra["pro_next_until"] = u["pro_next_until"] + (until - u["pro_until"])  # a cheaper plan paid in advance moves after the renewal

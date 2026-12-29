@@ -379,3 +379,9 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Correzioni iteration_18: upgrade azzera il piano prenotato; un piano prenotato non pagato (rinnovo automatico) si può sostituire; annullando il rinnovo il piano prenotato non pagato viene tolto.
 - Aperti iteration_18: rinnovo stesso piano non sposta il piano prenotato già pagato; promozione con snapshot vecchio; downgrade nell'ultima ora; rimborso di piano prenotato già promosso/scaduto; data sulla scheda +2 giorni; x-forwarded-host fidato; checkout vecchio approvato nel ramo pagato; doppio trial/doppio rinnovo concorrenti; ordine manuale ripetuto entro 10 min riusa ordine pagato (Request-Id); Settings non mostra il piano prenotato; messaggio "attivo" per acquisto in coda; indici mancanti.
 
+
+## 2026-12-29 PayPal reliability pass (iteration 19)
+- Fixed: plans page crash after a paid downgrade (Notices `starts`), first automatic sync for brand-new subscribers (no previous plan), manual Handbook intro payments remaining valid after the 30-day window once started.
+- Open (iteration_19 report): races on queued downgrade bookings (R-BUG-408/417/418/419/423/429/407), stale/duplicate charges (377/425/427/428/431), refund retries (422/372/420/421), trial resync (409), intro on auto switch (430), origin allow-list fail-open (394), price display on buttons (426/432), indexes (405/371).
+- PayPal Live still pending (Live credentials + real purchase/refund check).
+

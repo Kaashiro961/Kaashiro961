@@ -121,7 +121,7 @@ function Card({ t, me, L, busy, buy }) {
   );
 }
 
-function Notices({ paying, me, L, pathname }) {
+function Notices({ paying, starts, me, L, pathname }) {
   return <>
     {paying === "wait" && <p className="mt-6 rounded-md border border-amber-500/40 p-3 text-sm" data-testid="payment-wait">{L("Checking the payment with PayPal…", "Sto verificando il pagamento con PayPal…")}</p>}
     {paying === "queued" && <p className="mt-6 rounded-md border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm text-emerald-200" data-testid="payment-queued">{L(`Payment confirmed: your new plan is booked and starts on ${new Date(starts * 1000).toLocaleDateString()}, when the current one ends.`, `Pagamento confermato: il nuovo piano è prenotato e parte il ${new Date(starts * 1000).toLocaleDateString()}, alla scadenza di quello attuale.`)}</p>}
@@ -161,7 +161,7 @@ export default function Plan() {
       <h1 className="mt-4 font-display text-4xl text-amber-100">{L("Plans", "Piani")}</h1>
       <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{L("Every plan is personal: what you unlock is for your account. Players at a table each choose their own plan.", "Ogni piano è personale: quello che sblocchi vale per il tuo account. Al tavolo ogni giocatore sceglie il proprio piano.")}</p>
       <p className="mt-2 text-xs text-muted-foreground"><Link to="/impostazioni" className="underline hover:text-amber-300" data-testid="plan-settings">{L("Manage or cancel subscription", "Gestisci o annulla l'abbonamento")}</Link></p>
-      <Notices paying={paying} me={me} L={L} pathname={pathname} />
+      <Notices paying={paying} starts={starts} me={me} L={L} pathname={pathname} />
       <div className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-4">{ORDER.map((t) => <Card key={t} t={t} me={me} L={L} busy={busy} buy={buy} />)}</div>
       <Compare L={L} tier={me?.tier} />
       {pay && <PayModal tier={pay.tier} initial={pay.period} me={me} onClose={() => setPay(null)} />}
