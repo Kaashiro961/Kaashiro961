@@ -37,9 +37,9 @@ def base(m: str | None = None) -> str:
     return "https://api-m.paypal.com" if (m or mode()) == "live" else "https://api-m.sandbox.paypal.com"
 
 
-def manage_url() -> str:
+def manage_url(m: str | None = None) -> str:
     """Where a buyer fixes the card or stops an automatic payment."""
-    return "https://www.paypal.com/myaccount/autopay/" if mode() == "live" else "https://www.sandbox.paypal.com/myaccount/autopay/"
+    return "https://www.paypal.com/myaccount/autopay/" if (m or mode()) == "live" else "https://www.sandbox.paypal.com/myaccount/autopay/"
 
 
 async def token() -> str:
@@ -49,7 +49,10 @@ async def token() -> str:
     forced = os.environ.get("PAYPAL_MODE")
     tries = [forced] if forced in ("live", "sandbox") else ["live", "sandbox"]
     for m in tries:
-        r = await _client.post(f"{base(m)}/v1/oauth2/token", auth=(cid, os.environ["PAYPAL_CLIENT_SECRET"]), data={"grant_type": "client_credentials"}, headers={"Accept": "application/json"})
+        try:
+            r = await _client.post(f"{base(m)}/v1/oauth2/token", auth=(cid, os.environ["PAYPAL_CLIENT_SECRET"]), data={"grant_type": "client_credentials"}, headers={"Accept": "application/json"})
+        except httpx.HTTPError as exc:
+            raise PayPalError(0, f"network: {exc}")
         if r.status_code == 401 and m != tries[-1]:
             continue
         if r.is_error:
@@ -65,7 +68,10 @@ async def call(method: str, path: str, body=None, request_id: str | None = None,
     headers = {"Accept": "application/json", "Content-Type": "application/json", "Authorization": f"Bearer {await token()}"}
     if request_id:
         headers["PayPal-Request-Id"] = request_id[:100]
-    r = await _client.request(method, base() + path, json=body if content is None else None, content=content, headers=headers)
+    try:
+        r = await _client.request(method, base() + path, json=body if content is None else None, content=content, headers=headers)
+    except httpx.HTTPError as exc:  # network failure: reported like any PayPal error, so callers retry instead of losing it
+        raise PayPalError(0, f"network: {exc}")
     if r.is_error:
         raise PayPalError(r.status_code, r.text)
     return r.json() if r.content else {}
@@ -75,23 +81,26 @@ def link(data: dict, *rels: str) -> str:
     return next((x["href"] for rel in rels for x in data.get("links", []) if x.get("rel") == rel), "")
 
 
-def plan_body(product_id: str, key: str, intro: bool) -> dict:
+def plan_body(product_id: str, key: str, intro: bool, trial: bool = False) -> dict:
     unit = "MONTH" if "monthly" in key else "YEAR"
     regular = PRICES[f"{key}_pack"] if intro else PRICES[key]
-    cycles = [{"frequency": {"interval_unit": unit, "interval_count": 1}, "tenure_type": "TRIAL", "sequence": 1, "total_cycles": 3,
-               "pricing_scheme": {"fixed_price": {"currency_code": "EUR", "value": INTRO[key]}}}] if intro else []
+    cycles = [{"frequency": {"interval_unit": "DAY", "interval_count": 14}, "tenure_type": "TRIAL", "sequence": 1, "total_cycles": 1,
+               "pricing_scheme": {"fixed_price": {"currency_code": "EUR", "value": "0"}}}] if trial else []
+    if intro:
+        cycles.append({"frequency": {"interval_unit": unit, "interval_count": 1}, "tenure_type": "TRIAL", "sequence": len(cycles) + 1, "total_cycles": 3,
+                       "pricing_scheme": {"fixed_price": {"currency_code": "EUR", "value": INTRO[key]}}})
     cycles.append({"frequency": {"interval_unit": unit, "interval_count": 1}, "tenure_type": "REGULAR", "sequence": len(cycles) + 1, "total_cycles": 0,
                    "pricing_scheme": {"fixed_price": {"currency_code": "EUR", "value": regular}}})
     label = {"MONTH": "mensile", "YEAR": "annuale"}[unit]
-    return {"product_id": product_id, "name": f"{NAMES[key.split('_')[0]]} {label}{' (offerta benvenuto)' if intro else ''}"[:127],
+    return {"product_id": product_id, "name": f"{NAMES[key.split('_')[0]]} {label}{' (offerta benvenuto)' if intro else ''}{' + 14 giorni gratis' if trial else ''}"[:127],
             "description": "Prezzo in EUR, IVA inclusa", "status": "ACTIVE", "billing_cycles": cycles,
             "payment_preferences": {"auto_bill_outstanding": True, "payment_failure_threshold": 2}}
 
 
-def plan_keys() -> list[tuple[str, str, bool]]:
-    """(plan id key, price key, welcome offer) for every recurring price."""
-    out = [(k, k, False) for k in PRICES if k != "inv_pack"]
-    return out + [(f"{k}_intro", k, True) for k in INTRO]
+def plan_keys() -> list[tuple[str, str, bool, bool]]:
+    """(plan id key, price key, welcome offer, 14-day free trial) for every recurring price."""
+    out = [(k, k, False) for k in PRICES if k != "inv_pack"] + [(f"{k}_intro", k, True) for k in INTRO]
+    return [(a, b, c, False) for a, b, c in out] + [(f"{a}_trial", b, c, True) for a, b, c in out]
 
 
 async def ensure_catalog(cfg: dict) -> dict:
@@ -102,9 +111,9 @@ async def ensure_catalog(cfg: dict) -> dict:
             p = await call("POST", "/v1/catalogs/products", {"name": NAMES[fam], "description": "Abbonamento Grimvault, prezzi IVA inclusa", "type": "SERVICE", "category": "SOFTWARE"},
                            request_id=f"gv-product-{fam}-{mode()}-v1")
             prods[fam] = p["id"]
-    for pid, key, intro in plan_keys():
+    for pid, key, intro, trial in plan_keys():
         if pid not in plans:
-            body = plan_body(prods[key.split("_")[0]], key, intro)
+            body = plan_body(prods[key.split("_")[0]], key, intro, trial)
             p = await call("POST", "/v1/billing/plans", body, request_id=f"gv-plan-{pid}-{mode()}-v1")
             plans[pid] = p["id"]
     return {**cfg, "products": prods, "plans": plans}

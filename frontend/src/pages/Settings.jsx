@@ -33,7 +33,7 @@ export default function Settings() {
     catch { toast.error(L("Could not cancel, try again in a moment.", "Annullamento non riuscito, riprova tra un momento.")); }
     setBusy(false);
   };
-  const mode = me?.pro_mode, until = me?.pro_until ? new Date(me.pro_until * 1000).toLocaleDateString() : "";
+  const mode = me?.pro_mode, until = me?.pro_until ? new Date((mode === "auto" && !me.pro_cancelled && me.next_charge ? me.next_charge : me.pro_until) * 1000).toLocaleDateString() : "";
   const state = !me?.plus || me.pro_forever ? "" : me.pro_status === "past_due" ? L("payment pending: PayPal is retrying", "pagamento in sospeso: PayPal sta riprovando") : me.pro_status === "suspended" ? `${L("suspended by PayPal, active until", "sospeso da PayPal, attivo fino al")} ${until}` : mode === "auto" && !me.pro_cancelled ? `${L("active, renews around", "attivo, si rinnova intorno al")} ${until}` : `${L("active until", "attivo fino al")} ${until}`;
   return (
     <div className="mx-auto max-w-3xl px-5 py-10" data-testid="settings-page">
