@@ -3497,6 +3497,10 @@ async def cancel_subscription(user: User):
     return {"ok": True}
 
 
+# Stripe events only touch accounts still on Stripe: after a switch to PayPal (pro_mode set) the PayPal entitlement wins.
+STRIPE_OWNED = {"pro_mode": {"$nin": ["manual", "auto", "trial"]}}
+
+
 @api.post("/stripe/webhook")
 async def stripe_webhook(request: Request):
     payload = await request.body()
@@ -3515,17 +3519,17 @@ async def stripe_webhook(request: Request):
     elif kind in ("customer.subscription.updated", "customer.subscription.deleted"):
         # Changes made in the Customer Portal: plan switch, cancellation, end of the subscription.
         if kind.endswith("deleted") or obj.get("status") in ("canceled", "unpaid", "incomplete_expired"):
-            await db.users.update_one({"stripe_subscription_id": obj["id"]}, {"$set": {"pro_until": time.time(), "pro_cancelled": True}})
+            await db.users.update_one({"stripe_subscription_id": obj["id"], **STRIPE_OWNED}, {"$set": {"pro_until": time.time(), "pro_cancelled": True}})
         else:
             item = ((obj.get("items") or {}).get("data") or [{}])[0]
             key, end = str((item.get("price") or {}).get("lookup_key") or "").removesuffix("_pack"), item.get("current_period_end") or obj.get("current_period_end")
             patch = {"pro_cancelled": bool(obj.get("cancel_at_period_end")), **({"pro_plan": key} if key in PLANS else {}), **({"pro_until": end + 2 * 86400} if end and obj.get("status") in ("active", "trialing") else {})}
-            await db.users.update_one({"stripe_subscription_id": obj["id"]}, {"$set": patch})
+            await db.users.update_one({"stripe_subscription_id": obj["id"], **STRIPE_OWNED}, {"$set": patch})
     elif kind == "invoice.paid" and obj.get("billing_reason") == "subscription_cycle":
         sub = obj.get("subscription") or ((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription")
         ends = [ln.get("period", {}).get("end") or 0 for ln in (obj.get("lines") or {}).get("data", [])]
         if sub and ends:
-            await db.users.update_one({"stripe_subscription_id": sub}, {"$set": {"pro_until": max(ends) + 2 * 86400}})
+            await db.users.update_one({"stripe_subscription_id": sub, **STRIPE_OWNED}, {"$set": {"pro_until": max(ends) + 2 * 86400}})
     return {"status": "ok"}
 
 
@@ -3708,7 +3712,7 @@ async def pp_grant_order(rec: dict, capture: dict):
         else:
             same = FAM(u.get("pro_plan")) == FAM(rec["lookup_key"]) and (u.get("pro_until") or 0) > now
             until = (max(now, u.get("pro_until") or 0) if same else now) + PLANS[rec["lookup_key"]] * 86400
-            patch = {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "manual", "pro_status": "active", "pro_cancelled": True, "paypal_subscription_id": None}
+            patch = {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "manual", "pro_status": "active", "pro_cancelled": True, "paypal_subscription_id": None, "trial_until": 0}
         old = u.get("paypal_subscription_id") if rec["lookup_key"] != PACK and not u.get("pro_cancelled") else None
         await db.payment_transactions.update_one({"_id": rec["_id"], "grant": {"$exists": False}},
                                                  {"$set": {"grant": patch, "cancel_old": old, "capture_id": capture.get("id"), "prev_until": u.get("pro_until") or 0,
@@ -3745,7 +3749,7 @@ async def pp_sync_sub(sub_id: str) -> str:
         if unpaid or mine:  # account first, then the transaction: a crash in between is redone by the next sync
             old = u.get("paypal_subscription_id")
             await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "auto", "pro_status": "active",
-                                                                             "pro_cancelled": False, "paypal_subscription_id": sub_id, "pp_synced": time.time()}})
+                                                                             "pro_cancelled": False, "paypal_subscription_id": sub_id, "pp_synced": time.time(), "trial_until": 0}})
             if unpaid and old and old != sub_id:
                 await pp_cancel_old(rec["user_id"], old)
             await db.payment_transactions.update_one({"_id": rec["_id"], "payment_status": {"$ne": "paid"}}, {"$set": {"status": "completed", "payment_status": "paid", "updated_at": now_iso()}})
@@ -3923,7 +3927,7 @@ async def stop_stripe_renewals():
     Accounts that fail (Stripe unreachable) stay marked as not stopped and are retried every 6 hours."""
     while True:
         failed = 0
-        async for u in db.users.find({"stripe_subscription_id": {"$nin": [None, ""]}, "pro_cancelled": {"$ne": True}}):
+        async for u in db.users.find({"stripe_subscription_id": {"$nin": [None, ""]}, "stripe_stopped": {"$ne": True}}):
             try:
                 await asyncio.to_thread(stripe.Subscription.modify, u["stripe_subscription_id"], cancel_at_period_end=True)
             except stripe.error.InvalidRequestError as exc:
@@ -3935,7 +3939,8 @@ async def stop_stripe_renewals():
                 failed += 1
                 logger.warning("stripe renewal not stopped for %s: %s", u.get("user_id"), exc)
                 continue
-            await db.users.update_one({"_id": u["_id"]}, {"$set": {"pro_cancelled": True, "stripe_stopped": True}})
+            await db.users.update_one({"_id": u["_id"]}, {"$set": {"stripe_stopped": True}})
+            await db.users.update_one({"_id": u["_id"], **STRIPE_OWNED}, {"$set": {"pro_cancelled": True}})  # a PayPal renewal flag is never overwritten
         await db.paypal_config.update_one({"_id": f"stripe_stopped_{ENV}"}, {"$set": {"at": now_iso(), "failed": failed}}, upsert=True)
         await asyncio.sleep(6 * 3600)
 

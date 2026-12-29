@@ -364,3 +364,11 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Frontend: PayPalCheckout.jsx (prezzo dal server via quote), Plan.jsx, Settings.jsx, Manuals.jsx.
 - Live: servono credenziali Live nello slot live di PAYPAL_CLIENT_ID/SECRET; poi pubblicare, acquisto reale di prova, rimborso dal PayPal dashboard (gestito dal webhook).
 - Aperti: vedi report iteration_16 (picker VTT, test flag giocatori, IA personaggio, solitaria master, ecc.).
+
+
+## 2026-12-29 — Prova 14 giorni con PayPal, scritta sconto Manuale, cambio modalità (iteration_17)
+- TRIAL_ON=True. Rinnovo automatico: start_time PayPal a +14 giorni (pp_start), transazione 'scheduled'. Pagamento manuale: POST /api/paypal/trial (14 giorni senza pagare, una volta per account).
+- pp_start: stesso piano già pagato → il rinnovo automatico parte alla scadenza attuale (nessun doppio addebito). /payments/cancel imposta pro_mode manual (passa al manuale).
+- Plan.jsx: banner prova + riga plan-pack-discount subito sotto, per tutti. Settings: "Passa al pagamento manuale" / "Passa al rinnovo automatico" (PayModal preimpostato).
+- Correzioni: eventi Stripe toccano solo account ancora su Stripe (STRIPE_OWNED); migrazione Stripe usa stripe_stopped e non sovrascrive pro_cancelled PayPal; i pagamenti PayPal azzerano trial_until.
+- Aperti dal report iteration_17: due rinnovi automatici con doppio clic; data di rinnovo mostrata +2 giorni; retry annullamento solo su richiesta autenticata; vecchio checkout di prova approvato dopo; rimborso stesso piano/periodo; retry grant che sovrascrive rinnovo successivo; prova avviata mentre si paga; rilevamento Live prima di Sandbox; origin_url non verificato per il webhook; prezzo mensile/annuale nel selettore; errore quote blocca i pulsanti; banner prova anche per chi non può usarla; prova automatica <14 giorni se si approva tardi; link PayPal sandbox prima del token; errore prova sempre "già usata".
