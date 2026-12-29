@@ -355,3 +355,12 @@ Webcam/mic call media, shared pings/audio/dice in the browser, player turn restr
 - Scheda personaggio ristrutturata: intestazione, striscia statistiche, colonna caratteristiche/abilità su desktop, schede Combattimento/Incantesimi/Inventario/Privilegi/Storia (Caratteristiche su mobile).
 - Stripe: sandbox gestito Emergent già collegato (webhook /api/stripe/webhook, automatic_tax). Per incassare davvero l'utente deve rivendicare l'account Stripe.
 - Aperti dal test parziale (iteration_16): giocatore può segnarsi personaggio di prova; nuova partita solitaria vista come sola lettura al primo avvio; data rinnovo prova +1 giorno; upgrade durante la prova; prova registrata come pagamento/conversione; bozza IA senza anteprima/annulla; VTT picker anche per i TS dei bersagli; Campaigns.jsx usa me.pro per i dadi; PF tirati in creazione non usano il picker; rimborso ritratto se il salvataggio fallisce; chat master "DM" senza soprannome; upload manuale piano Giocatore dice "letto dall'IA".
+
+
+## 2026-12-28 — Stripe → PayPal (Fase 1 Sandbox + correzioni + preparazione Live)
+- backend/paypal_api.py: OAuth (modalità Live/Sandbox rilevata dalle credenziali: prova Live, se 401 Sandbox; PAYPAL_MODE forza), catalogo prodotti/piani (PRICES, INTRO 3 cicli), ordini, abbonamenti, webhook (registrazione + verifica firma). Config per ambiente in db.paypal_config (_id sandbox|live).
+- server.py: /api/paypal/quote, /api/paypal/checkout (auto=subscription richiede webhook registrato; manual=order), /api/paypal/confirm, /api/paypal/webhook (paypal_events dedupe/lock/retry), pp_grant_order (grant salvato → account → paid), pp_sync_sub (stato riletto da PayPal, account prima di paid, giorni stesso piano mantenuti), pp_cancel_sub/pp_cancel_old (422 verificato con GET; retry paypal_cancel_pending), pp_refund (rimborsi vecchi non toccano un piano diverso), current_user risincronizza ogni ora vicino a scadenza.
+- Stripe: /payments/checkout 410; stop_stripe_renewals in loop ogni 6h finché tutti fermati; ex abbonati Stripe: pulsante "Continua con PayPal".
+- Frontend: PayPalCheckout.jsx (prezzo dal server via quote), Plan.jsx, Settings.jsx, Manuals.jsx.
+- Live: servono credenziali Live nello slot live di PAYPAL_CLIENT_ID/SECRET; poi pubblicare, acquisto reale di prova, rimborso dal PayPal dashboard (gestito dal webhook).
+- Aperti: vedi report iteration_16 (picker VTT, test flag giocatori, IA personaggio, solitaria master, ecc.).

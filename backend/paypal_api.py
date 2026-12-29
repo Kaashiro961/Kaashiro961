@@ -24,12 +24,17 @@ class PayPalError(Exception):
         self.status = status
 
 
+_found: dict = {}
+
+
 def mode() -> str:
-    return "live" if os.environ.get("PAYPAL_MODE") == "live" else "sandbox"
+    """Live or Sandbox follows the saved credentials (live keys only work on the live API); PAYPAL_MODE can force either."""
+    forced = os.environ.get("PAYPAL_MODE")
+    return forced if forced in ("live", "sandbox") else _found.get("mode", "sandbox")
 
 
-def base() -> str:
-    return "https://api-m.paypal.com" if mode() == "live" else "https://api-m.sandbox.paypal.com"
+def base(m: str | None = None) -> str:
+    return "https://api-m.paypal.com" if (m or mode()) == "live" else "https://api-m.sandbox.paypal.com"
 
 
 def manage_url() -> str:
@@ -38,15 +43,22 @@ def manage_url() -> str:
 
 
 async def token() -> str:
-    if _token.get("mode") == mode() and _token.get("exp", 0) > time.time() + 60:
+    cid = os.environ["PAYPAL_CLIENT_ID"]
+    if _token.get("cid") == cid and _token.get("exp", 0) > time.time() + 60:
         return _token["value"]
-    r = await _client.post(f"{base()}/v1/oauth2/token", auth=(os.environ["PAYPAL_CLIENT_ID"], os.environ["PAYPAL_CLIENT_SECRET"]),
-                           data={"grant_type": "client_credentials"}, headers={"Accept": "application/json"})
-    if r.is_error:
-        raise PayPalError(r.status_code, r.text)
-    body = r.json()
-    _token.update(value=body["access_token"], exp=time.time() + body["expires_in"], mode=mode())
-    return _token["value"]
+    forced = os.environ.get("PAYPAL_MODE")
+    tries = [forced] if forced in ("live", "sandbox") else ["live", "sandbox"]
+    for m in tries:
+        r = await _client.post(f"{base(m)}/v1/oauth2/token", auth=(cid, os.environ["PAYPAL_CLIENT_SECRET"]), data={"grant_type": "client_credentials"}, headers={"Accept": "application/json"})
+        if r.status_code == 401 and m != tries[-1]:
+            continue
+        if r.is_error:
+            raise PayPalError(r.status_code, r.text)
+        body = r.json()
+        _found["mode"] = m
+        _token.update(value=body["access_token"], exp=time.time() + body["expires_in"], cid=cid)
+        return _token["value"]
+    raise PayPalError(401, "no valid credentials")
 
 
 async def call(method: str, path: str, body=None, request_id: str | None = None, content: bytes | None = None):

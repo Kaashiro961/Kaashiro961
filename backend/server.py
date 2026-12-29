@@ -3486,11 +3486,8 @@ async def customer_portal(body: PortalIn, user: User):
 async def cancel_subscription(user: User):
     u = await db.users.find_one({"user_id": user["user_id"]}) or {}
     if u.get("paypal_subscription_id"):
-        try:
-            await pp.call("POST", f"/v1/billing/subscriptions/{u['paypal_subscription_id']}/cancel", {"reason": "Annullato dall'utente in Grimvault"})
-        except pp.PayPalError as exc:
-            if exc.status != 422:  # 422: already cancelled on PayPal
-                raise HTTPException(502, "paypal_unavailable")
+        if not await pp_cancel_sub(u["paypal_subscription_id"], "Annullato dall'utente in Grimvault"):
+            raise HTTPException(502, "paypal_unavailable")
         await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"pro_cancelled": True, "pro_status": "cancelled"}})
         return {"ok": True}
     if not u.get("stripe_subscription_id"):
@@ -3550,6 +3547,7 @@ class PayPalConfirmIn(BaseModel):
 
 
 async def pp_config() -> dict:
+    await pp.token()  # also tells whether the saved keys are Live or Sandbox
     return await db.paypal_config.find_one({"_id": pp.mode()}) or {"_id": pp.mode()}
 
 
@@ -3580,6 +3578,14 @@ async def pp_price(user: dict, key: str, mode: str) -> tuple[str, str, bool]:
     return amount, (f"{key}_intro" if intro and mode == "auto" else price_key), intro
 
 
+@api.post("/paypal/quote")
+async def paypal_quote(body: PayPalIn, user: User):
+    """The exact price the checkout will ask for this user (welcome offer limits included)."""
+    amount, plan_key, intro = await pp_price(user, body.lookup_key, "manual" if body.lookup_key == PACK else body.mode)
+    after = pp.PRICES[plan_key.removesuffix("_intro") + "_pack"] if plan_key.endswith("_intro") else ""
+    return {"amount": amount, "intro": intro, "after": after}
+
+
 @api.post("/paypal/checkout")
 async def paypal_checkout(body: PayPalIn, user: User):
     u = await db.users.find_one({"user_id": user["user_id"]}) or {}
@@ -3591,7 +3597,7 @@ async def paypal_checkout(body: PayPalIn, user: User):
         raise HTTPException(400, "already_plan")
     elif paid and RANK[FAM(body.lookup_key)] < RANK[user["tier"]]:
         raise HTTPException(400, "already_plan")
-    elif paid and RANK[FAM(body.lookup_key)] == RANK[user["tier"]] and (body.mode == "auto" or (u.get("paypal_subscription_id") and not u.get("pro_cancelled"))):
+    elif paid and RANK[FAM(body.lookup_key)] == RANK[user["tier"]] and u.get("paypal_subscription_id") and not u.get("pro_cancelled"):
         raise HTTPException(400, "already_plan")  # same plan again: only a manual payment adds days, never a second subscription
     mode = "manual" if body.lookup_key == PACK else body.mode
     try:
@@ -3624,17 +3630,27 @@ async def paypal_checkout(body: PayPalIn, user: User):
     return {"approve_url": approve, "id": data["id"], "kind": "sub" if mode == "auto" else "order", "amount": amount}
 
 
+async def pp_cancel_sub(sid: str, reason: str) -> bool:
+    """True only when PayPal confirms the subscription is cancelled (a 422 is checked, never assumed)."""
+    try:
+        await pp.call("POST", f"/v1/billing/subscriptions/{sid}/cancel", {"reason": reason})
+        return True
+    except pp.PayPalError as exc:
+        logger.warning("paypal cancel %s: %s", sid, exc)
+        if exc.status != 422:
+            return False
+    try:
+        return (await pp.call("GET", f"/v1/billing/subscriptions/{sid}")).get("status") in ("CANCELLED", "EXPIRED")
+    except pp.PayPalError:
+        return False
+
+
 async def pp_cancel_old(uid: str, old: str):
     """Stops a replaced automatic renewal; if PayPal cannot be reached it is retried later, never forgotten."""
-    try:
-        await pp.call("POST", f"/v1/billing/subscriptions/{old}/cancel", {"reason": "Passaggio a un altro piano Grimvault"})
-    except pp.PayPalError as exc:
-        sub = await pp.call("GET", f"/v1/billing/subscriptions/{old}") if exc.status == 422 else {}
-        if sub.get("status") not in ("CANCELLED", "EXPIRED"):
-            logger.error("paypal cancel of replaced subscription %s failed: %s", old, exc)
-            await db.users.update_one({"user_id": uid}, {"$addToSet": {"paypal_cancel_pending": old}})
-            return
-    await db.users.update_one({"user_id": uid}, {"$pull": {"paypal_cancel_pending": old}})
+    if await pp_cancel_sub(old, "Passaggio a un altro piano Grimvault"):
+        await db.users.update_one({"user_id": uid}, {"$pull": {"paypal_cancel_pending": old}})
+    else:
+        await db.users.update_one({"user_id": uid}, {"$addToSet": {"paypal_cancel_pending": old}})
 
 
 async def pp_grant_order(rec: dict, capture: dict):
@@ -3686,8 +3702,9 @@ async def pp_sync_sub(sub_id: str) -> str:
     mine = u.get("paypal_subscription_id") == sub_id
     if st == "ACTIVE" and last and (last.get("amount") or {}).get("currency_code") == "EUR" and (last.get("amount") or {}).get("value") in rec["amounts"]:
         end = ts(bi.get("next_billing_time")) or ts(last.get("time")) + PLANS[rec["lookup_key"]] * 86400
-        until = max(end + 2 * 86400, (u.get("pro_until") or 0) if mine else 0)
         unpaid = rec.get("payment_status") != "paid"
+        keep = (u.get("pro_until") or 0) if mine or (unpaid and FAM(u.get("pro_plan")) == FAM(rec["lookup_key"])) else 0  # days already paid on the same plan are kept
+        until = max(end + 2 * 86400, keep)
         if unpaid or mine:  # account first, then the transaction: a crash in between is redone by the next sync
             old = u.get("paypal_subscription_id")
             await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "auto", "pro_status": "active",
@@ -3772,8 +3789,10 @@ async def pp_refund(capture_id: str = "", sale_id: str = ""):
         u = await db.users.find_one({"user_id": rec["user_id"]}) or {}
         if rec.get("granted_until") and abs((u.get("pro_until") or 0) - rec["granted_until"]) < 5:
             patch = {"pro_until": rec.get("prev_until") or 0, "pro_plan": rec.get("prev_plan")}
-        else:
+        elif FAM(u.get("pro_plan")) == FAM(rec["lookup_key"]):  # still the same plan: only that payment's days go
             patch = {"pro_until": max(time.time(), (u.get("pro_until") or 0) - PLANS[rec["lookup_key"]] * 86400)}
+        else:  # an older payment of a plan already replaced: the new plan is not touched
+            return
         await db.users.update_one({"user_id": rec["user_id"]}, {"$set": patch})
         return
     sale = await pp.call("GET", f"/v1/payments/sale/{sale_id}")
@@ -3784,7 +3803,8 @@ async def pp_refund(capture_id: str = "", sale_id: str = ""):
     done = await db.paypal_refunds.update_one({"_id": sale_id}, {"$setOnInsert": {"full": full, "user_id": rec["user_id"], "at": now_iso()}}, upsert=True)
     if full and done.upserted_id:
         u = await db.users.find_one({"user_id": rec["user_id"]}) or {}
-        await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_until": max(time.time(), (u.get("pro_until") or 0) - PLANS[rec["lookup_key"]] * 86400)}})
+        if u.get("paypal_subscription_id") == rec["session_id"] or FAM(u.get("pro_plan")) == FAM(rec["lookup_key"]):
+            await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_until": max(time.time(), (u.get("pro_until") or 0) - PLANS[rec["lookup_key"]] * 86400)}})
 
 
 async def pp_handle(event: dict):
@@ -3849,16 +3869,25 @@ async def paypal_webhook(request: Request):
 
 
 async def stop_stripe_renewals():
-    """Existing Stripe subscriptions stop at the end of the paid period: nobody is charged by Stripe any more."""
-    if await db.paypal_config.find_one({"_id": f"stripe_stopped_{ENV}"}):
-        return
-    async for u in db.users.find({"stripe_subscription_id": {"$nin": [None, ""]}, "pro_cancelled": {"$ne": True}, "paypal_subscription_id": {"$in": [None, ""]}}):
-        try:
-            await asyncio.to_thread(stripe.Subscription.modify, u["stripe_subscription_id"], cancel_at_period_end=True)
+    """Existing Stripe subscriptions stop at the end of the paid period: nobody is charged by Stripe any more.
+    Accounts that fail (Stripe unreachable) stay marked as not stopped and are retried every 6 hours."""
+    while True:
+        failed = 0
+        async for u in db.users.find({"stripe_subscription_id": {"$nin": [None, ""]}, "pro_cancelled": {"$ne": True}}):
+            try:
+                await asyncio.to_thread(stripe.Subscription.modify, u["stripe_subscription_id"], cancel_at_period_end=True)
+            except stripe.error.InvalidRequestError as exc:
+                if getattr(exc, "code", "") != "resource_missing" and "canceled" not in str(exc).lower():
+                    failed += 1
+                    logger.warning("stripe renewal not stopped for %s: %s", u.get("user_id"), exc)
+                    continue
+            except stripe.error.StripeError as exc:
+                failed += 1
+                logger.warning("stripe renewal not stopped for %s: %s", u.get("user_id"), exc)
+                continue
             await db.users.update_one({"_id": u["_id"]}, {"$set": {"pro_cancelled": True, "stripe_stopped": True}})
-        except stripe.error.StripeError as exc:
-            logger.warning("stripe renewal not stopped for %s: %s", u.get("user_id"), exc)
-    await db.paypal_config.insert_one({"_id": f"stripe_stopped_{ENV}", "at": now_iso()})
+        await db.paypal_config.update_one({"_id": f"stripe_stopped_{ENV}"}, {"$set": {"at": now_iso(), "failed": failed}}, upsert=True)
+        await asyncio.sleep(6 * 3600)
 
 
 app.include_router(api)

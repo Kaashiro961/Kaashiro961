@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common";
@@ -38,8 +38,10 @@ export function PayModal({ tier, me, onClose, initial = "monthly" }) {
   const [mode, setMode] = useState("auto");
   const [busy, setBusy] = useState(false);
   const key = `${tier}_${period}`, p = PP_PRICES[key], loyal = me?.inv_pack && tier !== "player";
-  const intro = loyal && period === "monthly" && me.pack_offer_days > 0 && p[2];
-  const price = intro || (loyal ? p[1] : p[0]);
+  const [quote, setQuote] = useState(null);
+  useEffect(() => { let on = true; setQuote(null); api.post("/paypal/quote", { lookup_key: key, mode, origin_url: window.location.origin }).then((q) => on && setQuote(q), () => {}); return () => { on = false; }; }, [key, mode]);
+  const intro = quote?.intro;
+  const price = quote ? quote.amount.replace(".", ",").replace(",00", "") : "…";
   const days = period === "monthly" ? L("1 month (31 days)", "1 mese (31 giorni)") : L("1 year (366 days)", "1 anno (366 giorni)");
   const go = async () => { setBusy(true); if (!(await startPayPal(key, mode, L))) setBusy(false); };
   const opt = (on, set, testid, title, desc) => (
@@ -50,7 +52,7 @@ export function PayModal({ tier, me, onClose, initial = "monthly" }) {
     <Modal open onClose={onClose} title={`${L("Plan", "Piano")} ${L(...NAMES[tier])}`} testid="pay-dialog">
       <div className="space-y-4 text-sm">
         <div className="grid grid-cols-2 gap-2" data-testid="pay-period">
-          {opt(period === "monthly", () => setPeriod("monthly"), "pay-period-monthly", L("Monthly", "Mensile"), `${loyal ? (intro || p[1]) : p[0]} € / ${L("month", "mese")}`)}
+          {opt(period === "monthly", () => setPeriod("monthly"), "pay-period-monthly", L("Monthly", "Mensile"), `${loyal ? p[1] : p[0]} € / ${L("month", "mese")}`)}
           {opt(period === "yearly", () => setPeriod("yearly"), "pay-period-yearly", L("Yearly", "Annuale"), `${PP_PRICES[`${tier}_yearly`][loyal ? 1 : 0]} € / ${L("year", "anno")}`)}
         </div>
         <div><div className="eyebrow mb-2">{L("Choose how to pay", "Scegli la modalità di pagamento")}</div>
@@ -61,10 +63,10 @@ export function PayModal({ tier, me, onClose, initial = "monthly" }) {
         <div className="rounded-md border bg-background/60 p-3" data-testid="pay-summary">
           <div className="flex justify-between gap-2"><span>{L(...NAMES[tier])} · {period === "monthly" ? L("monthly", "mensile") : L("yearly", "annuale")}</span><b className="font-mono text-amber-200" data-testid="pay-summary-price">{price} €</b></div>
           <div className="mt-1 text-xs text-muted-foreground">{mode === "auto" ? (period === "monthly" ? L("Renews every month until you cancel", "Si rinnova ogni mese finché non annulli") : L("Renews every year until you cancel", "Si rinnova ogni anno finché non annulli")) : `${L("Lasts", "Dura")} ${days} · ${L("no automatic renewal", "nessun rinnovo automatico")}`}</div>
-          {intro && <div className="mt-1 text-xs text-emerald-300">{mode === "auto" ? L(`Welcome offer: ${intro} € for the first 3 months, then ${p[1]} €.`, `Offerta di benvenuto: ${intro} € per i primi 3 mesi, poi ${p[1]} €.`) : L("Welcome offer on your first 3 monthly payments.", "Offerta di benvenuto sui tuoi primi 3 pagamenti mensili.")}</div>}
+          {intro && <div className="mt-1 text-xs text-emerald-300" data-testid="pay-summary-offer">{mode === "auto" ? L(`Welcome offer: ${price} € for the first 3 months, then ${p[1]} €.`, `Offerta di benvenuto: ${price} € per i primi 3 mesi, poi ${p[1]} €.`) : L("Welcome offer: valid on your first 3 monthly payments.", "Offerta di benvenuto: vale sui tuoi primi 3 pagamenti mensili.")}</div>}
           <div className="mt-1 text-xs text-muted-foreground">{L("VAT included. You can pay with your PayPal account or a card through PayPal.", "IVA inclusa. Puoi pagare con il conto PayPal o con una carta tramite PayPal.")}</div>
         </div>
-        <PayPalButton busy={busy} onClick={go} testid="pay-paypal">{L("Pay with", "Paga con")}</PayPalButton>
+        <PayPalButton busy={busy || !quote} onClick={go} testid="pay-paypal">{L("Pay with", "Paga con")}</PayPalButton>
       </div>
     </Modal>
   );

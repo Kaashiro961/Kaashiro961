@@ -110,7 +110,7 @@ function Card({ t, me, L, busy, buy }) {
         <Button disabled={!!busy} onClick={() => buy(t, "monthly")} data-testid={`plan-buy-${t}-monthly`}>{`${L("Monthly", "Mensile")} · ${loyal ? low : base} €`}</Button>
         <Button variant="secondary" disabled={!!busy} onClick={() => buy(t, "yearly")} data-testid={`plan-buy-${t}-yearly`}>{`${L("Yearly", "Annuale")} · ${yearly[loyal ? 1 : 0]} €`}</Button>
       </div>}
-      {cur && t !== "free" && me.pro_mode === "manual" && <Button size="sm" variant="secondary" className="mt-3 w-fit" onClick={() => buy(t, String(me.pro_plan || "").includes("yearly") ? "yearly" : "monthly")} data-testid={`plan-renew-${t}`}>{L("Renew now (days add up)", "Rinnova ora (i giorni si sommano)")}</Button>}
+      {cur && t !== "free" && ["manual", "stripe"].includes(me.pro_mode) && me.pro_cancelled && <Button size="sm" variant="secondary" className="mt-3 w-fit" onClick={() => buy(t, String(me.pro_plan || "").includes("yearly") ? "yearly" : "monthly")} data-testid={`plan-renew-${t}`}>{me.pro_mode === "stripe" ? L("Continue with PayPal", "Continua con PayPal") : L("Renew now (days add up)", "Rinnova ora (i giorni si sommano)")}</Button>}
       {canBuy && paid && <p className="mt-2 text-xs text-muted-foreground">{L("It replaces your current subscription.", "Sostituisce il tuo abbonamento attuale.")}</p>}
     </section>
   );
