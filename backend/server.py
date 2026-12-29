@@ -3496,7 +3496,8 @@ async def cancel_subscription(user: User):
     if u.get("paypal_subscription_id"):
         if not await pp_cancel_sub(u["paypal_subscription_id"], "Annullato dall'utente in Grimvault"):
             raise HTTPException(502, "paypal_unavailable")
-        await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"pro_cancelled": True, "pro_status": "cancelled", "pro_mode": "manual"}})
+        drop = {"pro_next_plan": "", "pro_next_until": 0} if not u.get("pro_next_paid") else {}  # a scheduled cheaper plan was never paid: cancelling drops it
+        await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"pro_cancelled": True, "pro_status": "cancelled", "pro_mode": "manual", **drop}})
         return {"ok": True}
     if not u.get("stripe_subscription_id"):
         raise HTTPException(404, "No subscription")
@@ -3654,8 +3655,8 @@ async def paypal_checkout(body: PayPalIn, request: Request, user: User):
             raise HTTPException(400, "Already owned")
     elif user["pro_forever"]:
         raise HTTPException(400, "already_plan")
-    elif u.get("pro_next_plan") and FAM(u["pro_next_plan"]) != FAM(body.lookup_key) and pp_lower(user, u, body.lookup_key):
-        raise HTTPException(400, "next_pending")
+    elif u.get("pro_next_plan") and u.get("pro_next_paid") and FAM(u["pro_next_plan"]) != FAM(body.lookup_key) and pp_lower(user, u, body.lookup_key):
+        raise HTTPException(400, "next_pending")  # only a cheaper plan already PAID in advance blocks another one; a scheduled renewal is simply replaced
     elif paid and RANK[FAM(body.lookup_key)] == RANK[user["tier"]] and u.get("paypal_subscription_id") and not u.get("pro_cancelled"):
         raise HTTPException(400, "already_plan")  # same plan again: only a manual payment adds days, never a second subscription
     mode = "manual" if body.lookup_key == PACK else body.mode
@@ -3740,10 +3741,12 @@ async def pp_grant_order(rec: dict, capture: dict):
             lower = (u.get("pro_until") or 0) > now + 3600 and RANK[FAM(rec["lookup_key"])] < RANK[tier_of(u)] and not (u.get("trial_until") or 0) > now
             if lower:  # cheaper plan: queued after the current one, whose days stay untouched
                 base = u.get("pro_next_until") if FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) and (u.get("pro_next_until") or 0) > u["pro_until"] else u["pro_until"]
-                patch = {"pro_next_plan": rec["lookup_key"], "pro_next_until": base + days, "pro_mode": "manual", "pro_cancelled": True, "paypal_subscription_id": None}
+                patch = {"pro_next_plan": rec["lookup_key"], "pro_next_until": base + days, "pro_next_paid": True, "pro_mode": "manual", "pro_cancelled": True, "paypal_subscription_id": None}
             else:
                 until = (max(now, u.get("pro_until") or 0) if same else now) + days
                 patch = {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "manual", "pro_status": "active", "pro_cancelled": True, "paypal_subscription_id": None, "trial_until": 0}
+                if not same:  # a higher plan replaces any cheaper plan that was waiting for the old expiry
+                    patch.update(pro_next_plan="", pro_next_until=0, pro_next_paid=False)
         old = u.get("paypal_subscription_id") if rec["lookup_key"] != PACK and not u.get("pro_cancelled") else None
         await db.payment_transactions.update_one({"_id": rec["_id"], "grant": {"$exists": False}},
                                                  {"$set": {"grant": patch, "grant_at": now, "cancel_old": old, "capture_id": capture.get("id"), "prev_until": u.get("pro_until") or 0,
@@ -3788,7 +3791,7 @@ async def pp_sync_sub(sub_id: str) -> str:
         until = max(end + 2 * 86400, keep)
         if unpaid or mine:  # account first, then the transaction: a crash in between is redone by the next sync
             old = u.get("paypal_subscription_id")
-            done = {"pro_next_plan": "", "pro_next_until": ""} if FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) else {}
+            done = {"pro_next_plan": "", "pro_next_until": "", "pro_next_paid": ""} if FAM(u.get("pro_next_plan")) == FAM(rec["lookup_key"]) or (unpaid and RANK[FAM(rec["lookup_key"])] >= RANK[FAM(u.get("pro_plan"))]) else {}
             await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_until": until, "pro_plan": rec["lookup_key"], "pro_mode": "auto", "pro_status": "active", "pp_mode": rec.get("pp_mode"),
                                                                              "pro_cancelled": False, "paypal_subscription_id": sub_id, "pp_synced": time.time(), "trial_until": 0, "pp_next_billing": end,
                                                                              **({"pp_granted_at": time.time()} if unpaid else {})}, **({"$unset": done} if done else {})})
@@ -3810,9 +3813,9 @@ async def pp_sync_sub(sub_id: str) -> str:
             if rec.get("trial"):
                 patch.update(pro_plan=rec["lookup_key"], pro_status="trial", trial_started=time.time(), trial_until=nb, pro_until=nb)
             elif RANK[FAM(rec["lookup_key"])] < RANK[tier_of(u)] and (u.get("pro_until") or 0) > time.time():
-                patch.update(pro_next_plan=rec["lookup_key"], pro_next_until=nb + 2 * 86400)
+                patch.update(pro_next_plan=rec["lookup_key"], pro_next_until=nb + 2 * 86400, pro_next_paid=False)
             else:
-                patch.update(pro_plan=rec["lookup_key"], pro_status="active", pro_until=max(nb, u.get("pro_until") or 0))
+                patch.update(pro_plan=rec["lookup_key"], pro_status="active", pro_until=max(nb, u.get("pro_until") or 0), pro_next_plan="", pro_next_until=0, pro_next_paid=False)
             await db.users.update_one({"user_id": rec["user_id"]}, {"$set": patch})
             if old and old != sub_id:
                 await pp_cancel_old(rec["user_id"], old)
@@ -3820,8 +3823,9 @@ async def pp_sync_sub(sub_id: str) -> str:
         return "scheduled"
     if st == "ACTIVE" or st in ("APPROVAL_PENDING", "APPROVED"):
         return "pending"
-    if mine:  # cancelled, expired or suspended: the paid period stays, the renewal stops
-        await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_cancelled": True, "pp_synced": time.time(), "pro_status": "suspended" if st == "SUSPENDED" else "cancelled"}})
+    if mine:  # cancelled, expired or suspended: the paid period stays, the renewal stops; a cheaper plan not yet paid is dropped
+        drop = {"pro_next_plan": "", "pro_next_until": 0} if not u.get("pro_next_paid") else {}
+        await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"pro_cancelled": True, "pp_synced": time.time(), "pro_status": "suspended" if st == "SUSPENDED" else "cancelled", **drop}})
     await db.payment_transactions.update_one({"_id": rec["_id"]}, {"$set": {"subscription_status": st, "updated_at": now_iso()}})
     return st.lower() if st else "unknown"
 
