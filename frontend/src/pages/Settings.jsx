@@ -1,9 +1,11 @@
 import { UserButton } from "@clerk/react";
-import { useQueryClient as useQC } from "@tanstack/react-query";
+import { useQueryClient as useQC, useQuery } from "@tanstack/react-query";
 import { Input as NickInput } from "@/components/ui/input";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { PayModal } from "@/components/PayPalCheckout";
+
+const ME_TIER = (me) => ({ player: "player", adv: "adv", pro: "pro" })[String(me?.pro_plan || "").split("_")[0]];
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { LegalFooter } from "@/components/LegalFooter";
@@ -18,6 +20,7 @@ export default function Settings() {
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => api.get("/me") });
   const qc = useQC();
   const [busy, setBusy] = useState(false);
+  const [switchTo, setSwitchTo] = useState(false);
   const portal = async () => {
     setBusy(true);
     try { const r = await api.post("/payments/portal", { origin_url: window.location.origin }); window.location.assign(r.url); }
@@ -26,7 +29,7 @@ export default function Settings() {
   const plan = planName(me, L);
   const cancel = async () => {
     setBusy(true);
-    try { await api.post("/payments/cancel"); await qc.invalidateQueries({ queryKey: ["me"] }); toast.success(L("Automatic renewal cancelled: the plan stays active until the end of the paid period.", "Rinnovo automatico annullato: il piano resta attivo fino alla fine del periodo pagato.")); }
+    try { await api.post("/payments/cancel"); await qc.invalidateQueries({ queryKey: ["me"] }); toast.success(L("Automatic renewal stopped: you are now on manual payment, the plan stays active until the end of the paid period.", "Rinnovo automatico fermato: ora sei con il pagamento manuale, il piano resta attivo fino alla fine del periodo pagato.")); }
     catch { toast.error(L("Could not cancel, try again in a moment.", "Annullamento non riuscito, riprova tra un momento.")); }
     setBusy(false);
   };
@@ -49,12 +52,14 @@ export default function Settings() {
         <p>{L("Current plan", "Piano attuale")}: <b className="text-amber-200" data-testid="settings-plan">{plan}</b>{state && <span data-testid="settings-plan-state"> · {state}</span>}</p>
         {me?.plus && !me.pro_forever && <p className="text-xs text-muted-foreground" data-testid="settings-plan-mode">{L("Payment", "Pagamento")}: {mode === "auto" ? L("PayPal automatic renewal", "rinnovo automatico PayPal") : mode === "manual" ? L("PayPal manual payment (no renewal)", "pagamento manuale PayPal (nessun rinnovo)") : mode === "stripe" ? L("old Stripe subscription: it will not renew, continue with PayPal from the Plans page", "vecchio abbonamento Stripe: non si rinnova, continua con PayPal dalla pagina Piani") : L("trial", "prova")}</p>}
         <div className="flex flex-wrap gap-2">
-          {mode === "auto" && !me.pro_cancelled && <Button disabled={busy} onClick={cancel} data-testid="manage-subscription">{busy ? "…" : L("Cancel automatic renewal", "Annulla il rinnovo automatico")}</Button>}
+          {mode === "auto" && !me.pro_cancelled && <Button disabled={busy} onClick={cancel} data-testid="manage-subscription">{busy ? "…" : L("Switch to manual payment", "Passa al pagamento manuale")}</Button>}
+          {me?.plus && !me.pro_forever && me.pro_cancelled && ME_TIER(me) && <Button disabled={busy} onClick={() => setSwitchTo(true)} data-testid="settings-switch-auto">{L("Switch to automatic renewal", "Passa al rinnovo automatico")}</Button>}
           {me?.paypal_manage && <Button asChild variant="outline"><a href={me.paypal_manage} target="_blank" rel="noreferrer" data-testid="settings-paypal">{L("Manage on PayPal", "Gestisci su PayPal")}</a></Button>}
           {mode === "stripe" && <Button variant="outline" disabled={busy} onClick={portal} data-testid="settings-stripe-portal">{L("Old Stripe invoices", "Vecchie fatture Stripe")}</Button>}
           <Button asChild variant="secondary"><Link to="/plan" data-testid="settings-plans">{mode === "manual" ? L("Renew now", "Rinnova ora") : L("See plans", "Vedi i piani")}</Link></Button>
         </div>
-        <p className="text-xs text-muted-foreground">{L("Payments go through PayPal: Grimvault never sees your card.", "I pagamenti passano da PayPal: Grimvault non vede mai la tua carta.")}</p>
+        <p className="text-xs text-muted-foreground">{L("Payments go through PayPal: Grimvault never sees your card. Switching mode never charges twice: automatic renewal starts when your current period ends, manual payment keeps the days you already paid.", "I pagamenti passano da PayPal: Grimvault non vede mai la tua carta. Cambiare modalità non fa mai pagare due volte: il rinnovo automatico parte alla scadenza del periodo attuale, il pagamento manuale tiene i giorni già pagati.")}</p>
+        {switchTo && <PayModal tier={ME_TIER(me)} me={me} initial={String(me.pro_plan || "").includes("yearly") ? "yearly" : "monthly"} initialMode="auto" onClose={() => setSwitchTo(false)} />}
       </section>
       <section className="panel mt-4 space-y-2 p-5 text-sm" data-testid="settings-look">
         <div className="eyebrow">{L("Look", "Aspetto")}</div>

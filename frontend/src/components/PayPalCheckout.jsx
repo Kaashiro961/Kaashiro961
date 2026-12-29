@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common";
@@ -32,10 +33,10 @@ export function PayPalButton({ busy, onClick, testid, children }) {
   );
 }
 
-export function PayModal({ tier, me, onClose, initial = "monthly" }) {
+export function PayModal({ tier, me, onClose, initial = "monthly", initialMode = "auto" }) {
   const { L } = useL();
   const [period, setPeriod] = useState(initial);
-  const [mode, setMode] = useState("auto");
+  const [mode, setMode] = useState(initialMode);
   const [busy, setBusy] = useState(false);
   const key = `${tier}_${period}`, p = PP_PRICES[key], loyal = me?.inv_pack && tier !== "player";
   const [quote, setQuote] = useState(null);
@@ -44,6 +45,13 @@ export function PayModal({ tier, me, onClose, initial = "monthly" }) {
   const price = quote ? quote.amount.replace(".", ",").replace(",00", "") : "…";
   const days = period === "monthly" ? L("1 month (31 days)", "1 mese (31 giorni)") : L("1 year (366 days)", "1 anno (366 giorni)");
   const go = async () => { setBusy(true); if (!(await startPayPal(key, mode, L))) setBusy(false); };
+  const qc = useQueryClient();
+  const freeTrial = async () => {
+    setBusy(true);
+    try { await api.post("/paypal/trial", { lookup_key: key }); await qc.invalidateQueries({ queryKey: ["me"] }); toast.success(L("Your 14 free days have started!", "I tuoi 14 giorni gratis sono partiti!")); onClose(); }
+    catch { toast.error(L("The free trial was already used on this account.", "La prova gratuita è già stata usata su questo account.")); setBusy(false); }
+  };
+  const day = (t) => new Date(t * 1000).toLocaleDateString();
   const opt = (on, set, testid, title, desc) => (
     <button type="button" onClick={set} data-testid={testid} className={`rounded-md border p-3 text-left transition-colors ${on ? "border-amber-500/70 bg-amber-500/10" : "border-border hover:border-amber-500/40"}`}>
       <div className="font-medium text-amber-100">{title}</div><div className="mt-0.5 text-xs text-muted-foreground">{desc}</div>
@@ -63,10 +71,13 @@ export function PayModal({ tier, me, onClose, initial = "monthly" }) {
         <div className="rounded-md border bg-background/60 p-3" data-testid="pay-summary">
           <div className="flex justify-between gap-2"><span>{L(...NAMES[tier])} · {period === "monthly" ? L("monthly", "mensile") : L("yearly", "annuale")}</span><b className="font-mono text-amber-200" data-testid="pay-summary-price">{price} €</b></div>
           <div className="mt-1 text-xs text-muted-foreground">{mode === "auto" ? (period === "monthly" ? L("Renews every month until you cancel", "Si rinnova ogni mese finché non annulli") : L("Renews every year until you cancel", "Si rinnova ogni anno finché non annulli")) : `${L("Lasts", "Dura")} ${days} · ${L("no automatic renewal", "nessun rinnovo automatico")}`}</div>
+          {quote?.trial && <div className="mt-1 text-xs text-emerald-300" data-testid="pay-summary-trial">{L(`14 days free: the first charge is on ${day(quote.start)}. Cancel before then and you pay nothing.`, `14 giorni gratis: il primo addebito è il ${day(quote.start)}. Se annulli prima non paghi nulla.`)}</div>}
+          {quote?.start > 0 && !quote.trial && <div className="mt-1 text-xs text-emerald-300" data-testid="pay-summary-start">{L(`No double payment: the first charge is on ${day(quote.start)}, when your current plan ends.`, `Nessun doppio pagamento: il primo addebito è il ${day(quote.start)}, alla scadenza del piano attuale.`)}</div>}
           {intro && <div className="mt-1 text-xs text-emerald-300" data-testid="pay-summary-offer">{mode === "auto" ? L(`Welcome offer: ${price} € for the first 3 months, then ${p[1]} €.`, `Offerta di benvenuto: ${price} € per i primi 3 mesi, poi ${p[1]} €.`) : L("Welcome offer: valid on your first 3 monthly payments.", "Offerta di benvenuto: vale sui tuoi primi 3 pagamenti mensili.")}</div>}
           <div className="mt-1 text-xs text-muted-foreground">{L("VAT included. You can pay with your PayPal account or a card through PayPal.", "IVA inclusa. Puoi pagare con il conto PayPal o con una carta tramite PayPal.")}</div>
         </div>
         <PayPalButton busy={busy || !quote} onClick={go} testid="pay-paypal">{L("Pay with", "Paga con")}</PayPalButton>
+        {mode === "manual" && quote?.trial_free && <Button variant="outline" className="w-full" disabled={busy} onClick={freeTrial} data-testid="pay-free-trial">{L("Try 14 days free, without paying", "Prova 14 giorni gratis, senza pagare")}</Button>}
       </div>
     </Modal>
   );
