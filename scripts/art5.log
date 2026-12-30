@@ -1,0 +1,291 @@
+spells Resistance ok
+spells Sacred Flame ok
+spells Shillelagh ok
+spells Shocking Grasp ok
+spells Spare the Dying ok
+spells Starry Wisp ok
+spells Thaumaturgy ok
+spells True Strike ok
+spells Vicious Mockery ok
+spells Armor of Agathys ok
+spells Bless ok
+spells Burning Hands ok
+spells Charm Person ok
+spells Command ok
+spells Dissonant Whispers ok
+spells Divine Smite ok
+spells Faerie Fire ok
+spells Goodberry ok
+spells Guiding Bolt ok
+spells Hellish Rebuke ok
+spells Heroism ok
+spells Hex ok
+spells Hunter's Mark ok
+spells Inflict Wounds ok
+spells Magic Missile ok
+spells Sleep ok
+spells Thunderwave ok
+spells Darkness ok
+spells Hold Person ok
+spells Invisibility ok
+spells Moonbeam ok
+spells Pass without Trace ok
+spells Scorching Ray ok
+spells Shatter ok
+spells Spike Growth ok
+spells Spiritual Weapon ok
+spells Suggestion ok
+spells Call Lightning ok
+spells Fireball ok
+spells Fly ok
+spells Haste ok
+spells Hypnotic Pattern ok
+spells Lightning Bolt ok
+spells Mass Healing Word ok
+spells Revivify ok
+spells Greater Invisibility ok
+spells Ice Storm ok
+spells Polymorph ok
+spells Wall of Fire ok
+spells Cone of Cold ok
+spells Greater Restoration ok
+spells Hold Monster ok
+spells Mass Cure Wounds ok
+spells Raise Dead ok
+spells Wall of Force ok
+spells Chain Lightning ok
+spells Disintegrate ok
+spells Heal ok
+spells Finger of Death ok
+spells Power Word Stun ok
+spells Sunburst ok
+spells Meteor Swarm ok
+spells Power Word Kill ok
+spells Wish ok
+spells Acid Arrow ok
+spells Alter Self ok
+spells Animal Friendship ok
+spells Animate Dead ok
+spells Animate Objects ok
+spells Antilife Shell ok
+spells Antimagic Field ok
+spells Antipathy/Sympathy ok
+spells Arcane Eye ok
+spells Arcane Hand ok
+spells Arcane Lock ok
+spells Arcane Sword ok
+spells Arcanist's Magic Aura ok
+spells Astral Projection ok
+spells Aura of Life ok
+spells Awaken ok
+spells Bane ok
+spells Barkskin ok
+spells Beacon of Hope ok
+spells Befuddlement ok
+spells Bestow Curse ok
+spells Black Tentacles ok
+spells Blade Barrier ok
+spells Blight ok
+spells Blindness/Deafness ok
+spells Blink ok
+spells Blur ok
+spells Calm Emotions ok
+spells Charm Monster ok
+spells Chromatic Orb ok
+spells Circle of Death ok
+spells Clone ok
+spells Color Spray ok
+spells Commune with Nature ok
+spells Comprehend Languages ok
+spells Compulsion ok
+spells Confusion ok
+spells Conjure Celestial ok
+spells Conjure Elemental ok
+spells Conjure Fey ok
+spells Conjure Minor Elementals ok
+spells Conjure Woodland Beings ok
+spells Contact Other Plane ok
+spells Contagion ok
+spells Contingency ok
+spells Continual Flame ok
+spells Control Water ok
+spells Control Weather ok
+spells Create or Destroy Water ok
+spells Creation ok
+spells Darkvision ok
+spells Daylight ok
+spells Delayed Blast Fireball ok
+spells Demiplane ok
+spells Detect Evil and Good ok
+spells Detect Poison and Disease ok
+spells Disguise Self ok
+spells Dispel Evil and Good ok
+spells Divination ok
+spells Divine Favor ok
+spells Divine Word ok
+spells Dominate Beast ok
+spells Dominate Monster ok
+spells Dominate Person ok
+spells Dragon's Breath ok
+spells Dream ok
+spells Earthquake ok
+spells Elementalism ok
+spells Enhance Ability ok
+spells Enlarge/Reduce ok
+spells Ensnaring Strike ok
+spells Enthrall ok
+spells Etherealness ok
+spells Expeditious Retreat ok
+spells Eyebite ok
+spells Fabricate ok
+spells Faithful Hound ok
+spells False Life ok
+spells Feather Fall ok
+spells Find Steed ok
+spells Fire Shield ok
+spells Fire Storm ok
+spells Flame Blade ok
+spells Flame Strike ok
+spells Flaming Sphere ok
+spells Flesh to Stone ok
+spells Floating Disk ok
+spells Forbiddance ok
+spells Forcecage ok
+spells Foresight ok
+spells Freezing Sphere ok
+spells Gaseous Form ok
+spells Gate ok
+spells Geas ok
+spells Gentle Repose ok
+spells Glibness ok
+spells Guards and Wards ok
+spells Gust of Wind ok
+spells Hallow ok
+spells Hallucinatory Terrain ok
+spells Harm ok
+spells Heat Metal ok
+spells Heroes' Feast ok
+spells Hideous Laughter ok
+spells Ice Knife ok
+spells Imprisonment ok
+spells Insect Plague ok
+spells Instant Summons ok
+spells Irresistible Dance ok
+spells Jump ok
+spells Knock ok
+spells Legend Lore ok
+spells Levitate ok
+spells Locate Animals or Plants ok
+spells Locate Creature ok
+spells Longstrider ok
+spells Magic Circle ok
+spells Magic Jar ok
+spells Magic Mouth ok
+spells Magic Weapon ok
+spells Magnificent Mansion ok
+spells Major Image ok
+spells Mass Heal ok
+spells Mass Suggestion ok
+spells Maze ok
+spells Meld into Stone ok
+spells Mind Blank ok
+spells Mind Spike ok
+spells Mirage Arcane ok
+spells Mirror Image ok
+spells Mislead ok
+spells Modify Memory ok
+spells Move Earth ok
+spells Nondetection ok
+spells Passwall ok
+spells Phantasmal Force ok
+spells Phantasmal Killer ok
+spells Phantom Steed ok
+spells Planar Ally ok
+spells Planar Binding ok
+spells Plane Shift ok
+spells Plant Growth ok
+spells Power Word Heal ok
+spells Prayer of Healing ok
+spells Prismatic Spray ok
+spells Prismatic Wall ok
+spells Private Sanctum error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Programmed Illusion error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Project Image error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Protection from Energy error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Protection from Poison error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Purify Food and Drink error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Ray of Enfeeblement error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Ray of Sickness error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Regenerate error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Reincarnate error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Remove Curse error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Resilient Sphere error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Resurrection error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Reverse Gravity error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Rope Trick error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Searing Smite error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Secret Chest error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Seeming error 500 Server Error: Internal Server Error for url: https://integrations.emergentagent.com/api/v1/fal/proxy
+spells Sending ok
+spells Sequester ok
+spells Shapechange ok
+spells Shining Smite ok
+spells Silence ok
+spells Silent Image ok
+spells Simulacrum ok
+spells Slow ok
+spells Sorcerous Burst ok
+spells Speak with Animals ok
+spells Speak with Dead ok
+spells Speak with Plants NO CREDITS OR DAILY LIMIT
+spells Spider Climb NO CREDITS OR DAILY LIMIT
+spells Stone Shape NO CREDITS OR DAILY LIMIT
+spells Stoneskin NO CREDITS OR DAILY LIMIT
+spells Storm of Vengeance NO CREDITS OR DAILY LIMIT
+spells Summon Dragon NO CREDITS OR DAILY LIMIT
+spells Sunbeam NO CREDITS OR DAILY LIMIT
+spells Symbol NO CREDITS OR DAILY LIMIT
+spells Telekinesis NO CREDITS OR DAILY LIMIT
+spells Telepathic Bond NO CREDITS OR DAILY LIMIT
+spells Teleportation Circle NO CREDITS OR DAILY LIMIT
+spells Time Stop NO CREDITS OR DAILY LIMIT
+spells Tiny Hut NO CREDITS OR DAILY LIMIT
+spells Tongues NO CREDITS OR DAILY LIMIT
+spells Transport via Plants NO CREDITS OR DAILY LIMIT
+spells Tree Stride NO CREDITS OR DAILY LIMIT
+spells True Polymorph NO CREDITS OR DAILY LIMIT
+spells True Resurrection NO CREDITS OR DAILY LIMIT
+spells Tsunami NO CREDITS OR DAILY LIMIT
+spells Unseen Servant NO CREDITS OR DAILY LIMIT
+spells Vampiric Touch NO CREDITS OR DAILY LIMIT
+spells Vitriolic Sphere NO CREDITS OR DAILY LIMIT
+spells Wall of Ice NO CREDITS OR DAILY LIMIT
+spells Wall of Stone NO CREDITS OR DAILY LIMIT
+spells Wall of Thorns NO CREDITS OR DAILY LIMIT
+spells Warding Bond NO CREDITS OR DAILY LIMIT
+spells Water Breathing NO CREDITS OR DAILY LIMIT
+spells Water Walk NO CREDITS OR DAILY LIMIT
+spells Weird NO CREDITS OR DAILY LIMIT
+spells Wind Walk NO CREDITS OR DAILY LIMIT
+spells Wind Wall NO CREDITS OR DAILY LIMIT
+spells Word of Recall NO CREDITS OR DAILY LIMIT
+spells Zone of Truth NO CREDITS OR DAILY LIMIT
+spells Telekinetic Fling NO CREDITS OR DAILY LIMIT
+spells Life Siphon NO CREDITS OR DAILY LIMIT
+spells Ectoplasmic Trail NO CREDITS OR DAILY LIMIT
+spells Ego Whip NO CREDITS OR DAILY LIMIT
+spells Tasha's Mind Whip NO CREDITS OR DAILY LIMIT
+spells Bleeding Darkness NO CREDITS OR DAILY LIMIT
+spells Enemies Abound NO CREDITS OR DAILY LIMIT
+spells Intellect Fortress NO CREDITS OR DAILY LIMIT
+spells Summon Astral Entity NO CREDITS OR DAILY LIMIT
+spells Telekinetic Crush NO CREDITS OR DAILY LIMIT
+spells Life Inversion Field NO CREDITS OR DAILY LIMIT
+spells Raulothim's Psychic Lance NO CREDITS OR DAILY LIMIT
+spells Synaptic Static NO CREDITS OR DAILY LIMIT
+spells Mental Prison NO CREDITS OR DAILY LIMIT
+spells Psionic Blast NO CREDITS OR DAILY LIMIT
+spells Thought Form NO CREDITS OR DAILY LIMIT
+spells Abi-Dalzim's Horrid Wilting NO CREDITS OR DAILY LIMIT
+spells Psychic Scream NO CREDITS OR DAILY LIMIT
+DONE 221
